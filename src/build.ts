@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseSource } from "./components/named-block";
 import { FolioError } from "./errors";
 import { splitSource } from "./front-matter";
+import { writeOutputs } from "./outputs";
 import { renderDocument } from "./render";
-import { printPdf } from "./print";
 import { loadStyle } from "./style";
 
 export class SourceNotFoundError extends FolioError {
@@ -14,7 +14,8 @@ export class SourceNotFoundError extends FolioError {
 }
 
 /**
- * Builds a document source into a PDF and returns the PDF path. The style is
+ * Builds a document source into a PDF and one PNG per page, runs the build
+ * checks on the PDF (T3), and returns the PDF path. The style is
  * the one its front matter names (D18), unless styleOverride (a style name or
  * a path to a style file, from --style) is given.
  */
@@ -34,8 +35,5 @@ export async function build(sourcePath: string, styleOverride: string | undefine
   // D59: outputs go in a folder beside the source, named after the source.
   const name = basename(source, extname(source));
   const outputDir = join(dirname(source), name);
-  mkdirSync(outputDir, { recursive: true });
-  const pdfPath = join(outputDir, `${name}.pdf`);
-  await printPdf(html, pdfPath);
-  return pdfPath;
+  return writeOutputs(html, outputDir, name, frontMatter.type, style);
 }

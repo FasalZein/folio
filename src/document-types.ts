@@ -13,10 +13,16 @@ export type DocumentTypeName = (typeof DOCUMENT_TYPE_NAMES)[number];
 export type PageModel = "flow" | "fixed";
 
 /**
+ * A page size: its name and its width and height in millimetres. The CSS
+ * @page rule and the page size build check both read it.
+ */
+export type PageSize = { name: string; widthMm: number; heightMm: number };
+
+/**
  * What a document type sets: its page model, its page size (D6) and its
  * default page furniture with each piece's variant (D23).
  */
-export type DocumentType = { name: DocumentTypeName; pageModel: PageModel; pageSize: string; furniture: FurnitureSet };
+export type DocumentType = { name: DocumentTypeName; pageModel: PageModel; pageSize: PageSize; furniture: FurnitureSet };
 
 /**
  * The document types folio can build. This is the one place where a type sets
@@ -27,7 +33,8 @@ const BUILT_TYPES: { readonly [N in DocumentTypeName]?: DocumentType } = {
   report: {
     name: "report",
     pageModel: "flow",
-    pageSize: "A4 portrait",
+    // ISO 216 A4, portrait.
+    pageSize: { name: "A4 portrait", widthMm: 210, heightMm: 297 },
     furniture: { "running-footer": "plain", "confidentiality-mark": "plain", "page-number": "plain" },
   },
 };

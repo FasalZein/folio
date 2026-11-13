@@ -52,6 +52,8 @@ table { border-collapse: collapse; font-variant-numeric: tabular-nums lining-num
 th { text-align: left; ${typeRole("label")} color: var(--muted); border-bottom: var(--line-weight) solid var(--ink); }
 th, td { padding: var(--space-2) var(--space-3) var(--space-2) 0; vertical-align: top; }
 td { border-bottom: var(--line-weight) solid var(--line); }
+/* Chrome's own monospace font is not a style font, so the fonts embedded build check (T3) fails on it. No role names a monospace family yet. */
+code, pre { font-family: inherit; }
 `;
 
 /** Turns every role of the style into CSS variables, named after the role. */
@@ -90,7 +92,7 @@ function pageRule(style: Style, frontMatter: FrontMatter): string {
   const r = style.roles;
   const type = frontMatter.type;
   return `@page {
-size: ${type.pageSize}; margin: ${r["page-margin-top"]} ${r["page-margin-right"]} ${r["page-margin-bottom"]} ${r["page-margin-left"]};
+size: ${type.pageSize.widthMm}mm ${type.pageSize.heightMm}mm; margin: ${r["page-margin-top"]} ${r["page-margin-right"]} ${r["page-margin-bottom"]} ${r["page-margin-left"]};
 ${furnitureCss(type.furniture, frontMatter)}
 }`;
 }
