@@ -1,0 +1,108 @@
+// T1: the command is the test seam. These tests run `folio build` as a
+// subprocess on fixture sources with a fenced stat row (D16) and inspect only
+// the PDF text, stderr, the exit code and the output folder.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { extractText, getDocumentProxy } from "unpdf";
+
+const cli = join(import.meta.dir, "..", "src", "cli.ts");
+const fixtures = join(import.meta.dir, "fixtures", "components");
+
+const BUILD_TIMEOUT_MS = 60_000;
+
+let workDir: string;
+
+beforeAll(() => {
+  workDir = mkdtempSync(join(tmpdir(), "folio-stat-row-"));
+});
+
+afterAll(() => {
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+/** Copies a fixture into the work folder and returns the copy's path. */
+function fixtureSource(name: string): string {
+  const source = join(workDir, `${name}.md`);
+  copyFileSync(join(fixtures, `${name}.md`), source);
+  return source;
+}
+
+function folio(...args: string[]) {
+  const run = Bun.spawnSync(["bun", cli, ...args], { stdout: "pipe", stderr: "pipe" });
+  return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
+}
+
+/** The 1-based line of the fixture that holds the marker text. */
+function lineOf(name: string, marker: string): number {
+  const lines = readFileSync(join(fixtures, `${name}.md`), "utf8").split("\n");
+  const index = lines.findIndex((line) => line.includes(marker));
+  if (index < 0) throw new Error(`marker not in fixture ${name}: ${marker}`);
+  return index + 1;
+}
+
+describe("stat row fenced block", () => {
+  test(
+    "a valid stat row builds and the PDF holds each value and label",
+    async () => {
+      const source = fixtureSource("stat-row");
+
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+
+      const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(workDir, "stat-row", "stat-row.pdf"))));
+      const { text } = await extractText(pdf, { mergePages: true });
+      for (const [value, label] of [
+        ["214", "Nights lit"],
+        ["98%", "Wick checks on time"],
+        ["3", "Shutters replaced"],
+      ] as const) {
+        expect(text).toMatch(new RegExp(`^${value}$`, "m"));
+        expect(text).toMatch(new RegExp(`^${label}$`, "m"));
+      }
+      // The data body is rendered, not printed as written.
+      expect(text).not.toContain("value:");
+      expect(text).not.toContain("label:");
+      expect(text).not.toContain("stat-row");
+      // A fenced block with an unknown tag stays an ordinary code block.
+      expect(text).toContain("items: shown as written");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test("a body that is not valid YAML fails with the file and the line", () => {
+    const source = fixtureSource("stat-row-bad-body");
+    const line = lineOf("stat-row-bad-body", '   - value: "98%"');
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${line}: component "stat-row": `);
+    expect(existsSync(join(workDir, "stat-row-bad-body"))).toBe(false);
+  });
+
+  test("a missing required field fails with the file, the line, the component, the field and the reason", () => {
+    const source = fixtureSource("stat-row-missing-field");
+    // The second item has a value and no label; the line is that item's line.
+    const line = lineOf("stat-row-missing-field", '- value: "98%"');
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${line}: component "stat-row", field "items[1].label": missing`);
+    expect(existsSync(join(workDir, "stat-row-missing-field"))).toBe(false);
+  });
+
+  test("a wrong field type fails with the file, the line, the component, the field and the reason", () => {
+    const source = fixtureSource("stat-row-wrong-type");
+    const line = lineOf("stat-row-wrong-type", "value: 98");
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${line}: component "stat-row", field "items[1].value": 98 is not text`);
+    expect(existsSync(join(workDir, "stat-row-wrong-type"))).toBe(false);
+  });
+});

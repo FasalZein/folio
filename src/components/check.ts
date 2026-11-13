@@ -1,14 +1,21 @@
-import type { ComponentDefinition, FieldValues, Schema } from "./definition";
+import type { ComponentDefinition, Field, FieldValues, ItemField, Schema } from "./definition";
 
 // D17: every component is checked against its schema before any rendering.
 // The check takes plain field values, so each source form (the named block
-// now, the fenced data form in #12) feeds the same check.
+// and the fenced data form) feeds the same check.
 
 /** Where a component starts in a source. */
 export type SourceLocation = { file: string; line: number };
 
-/** One failed check: the component, the field (when one is at fault) and the reason. */
-export type Problem = { component: string; field?: string; reason: string };
+/** The way from a component's fields to one value: field names and list positions. */
+export type FieldPath = readonly (string | number)[];
+
+/**
+ * One failed check: the component, the field (when one is at fault) and the
+ * reason. `path` is the field as a path, so that a source form can find the
+ * line of the faulty entry.
+ */
+export type Problem = { component: string; field?: string; path?: FieldPath; reason: string };
 
 export type LocatedProblem = SourceLocation & Problem;
 
@@ -29,28 +36,91 @@ export type FieldCheck<S extends Schema> = { ok: true; values: FieldValues<S> } 
 
 /** Checks raw field values against a component's schema. */
 export function checkFields<S extends Schema>(definition: ComponentDefinition<S>, raw: Readonly<Record<string, unknown>>): FieldCheck<S> {
-  const component = definition.name;
-  const known = Object.keys(definition.schema);
   const problems: Problem[] = [];
-  for (const field of Object.keys(raw)) {
-    if (!known.includes(field)) {
-      problems.push({ component, field, reason: `unknown field (allowed: ${known.join(", ") || "none"})` });
-    }
-  }
-  const values: Record<string, string | undefined> = {};
-  for (const [field, rule] of Object.entries(definition.schema)) {
-    const value = raw[field];
-    const allowed = rule.values.join(", ");
-    if (value === undefined || value === null) {
-      if (rule.required) problems.push({ component, field, reason: `missing (allowed: ${allowed})` });
-      continue;
-    }
-    if (typeof value !== "string" || !rule.values.includes(value)) {
-      problems.push({ component, field, reason: `${JSON.stringify(value)} is not allowed (allowed: ${allowed})` });
-      continue;
-    }
-    values[field] = value;
-  }
-  // Every schema field was checked against its rule above.
+  const values = checkRecord(definition.schema, raw, [], (path, reason) =>
+    problems.push({ component: definition.name, field: fieldName(path), path, reason }),
+  );
+  // Every schema field was checked against its rule.
   return problems.length > 0 ? { ok: false, problems } : { ok: true, values: values as FieldValues<S> };
+}
+
+type Report = (path: FieldPath, reason: string) => void;
+
+function checkRecord(rules: { readonly [field: string]: Field }, raw: Readonly<Record<string, unknown>>, at: FieldPath, report: Report): Record<string, unknown> {
+  const known = Object.keys(rules);
+  for (const field of Object.keys(raw)) {
+    if (!known.includes(field)) report([...at, field], `unknown field (allowed: ${known.join(", ") || "none"})`);
+  }
+  const values: Record<string, unknown> = {};
+  for (const [field, rule] of Object.entries(rules)) {
+    const path = [...at, field];
+    const value = raw[field];
+    if (value === undefined || value === null || (rule.kind === "text" && value === "")) {
+      if (rule.required) report(path, `missing (${expected(rule)})`);
+      continue;
+    }
+    const checked = checkValue(rule, value, path, report);
+    if (checked !== undefined) values[field] = checked;
+  }
+  return values;
+}
+
+/** Returns the checked value, or undefined after reporting a problem. */
+function checkValue(rule: Field, value: unknown, path: FieldPath, report: Report): unknown {
+  switch (rule.kind) {
+    case "choice":
+      if (typeof value === "string" && rule.values.includes(value)) return value;
+      report(path, `${JSON.stringify(value)} is not allowed (${expected(rule)})`);
+      return undefined;
+    case "text":
+      if (typeof value === "string") return value;
+      // A YAML body reads 98 or true as a number or a yes/no value, not text.
+      report(path, `${JSON.stringify(value)} is not text${typeof value === "number" || typeof value === "boolean" ? ` (write it in quotes: "${value}")` : ""}`);
+      return undefined;
+    case "list": {
+      if (!Array.isArray(value)) {
+        report(path, `${JSON.stringify(value)} is not a list (${expected(rule)})`);
+        return undefined;
+      }
+      if (rule.required && value.length === 0) {
+        report(path, `needs at least one item (${expected(rule)})`);
+        return undefined;
+      }
+      let failed = false;
+      const items = value.map((item: unknown, i) => {
+        if (!isRecord(item)) {
+          report([...path, i], `${JSON.stringify(item)} is not an item (${expected(rule)})`);
+          failed = true;
+          return undefined;
+        }
+        const reportItem: Report = (p, reason) => {
+          failed = true;
+          report(p, reason);
+        };
+        return checkRecord(rule.item, item, [...path, i], reportItem);
+      });
+      return failed ? undefined : items;
+    }
+  }
+}
+
+/** The value a field rule expects, for a reason text. */
+function expected(rule: Field | ItemField): string {
+  switch (rule.kind) {
+    case "choice":
+      return `allowed: ${rule.values.join(", ")}`;
+    case "text":
+      return "text";
+    case "list":
+      return `a list of items with the fields: ${Object.keys(rule.item).join(", ")}`;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** "items[1].label": field names joined with dots, list positions (from 0) in brackets. */
+function fieldName(path: FieldPath): string {
+  return path.map((step, i) => (typeof step === "number" ? `[${step}]` : i === 0 ? step : `.${step}`)).join("");
 }

@@ -1,7 +1,19 @@
 import { callout } from "./callout";
-import type { ComponentDefinition, Schema } from "./definition";
+import type { ComponentDefinition, ComponentForm, Schema } from "./definition";
+import { statRow } from "./stat-row";
 
 /** Every component folio knows, by name. Add a component here and nowhere else. */
 export const COMPONENTS: ReadonlyMap<string, ComponentDefinition<Schema>> = new Map(
-  [callout].map((definition) => [definition.name, definition as ComponentDefinition<Schema>]),
+  [callout, statRow].map((definition) => [definition.name, definition as ComponentDefinition<Schema>]),
 );
+
+/** The component of one source form with this name, if folio knows one. */
+export function componentOfForm(form: ComponentForm, name: string): ComponentDefinition<Schema> | undefined {
+  const definition = COMPONENTS.get(name);
+  return definition?.form === form ? definition : undefined;
+}
+
+/** The names of every component of one source form. */
+export function namesOfForm(form: ComponentForm): string[] {
+  return [...COMPONENTS.values()].filter((d) => d.form === form).map((d) => d.name);
+}
