@@ -66,6 +66,17 @@ function textValues(fields: { readonly [field: string]: Field }, values: Readonl
   });
 }
 
+/**
+ * The text lines of a Markdown example body, as a reader sees them: without
+ * the lines that open or close a named block, and without heading marks.
+ */
+function bodyText(body: string): string[] {
+  return body
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !line.startsWith(":"))
+    .map((line) => line.replace(/^#+ /, ""));
+}
+
 /** Asserts one printed line per field: name, kind, required or optional, and allowed values. */
 function expectFields(stdout: string, fields: { readonly [field: string]: Field }): void {
   const lines = stdout.split("\n").map((line) => line.trim());
@@ -121,9 +132,10 @@ describe("folio describe", () => {
         expect(run.exitCode).toBe(0);
 
         const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(workDir, name, `${name}.pdf`))));
-        const { text } = await extractText(pdf, { mergePages: true });
+        // A long line may wrap; the PDF text then breaks it with a newline.
+        const text = (await extractText(pdf, { mergePages: true })).text.replace(/\s+/g, " ");
         const expected = textValues(definition.schema, definition.example.fields);
-        if (definition.form === "named-block") expected.push(definition.example.body);
+        if (definition.form === "named-block") expected.push(...bodyText(definition.example.body));
         expect(expected.length).toBeGreaterThan(0);
         for (const value of expected) expect(text).toContain(value);
       }
