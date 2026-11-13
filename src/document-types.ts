@@ -37,7 +37,7 @@ const BUILT_TYPES: { readonly [N in DocumentTypeName]?: DocumentType } = {
     name: "report",
     pageModel: "flow",
     pageSize: A4_PORTRAIT,
-    furniture: { "running-footer": "plain", "confidentiality-mark": "plain", "page-number": "plain" },
+    furniture: { "running-header": "plain", "running-footer": "plain", "confidentiality-mark": "plain", "page-number": "plain" },
   },
   // One fixed A4 page (D22). A page number on a single page says nothing.
   "one-pager": {

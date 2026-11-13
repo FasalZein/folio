@@ -12,8 +12,16 @@
 /** The front matter values that page furniture shows. */
 export type FurnitureContent = { title: string; confidentiality: string };
 
-/** A page margin box at the foot of the page. */
-type MarginBox = "bottom-left" | "bottom-center" | "bottom-right";
+/** A page margin box at the head or the foot of the page. */
+type MarginBox = "top-left" | "bottom-left" | "bottom-center" | "bottom-right";
+
+/**
+ * Ticket #21 (D9): Chrome has no string-set, so a margin box cannot show the
+ * current section title. The running header shows the page counter in this
+ * counter style instead; the print step defines it with one symbol per page,
+ * that page's section title (src/running-header.ts).
+ */
+export const SECTION_COUNTER_STYLE = "folio-section";
 
 /** Plain placement: the label type role and one colour role. */
 function plainBox(box: MarginBox, content: string, colour: "muted" | "ink"): string {
@@ -24,13 +32,14 @@ function plainBox(box: MarginBox, content: string, colour: "muted" | "ink"): str
  * Writes text as a CSS string. A "<" is escaped too, so that the text cannot
  * close the <style> element it sits in.
  */
-function cssString(text: string): string {
+export function cssString(text: string): string {
   const escaped = text.replace(/[\\"]/g, "\\$&").replace(/\r?\n/g, "\\A ").replace(/</g, "\\3C ");
   return `"${escaped}"`;
 }
 
 /** Each piece of page furniture: its variants, each one margin box rule. */
 export const FURNITURE = {
+  "running-header": { plain: (_: FurnitureContent) => plainBox("top-left", `counter(page, ${SECTION_COUNTER_STYLE})`, "muted") },
   "running-footer": { plain: (c: FurnitureContent) => plainBox("bottom-left", cssString(c.title), "muted") },
   "confidentiality-mark": { plain: (c: FurnitureContent) => plainBox("bottom-center", cssString(c.confidentiality), "ink") },
   "page-number": { plain: (_: FurnitureContent) => plainBox("bottom-right", 'counter(page) " / " counter(pages)', "muted") },
