@@ -1,4 +1,5 @@
 import { chromium, type Page } from "playwright";
+import { loadDocument } from "./offline-page";
 import type { DocumentType } from "./document-types";
 import { COMPONENT_ATTRIBUTE, REGION_ATTRIBUTE, SLIDE_ATTRIBUTE, SOURCE_LINE_ATTRIBUTE } from "./source-marks";
 import type { Style } from "./style";
@@ -121,11 +122,12 @@ export async function measureLayout(html: string, type: DocumentType, style: Sty
   try {
     const page = await browser.newPage();
     await page.emulateMedia({ media: "print" });
-    await page.setContent(html, { waitUntil: "load" });
+    const checkRequests = await loadDocument(page, html);
     // Print lays the page out at the content area's width; the screen at the
     // viewport's. A scrollbar would take width from the layout.
     await page.addStyleTag({ content: `html { width: ${width}; scrollbar-width: none; }` });
     const pages = await measureFixedPages(page, { pageRoots: deck ? SLIDE_ROOTS : ONE_PAGE_ROOT, width, height });
+    checkRequests();
     return { model: "fixed", unit: deck ? "slide" : "page", pages };
   } finally {
     await browser.close();

@@ -81,7 +81,8 @@ export function fontFaces(style: Style): string {
   return style.fonts
     .map((font) => {
       const data = readFileSync(font.path).toString("base64");
-      return `@font-face { font-family: ${JSON.stringify(font.family)}; src: url(data:font/ttf;base64,${data}) format("truetype"); font-weight: ${font.weight}; font-style: ${font.style}; }`;
+      const media = font.format === "opentype" ? "font/otf" : "font/ttf";
+      return `@font-face { font-family: ${JSON.stringify(font.family)}; src: url(data:${media};base64,${data}) format("${font.format}"); font-weight: ${font.weight}; font-style: ${font.style}; }`;
     })
     .join("\n");
 }
