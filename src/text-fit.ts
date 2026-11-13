@@ -23,6 +23,8 @@ export type TextBox = {
   fontFile: Uint8Array;
   sizePt: number;
   lineSpacingPt: number;
+  /** Letter spacing after every character, in points: the role's tracking. */
+  charSpacingPt: number;
   /** The width of the box, which has zero insets (D42). */
   widthPt: number;
 };
@@ -40,7 +42,7 @@ export async function predictLines(boxes: readonly TextBox[]): Promise<TextBoxLi
   const resolve = makeRegistryResolver(registry, (face) => approximated.add(face));
   return boxes.map((box) => {
     const runs = box.paragraphs.map((text, i) => ({ text, options: { breakLine: i < box.paragraphs.length - 1 } }));
-    const paragraphs = buildFitParagraphs(runs, { fontFace: box.family, fontSize: box.sizePt, lineSpacing: box.lineSpacingPt });
+    const paragraphs = buildFitParagraphs(runs, { fontFace: box.family, fontSize: box.sizePt, lineSpacing: box.lineSpacingPt, charSpacing: box.charSpacingPt });
     const layout = paragraphs === null ? null : measureLayout(paragraphs, box.widthPt, resolve, FULL_SCALE_PCT, NO_SPACING_REDUCTION_PCT, RAW_ADVANCES);
     if (layout === null || approximated.size > 0) throw new FolioError(`slide ${box.slide}: region "${box.region}": its line count cannot be measured with the font file of "${box.family}"`);
     return { slide: box.slide, region: box.region, lines: layout.lineCount };

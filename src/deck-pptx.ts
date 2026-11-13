@@ -124,6 +124,16 @@ function themeFontOf(role: TypeRoleName, style: Style, theme: DeckTheme): ThemeF
 
 const inches = (box: GridBox) => ({ x: box.x / GRID_PER_INCH, y: box.y / GRID_PER_INCH, w: box.width / GRID_PER_INCH, h: box.height / GRID_PER_INCH });
 
+/**
+ * A role's tracking (CSS letter-spacing) on a slide, in points. As in the
+ * HTML (src/deck-render.ts): em follows the scaled font size; any other length
+ * is its print value times the slide type scale.
+ */
+function trackingPt(tracking: string, sizePt: number, remPt: number, scale: number): number {
+  if (tracking.endsWith("em") && !tracking.endsWith("rem")) return Number(tracking.slice(0, -2)) * sizePt;
+  return lengthPt(tracking, remPt) * scale;
+}
+
 function layoutSpec(layout: SlideLayoutName, style: Style, theme: DeckTheme): LayoutSpec {
   const remPt = lengthPt(style.roles.body.size, CSS_INITIAL_FONT_PT);
   // Body placeholders count up from idx 1; the title is idx 0.
@@ -141,6 +151,7 @@ function layoutSpec(layout: SlideLayoutName, style: Style, theme: DeckTheme): La
       font: themeFontOf(region.role, style, theme),
       sizePt,
       lineSpacingPt: sizePt * role["line-height"],
+      charSpacingPt: trackingPt(role.tracking, sizePt, remPt, style.roles["slide-type-scale"]),
       // The HTML renderer draws all region text in the ink role.
       colour: "tx1",
     };
@@ -283,7 +294,8 @@ function textBoxes(deck: Deck, layouts: ReadonlyMap<string, { placeholders: read
       const family = placeholder.family;
       const data = fontFile(family);
       if (data === undefined) return [];
-      return [{ slide: slide.number, region: region.name, paragraphs, family, fontFile: data, sizePt: placeholder.sizePt, lineSpacingPt: placeholder.lineSpacingPt, widthPt: placeholder.box.w * POINTS_PER_INCH }];
+      const { sizePt, lineSpacingPt, charSpacingPt } = placeholder;
+      return [{ slide: slide.number, region: region.name, paragraphs, family, fontFile: data, sizePt, lineSpacingPt, charSpacingPt, widthPt: placeholder.box.w * POINTS_PER_INCH }];
     }),
   );
 }

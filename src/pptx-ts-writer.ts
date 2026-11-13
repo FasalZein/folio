@@ -25,6 +25,7 @@ function placeholderOptions(p: TextPlaceholder) {
     fontFace: THEME_FONT_REF[p.font],
     fontSize: p.sizePt,
     lineSpacing: p.lineSpacingPt,
+    charSpacing: p.charSpacingPt,
     // pptx-ts writes no autofit element for "none"; noAutofit below makes it explicit.
     fit: "none" as const,
     color: p.colour,
@@ -51,14 +52,14 @@ function fixedColour(theme: DeckTheme | undefined, role: string): string {
  * ends its paragraph. A coloured paragraph's run carries its fixed colour; a
  * run with formatting carries its bold, italic and link target.
  */
-const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme | undefined) =>
+const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme | undefined, charSpacing: number) =>
   paragraphs.flatMap((p, i) => {
     const breakLine = i < paragraphs.length - 1;
-    if (typeof p === "string") return [{ text: p, options: { breakLine } }];
-    if ("colour" in p) return [{ text: p.text, options: { breakLine, color: fixedColour(theme, p.colour) } }];
+    if (typeof p === "string") return [{ text: p, options: { breakLine, charSpacing } }];
+    if ("colour" in p) return [{ text: p.text, options: { breakLine, charSpacing, color: fixedColour(theme, p.colour) } }];
     return p.runs.map((run, j) => ({
       text: run.text,
-      options: { breakLine: breakLine && j === p.runs.length - 1, bold: run.bold, italic: run.italic, ...(run.link === undefined ? {} : { hyperlink: { url: run.link } }) },
+      options: { breakLine: breakLine && j === p.runs.length - 1, charSpacing, bold: run.bold, italic: run.italic, ...(run.link === undefined ? {} : { hyperlink: { url: run.link } }) },
     }));
   });
 
@@ -114,6 +115,8 @@ export function createPptxTsWriter(): DeckWriter {
   let deckTheme: DeckTheme | undefined;
   // pptx-ts embeds a font asynchronously; toBytes waits for every one.
   const fonts: Promise<void>[] = [];
+  // The letter spacing of each placeholder, by layout and placeholder name: every run of a slide carries it.
+  const charSpacing = new Map<string, number>();
   return {
     setSlideSize(width, height) {
       pptx.defineLayout({ name: SLIDE_SIZE_NAME, width, height });
@@ -125,6 +128,7 @@ export function createPptxTsWriter(): DeckWriter {
       pptx.theme = { headFontFace: theme.headingFont, bodyFontFace: theme.bodyFont, colorScheme };
     },
     defineLayout(layout: LayoutSpec) {
+      for (const p of layout.placeholders) charSpacing.set(`${layout.name}/${p.name}`, p.charSpacingPt);
       pptx.defineSlideMaster({
         title: layout.name,
         background: { color: layout.background },
@@ -133,7 +137,7 @@ export function createPptxTsWriter(): DeckWriter {
     },
     addSlide(layout, text) {
       // Resolve every colour first, so a rejected colour adds no slide.
-      const runs = Object.entries(text).map(([name, paragraphs]) => [name, paragraphRuns(paragraphs, deckTheme)] as const);
+      const runs = Object.entries(text).map(([name, paragraphs]) => [name, paragraphRuns(paragraphs, deckTheme, charSpacing.get(`${layout}/${name}`) ?? 0)] as const);
       const slide = pptx.addSlide({ masterTitle: layout });
       for (const [name, paragraphRuns] of runs) slide.addText(paragraphRuns, { placeholder: name });
     },

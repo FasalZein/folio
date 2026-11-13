@@ -233,16 +233,24 @@ describe("PowerPoint output", () => {
     }
   });
 
-  test("D42, D73: every text body has autofit off and zero insets; each run has its role size times the slide type scale and line spacing in points", () => {
+  test("D42, D73: every text body has autofit off and zero insets; each run has its role size times the slide type scale, its tracking as letter spacing, and line spacing in points", () => {
+    const tracked: number[] = [];
     for (const [pkg, stylePath] of [[gulfPkg, gulfStyle], [harbourPkg, join(harbourStyle, "style.json")]] as const) {
       const style = readStyle(stylePath);
-      const typeRole = (name: string) => style.roles[name] as unknown as { size: string; "line-height": number };
+      const typeRole = (name: string) => style.roles[name] as unknown as { size: string; "line-height": number; tracking: string };
       const bodyPt = Number(typeRole("body").size.replace(/pt$/, ""));
       const scale = style.roles["slide-type-scale"] as unknown as number;
       // A role size is in pt or in rem; rem is the print body size.
       const sizePt = (role: string) => {
         const size = typeRole(role).size;
         return (size.endsWith("rem") ? Number(size.slice(0, -3)) * bodyPt : Number(size.replace(/pt$/, ""))) * scale;
+      };
+      // The test styles give tracking as 0 or in em; em is the slide font size, as in CSS.
+      const trackingPt = (role: string) => {
+        const tracking = typeRole(role).tracking;
+        if (tracking === "0") return 0;
+        expect(tracking).toMatch(/^-?[\d.]+em$/);
+        return Number(tracking.slice(0, -2)) * sizePt(role);
       };
       for (const part of [...partsMatching(pkg, LAYOUT_PART), ...partsMatching(pkg, SLIDE_PART)]) {
         const bodies = [...pkg[part]!.matchAll(/<p:txBody>([\s\S]*?)<\/p:txBody>/g)].map(([, body]) => body!);
@@ -264,11 +272,17 @@ describe("PowerPoint output", () => {
             const sizes = [...p!.matchAll(/<a:rPr\b[^>]*\bsz="(\d+)"/g)].map(([, sz]) => Number(sz) / 100);
             expect(sizes.length).toBeGreaterThan(0);
             for (const size of sizes) expect(size).toBeCloseTo(sizePt(role), 1);
+            // spc is hundredths of a point; no spc is no letter spacing.
+            const letterSpacing = [...p!.matchAll(/<a:rPr\b([^>]*)>/g)].map(([, attrs]) => Number(attrs!.match(/\bspc="(-?\d+)"/)?.[1] ?? 0) / 100);
+            for (const spc of letterSpacing) expect(spc).toBeCloseTo(trackingPt(role), 1);
+            tracked.push(...letterSpacing.filter((spc) => spc !== 0));
             expect(spacing).toBeCloseTo(sizePt(role) * typeRole(role)["line-height"], 1);
           }
         }
       }
     }
+    // Gulf's display and title roles are tracked (-0.03em).
+    expect(tracked.length).toBeGreaterThan(0);
   });
 
   test("D42: the Gulf font files are embedded in the package as EOT data that holds the whole font file", () => {
@@ -313,9 +327,12 @@ describe("PowerPoint output", () => {
     expect(existsSync(join(dir, "source"))).toBe(false);
   });
 
-  // T4: the build runs the text parity check on the package it writes, so no
-  // source reaches a package whose text differs from its PDF. This test calls
-  // the check directly on a changed copy of a built package for that reason.
+  // T4: every deck build runs the text parity check. The sources that once
+  // made it fail (a mark, an ordered list, a soft hyphen or a zero-width space)
+  // build now and are tested through the command below; no known source makes
+  // the writer's text differ from the PDF any more. So this test calls the
+  // check directly on a changed copy of a built package to prove it finds a
+  // difference and names the slide.
   test("T4: the text parity check passes on a built deck and names the one slide whose PowerPoint text was changed", async () => {
     // pdf.js takes over the bytes it reads, so each check reads the file again.
     const pdf = () => new Uint8Array(readFileSync(join(gulfOut, "source.pdf")));
@@ -328,25 +345,29 @@ describe("PowerPoint output", () => {
   });
 
   test(
-    "D42, T4: a text box that wraps to more lines in Chrome than its font file predicts for PowerPoint fails the text fit check; nothing is written",
+    "D42, T4: a text box that wraps to fewer lines in Chrome than its font file predicts for PowerPoint fails the text fit check; nothing is written",
     () => {
-      // Letter tracking on the body role widens the text in Chrome; the
-      // PowerPoint file does not carry tracking, so the body box wraps differently.
-      const style = join(workDir, "styles", "tracked");
-      cpSync(harbourStyle, style, { recursive: true });
-      const data = JSON.parse(readFileSync(join(style, "style.json"), "utf8")) as { roles: Record<string, { tracking: string }> };
-      data.roles.body!.tracking = "0.5em";
+      // A Gulf copy whose body weight is 100: Chrome draws the variable font
+      // at that weight, with narrower letters. The PowerPoint file and the
+      // prediction use the font's default weight (400), so the body wraps to
+      // more lines there: a real difference between the two renders.
+      const style = join(workDir, "styles", "thin-body");
+      cpSync(join(gulfStyle, ".."), style, { recursive: true });
+      const data = JSON.parse(readFileSync(join(style, "style.json"), "utf8")) as { roles: Record<string, { weight: number }> };
+      data.roles.body!.weight = 100;
       writeFileSync(join(style, "style.json"), JSON.stringify(data, null, 2));
-      const dir = join(workDir, "tracked");
-      mkdirSync(dir, { recursive: true });
-      const source = join(dir, "source.md");
-      const body = "Nine hours on each full fill of oil, with the wick trimmed twice a night, and the glass cleaned of soot each morning by the keeper.";
-      writeFileSync(source, readFileSync(join(fixtures, "three-slides.md"), "utf8").replace("Nine hours on each full fill of oil, with the wick trimmed twice a night.", body));
-      const run = folio("build", source, "--style", style);
+      const words = "Nine hours on each full fill of oil with the wick trimmed twice a night and the glass cleaned of soot each morning by the keeper on watch while the south shutter was closed by hand".split(" ");
+      // One body per length: each line break is passed one word at a time.
+      const slides = words.slice(9).map((_, i) => statementSlide("The north lantern.", words.slice(0, i + 10).join(" ") + "."));
+      const run = buildDeck("thin-body", slides.join(""), "--style", style);
       expect(run.exitCode).toBe(1);
-      // The deck has a callout written as plain text; a build that writes nothing names no such notice (#40 review).
-      expect(run.stderr).toMatch(/^folio: build check "text fit" failed: slide 2: region "body" has (\d+) lines in the Chrome render, but the font file predicts 2 lines in PowerPoint\n$/);
-      expect(Number(run.stderr.match(/has (\d+) lines/)![1])).toBeGreaterThan(2);
+      const failures = run.stderr.trimEnd().split("\n");
+      expect(failures.length).toBeGreaterThan(0);
+      for (const failure of failures) {
+        const [, chrome, predicted] = failure.match(/^folio: build check "text fit" failed: slide \d+: region "body" has (\d+) lines? in the Chrome render, but the font file predicts (\d+) lines? in PowerPoint$/)!;
+        expect(Number(chrome)).toBeLessThan(Number(predicted));
+      }
+      const dir = join(workDir, "thin-body");
       expect(existsSync(join(dir, "source"))).toBe(false);
     },
     BUILD_TIMEOUT_MS,
@@ -453,6 +474,84 @@ describe("PowerPoint output", () => {
       expect(stderr).toBe("");
       expect(readdirSync(out).some((file) => file.endsWith(".pdf"))).toBe(true);
       expect(readdirSync(out).filter((file) => file.endsWith(".pptx"))).toEqual([]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+});
+
+/** Writes a deck source in Gulf with the given slides and builds it. */
+function buildDeck(folder: string, slides: string, ...args: string[]) {
+  const dir = join(workDir, folder);
+  mkdirSync(dir, { recursive: true });
+  const source = join(dir, "source.md");
+  writeFileSync(source, `---\ntype: deck\nstyle: gulf\ntitle: Harbour\ndate: 2026-11-13\nstatus: draft\nconfidentiality: Internal\n---\n\n${slides}`);
+  return { ...folio("build", source, ...args), out: join(dir, "source") };
+}
+
+const statementSlide = (statement: string, body: string) => `::slide{layout="statement"}\n\n:::statement\n${statement}\n:::\n\n:::body\n${body}\n:::\n\n`;
+
+/** The paragraphs of the placeholder named by region on a slide part. */
+function regionText(pkg: Package, slide: number, region: string): string[] {
+  const sp = [...pkg[`ppt/slides/slide${slide}.xml`]!.matchAll(/<p:sp>([\s\S]*?)<\/p:sp>/g)].map(([, s]) => s!).find((s) => s.includes(`name="${region}"`))!;
+  return paragraphsOf(sp);
+}
+
+describe("deck inputs the PowerPoint checks must pass", () => {
+  test(
+    "a paragraph written over two source lines is one paragraph in the PowerPoint file, and the build passes the text fit check",
+    () => {
+      const run = buildDeck("soft-break", statementSlide("The north lantern burned every night.", "The north lantern burned every night\nof the quarter."));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      expect(regionText(readPackage(join(run.out, "source.pptx")), 1, "body")).toEqual(["The north lantern burned every night of the quarter."]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "D42: Gulf statement titles of every length from one to five lines build: the tracked titles wrap alike in Chrome and in the prediction",
+    () => {
+      const words = "The north lantern burned every night of the quarter while the keepers trimmed each wick and cleaned the glass of soot before the storms came in from the west across the harbour".split(" ");
+      // One title per length, from 4 words to the whole sentence: each line break is passed one word at a time.
+      const slides = words.slice(3).map((_, i) => statementSlide(words.slice(0, i + 4).join(" ") + ".", "Body."));
+      const run = buildDeck("titles", slides.join(""));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+    },
+    BUILD_TIMEOUT_MS * 2,
+  );
+
+  test(
+    "an ordered list in a region keeps its item numbers in the PowerPoint text, and the build passes the text parity check",
+    () => {
+      const run = buildDeck("ordered-list", statementSlide("Two steps before the storm.", "1. Close the shutter\n2. Trim the wick"));
+      expect(run.stderr).toMatch(/the PowerPoint file holds this list as plain text\n$/);
+      expect(run.exitCode).toBe(0);
+      expect(regionText(readPackage(join(run.out, "source.pptx")), 1, "body")).toEqual(["1. Close the shutter", "2. Trim the wick"]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a soft hyphen and a zero-width space in a source pass the text parity check",
+    () => {
+      const run = buildDeck("invisible", statementSlide("The light\u00adhouse burned every night.", "The wick\u200btrimmer came twice a night."));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a link to an anchor in the document is written as its text with no link; a web link keeps its target",
+    () => {
+      const run = buildDeck("anchor", statementSlide("The north lantern.", "Back to [the start](#top), or read [the log](https://example.com/log)."));
+      expect(run.exitCode).toBe(0);
+      const xml = readPackage(join(run.out, "source.pptx"));
+      const slide = xml["ppt/slides/slide1.xml"]!;
+      const links = [...slide.matchAll(/<a:r>(?:(?!<\/a:r>)[\s\S])*?<a:hlinkClick r:id="([^"]*)"(?:(?!<\/a:r>)[\s\S])*?<a:t>([^<]*)<\/a:t>/g)].map(([, id, text]) => ({ text, target: xml["ppt/slides/_rels/slide1.xml.rels"]!.match(new RegExp(`Id="${id}"[^>]*Target="([^"]*)"`))?.[1] }));
+      expect(links).toEqual([{ text: "the log", target: "https://example.com/log" }]);
+      expect(regionText(xml, 1, "body")).toEqual(["Back to the start, or read the log."]);
     },
     BUILD_TIMEOUT_MS,
   );

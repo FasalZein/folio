@@ -50,6 +50,8 @@ export type TextPlaceholder = {
   sizePt: number;
   /** D42: line spacing is written in points. */
   lineSpacingPt: number;
+  /** The role's tracking as letter spacing in points, written on every run of the placeholder. */
+  charSpacingPt: number;
   colour: ThemeColour;
 };
 
