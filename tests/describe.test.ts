@@ -101,6 +101,12 @@ describe("folio describe", () => {
     }
   });
 
+  test("the stat row lists both of its variants, plain and ruled", () => {
+    const run = folio("describe", "stat-row");
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain("variants: plain, ruled\n");
+  });
+
   test(
     "the printed example of every component builds and its text is in the PDF",
     async () => {

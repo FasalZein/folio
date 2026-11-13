@@ -62,7 +62,18 @@ export const treeToHtml = unified()
   .use(rehypeStringify);
 
 // Component styling lives with each component's HTML renderer (src/components/).
-export const COMPONENT_CSS = [...COMPONENTS.values()].map((definition) => definition.renderers.html.css).join("\n");
+/** The styling of every component, in the variant the style chooses (D26). */
+export function componentCss(style: Style): string {
+  return [...COMPONENTS.values()]
+    .map((definition) => {
+      const variant = style.variants.get(definition.name);
+      const css = variant === undefined ? undefined : definition.renderers.html.css[variant];
+      // loadStyle chose an allowed variant for every component.
+      if (css === undefined) throw new Error(`no styling for variant ${String(variant)} of ${definition.name}`);
+      return css;
+    })
+    .join("\n");
+}
 
 // Base page styling. D14: it names roles only, never a raw colour, font family
 // or size. The type shorthand sets every field of one type role.
@@ -159,7 +170,7 @@ ${fontFaces(style)}
 ${roleVariables(style)}
 ${pageRule(style, frontMatter)}
 ${BASE_CSS}
-${COMPONENT_CSS}
+${componentCss(style)}
 ${screenRule(frontMatter)}
 </style>
 </head>

@@ -2,13 +2,14 @@
 // subprocess on fixture sources with a fenced stat row (D16) and inspect only
 // the PDF text, stderr, the exit code and the output folder.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "components");
+const fixtureStyles = join(import.meta.dir, "fixtures", "styles");
 
 const BUILD_TIMEOUT_MS = 60_000;
 
@@ -70,6 +71,32 @@ describe("stat row fenced block", () => {
       expect(text).toContain("items: shown as written");
     },
     BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "the style chooses the stat row variant: two styles that differ only in it give the same text and different page images (D26)",
+    async () => {
+      // harbour and harbour-ruled differ only in their stat row variant.
+      const builds = await Promise.all(
+        ["harbour", "harbour-ruled"].map(async (style) => {
+          const dir = join(workDir, `variant-${style}`);
+          mkdirSync(dir);
+          const source = join(dir, "stat-row.md");
+          copyFileSync(join(fixtures, "stat-row.md"), source);
+          const run = folio("build", source, "--style", join(fixtureStyles, style));
+          expect(run.stderr).toBe("");
+          expect(run.exitCode).toBe(0);
+          const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(dir, "stat-row", "stat-row.pdf"))));
+          const { text } = await extractText(pdf, { mergePages: true });
+          return { text, image: readFileSync(join(dir, "stat-row", "stat-row-page-1.png")) };
+        }),
+      );
+      const [plain, ruled] = builds;
+      if (plain === undefined || ruled === undefined) throw new Error("two builds expected");
+      expect(ruled.text).toBe(plain.text);
+      expect(ruled.image.equals(plain.image)).toBe(false);
+    },
+    BUILD_TIMEOUT_MS * 2,
   );
 
   test("a body that is not valid YAML fails with the file and the line", () => {

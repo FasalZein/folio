@@ -9,10 +9,12 @@ export const fixture = defineComponent({
   renderers: {
     html: {
       render: (content, markdown) => ({ type: "element", tagName: "aside", properties: { className: ["font-family"] }, children: markdown(content.body) }),
-      css: `
+      css: {
+        plain: `
 .font-family { color: var(--ink); }
 .font-family p { font-family: "Hanken Grotesk", sans-serif; }
 `,
+      },
     },
   },
 });

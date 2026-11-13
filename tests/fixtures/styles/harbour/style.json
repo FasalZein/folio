@@ -8,6 +8,9 @@
       "style": "normal"
     }
   ],
+  "variants": {
+    "stat-row": "plain"
+  },
   "roles": {
     "paper": "#fff8e7",
     "ink": "#3a1f5c",

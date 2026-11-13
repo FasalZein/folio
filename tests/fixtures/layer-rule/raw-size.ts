@@ -9,10 +9,12 @@ export const fixture = defineComponent({
   renderers: {
     html: {
       render: (content, markdown) => ({ type: "element", tagName: "aside", properties: { className: ["raw-size"] }, children: markdown(content.body) }),
-      css: `
+      css: {
+        plain: `
 .raw-size { color: var(--ink); }
 .raw-size p { margin: 0 0 12px; }
 `,
+      },
     },
   },
 });
