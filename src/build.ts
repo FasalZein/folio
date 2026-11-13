@@ -4,7 +4,7 @@ import type { PowerPointOutput } from "./build-checks";
 import { checkGrids } from "./components/grid";
 import { parseSource, SourceCheckError } from "./components/named-block";
 import { fillContents } from "./contents";
-import { checkCoverPlace, fillCover, readTitle } from "./cover";
+import { checkCovers, fillCover, readTitle } from "./cover";
 import { loadDataFile } from "./data-file";
 import { parseDeck } from "./deck";
 import { renderDeck } from "./deck-render";
@@ -38,7 +38,7 @@ export async function build(sourcePath: string, styleOverride: string | undefine
   // A style path in front matter is relative to the source; one from --style to the working folder.
   const style = styleOverride === undefined ? loadStyle(frontMatter.style, dirname(source)) : loadStyle(styleOverride);
   const data = loadFrontMatterData(frontMatter, keyLines, source, sourcePath);
-  const { html, pptx, notices } = await renderBody(body, sourcePath, data, style, frontMatter, keyLines.get("title") ?? 1);
+  const { html, pptx, notices } = await renderBody(body, sourcePath, data, style, frontMatter, keyLines);
 
   // D59: outputs go in a folder beside the source, named after the source.
   const name = basename(source, extname(source));
@@ -63,19 +63,19 @@ function loadFrontMatterData(frontMatter: FrontMatter, keyLines: ReadonlyMap<str
  * Checks and renders the body of a document: a deck as slides, in HTML and as
  * a PowerPoint file (D41), any other type as flowing pages in HTML only.
  */
-async function renderBody(body: string, sourcePath: string, data: SourceData, style: Style, frontMatter: FrontMatter, titleLine: number): Promise<{ html: string; pptx: PowerPointOutput | undefined; notices: readonly string[] }> {
+async function renderBody(body: string, sourcePath: string, data: SourceData, style: Style, frontMatter: FrontMatter, keyLines: ReadonlyMap<string, number>): Promise<{ html: string; pptx: PowerPointOutput | undefined; notices: readonly string[] }> {
   if (frontMatter.type.name === "deck") {
     const deck = parseDeck(body, sourcePath, data);
     const pptx = await renderDeckPptx(deck, style, sourcePath);
     return { html: await renderDeck(deck, style, frontMatter), pptx, notices: pptx.notices };
   }
   // D77, D78: the title may mark words; the cover draws them, the page furniture shows the plain title.
-  const title = readTitle(frontMatter.title, sourcePath, titleLine, data);
+  const title = readTitle(frontMatter, keyLines, sourcePath, data);
   const tree = parseSource(body, sourcePath, data, frontMatter.type);
   // After the schema check: a span is checked against the grid's columns only once both are valid.
   const grids = checkGrids(tree, sourcePath);
-  const coverPlace = checkCoverPlace(tree, sourcePath);
-  if (grids.length > 0 || coverPlace.length > 0) throw new SourceCheckError(grids, coverPlace, []);
+  if (grids.length > 0) throw new SourceCheckError(grids, [], []);
+  checkCovers(tree, sourcePath, data);
   fillContents(tree);
   fillCover(tree, frontMatter, title);
   return { html: await renderDocument(tree, style, { ...frontMatter, title: title.text }), pptx: undefined, notices: [] };

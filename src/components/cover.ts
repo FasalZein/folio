@@ -1,5 +1,7 @@
 import type { Element, ElementContent } from "hast";
+import type { Nodes } from "mdast";
 import { defineComponent } from "./definition";
+import type { ReferenceProblem } from "./named-block";
 import { asLabel, LABEL_CLASS } from "./label";
 import { STAT_FIELDS, tileRow, tilesCss } from "./stat-row";
 
@@ -15,6 +17,26 @@ import { STAT_FIELDS, tileRow, tilesCss } from "./stat-row";
 
 /** The class of the cover page root. The overflow check measures each one as a fixed page (src/fixed-pages.ts). */
 export const COVER_CLASS = "cover";
+
+/** DESIGN.md: the panel sits above a row of three tiles (src/cover.ts checks the count). */
+export const COVER_TILES_MAX = 3;
+
+/**
+ * D22, D24: a cover is a full page of a flow document. One problem per cover
+ * block in a document of another type (a deck or a one-pager), found in the
+ * unchecked tree, so that it is the one reason the build gives.
+ */
+export function rejectCovers(tree: Nodes, file: string, typeName: string): ReferenceProblem[] {
+  const found: ReferenceProblem[] = [];
+  const visit = (node: Nodes) => {
+    if (node.type === "code" && node.lang === "cover") {
+      found.push({ file, line: node.position?.start.line ?? 1, reason: `component "cover": a cover is for flow documents such as a report; a ${typeName} takes no cover` });
+    }
+    if ("children" in node) for (const child of node.children) visit(child);
+  };
+  visit(tree);
+  return found;
+}
 
 /** The class prefix of the cover tiles: the stat row tile rules (tilesCss) under their own names. */
 const TILE_PREFIX = "cover-stat";

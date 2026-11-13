@@ -152,6 +152,55 @@ test(
   BUILD_TIMEOUT_MS,
 );
 
+/** Builds a fixture that must fail; returns its source path and stderr. */
+function failed(name: string): { source: string; stderr: string } {
+  const source = fixtureSource(name);
+  const run = folio("build", source);
+  expect(run.exitCode).not.toBe(0);
+  return { source, stderr: run.stderr };
+}
+
+test("a link or raw HTML in the front matter title fails at the title line, as in the body", () => {
+  const link = failed("title-link");
+  expect(link.stderr).toContain(`${link.source}:${lineOf("title-link", "title:")}: link address "javascript:alert(1)"`);
+  const html = failed("title-html");
+  expect(html.stderr).toContain(`${html.source}:${lineOf("title-html", "title:")}: raw HTML`);
+});
+
+test(
+  "a title prints as written: Markdown punctuation stays, and only its mark is read",
+  async () => {
+    const { pages, bookmarks } = await built("title-punctuation");
+    const title = "Plan *draft* _v2_ `beta` for Issue #";
+    expect(letters(pages[0]!)).toBe(letters(`Internal ${title} November 2026 · Final · 1.2`));
+    expect(pages[1]).toContain(title);
+    expect(bookmarks).toContain(title);
+  },
+  BUILD_TIMEOUT_MS,
+);
+
+test("a cover with more than three tiles fails with the file, the line and the reason", () => {
+  const { source, stderr } = failed("four-tiles");
+  expect(stderr).toContain(`${source}:${lineOf("four-tiles", "```cover")}: component "cover", field "items": 4 items; a cover has a row of at most 3 tiles`);
+});
+
+test("a cover in a deck or a one-pager fails first with one reason: a cover is for flow documents", () => {
+  for (const name of ["deck", "one-pager"]) {
+    const { source, stderr } = failed(name);
+    expect(stderr.trim()).toBe(`folio: ${source}:${lineOf(name, "```cover")}: component "cover": a cover is for flow documents such as a report; a ${name} takes no cover`);
+  }
+});
+
+test("a mark or a label in a front matter value or a cover field fails with the file, the line and the reason", () => {
+  const values = failed("marks-in-values");
+  expect(values.stderr).toContain(`${values.source}:${lineOf("marks-in-values", "status:")}: label \`:label[Final]\``);
+  expect(values.stderr).toContain(`${values.source}:${lineOf("marks-in-values", "confidentiality:")}: mark \`:mark[Internal]\`: a mark is allowed only in a heading or a slide title`);
+  const fields = failed("marks-in-fields");
+  const cover = lineOf("marks-in-fields", "```cover");
+  expect(fields.stderr).toContain(`${fields.source}:${cover}: mark \`:mark[Annual]\`: a mark is allowed only in a heading or a slide title`);
+  expect(fields.stderr).toContain(`${fields.source}:${cover}: label \`:label[Board]\``);
+});
+
 test("a cover that is not the first block of the body fails with the file, the line and the reason", () => {
   const source = fixtureSource("misplaced");
   const run = folio("build", source);

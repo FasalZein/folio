@@ -14,6 +14,7 @@ import { checkFields, formatProblem, type LocatedProblem, type SourceLocation } 
 import type { ComponentNode, MarkdownBody } from "./definition";
 import { fencedComponent } from "./fenced-block";
 import { componentOfForm, namesOfForm } from "./index";
+import { rejectCovers } from "./cover";
 import { label } from "./label";
 import { mark } from "./mark";
 
@@ -46,6 +47,11 @@ export function parseSource(markdown: string, file: string, data: DataFile | und
   const rawHtml = findRawHtml(tree, file);
   const addresses = findAddressProblems(tree, file);
   const notes = type.pageModel === "flow" ? checkNotes(tree, markdown, file) : rejectNotes(tree, markdown, file, type.name);
+  // D22, D24: a cover is a full page of a flow document; on fixed pages it is the one reason given.
+  if (type.pageModel !== "flow") {
+    const covers = rejectCovers(tree, file, type.name);
+    if (covers.length > 0) throw new SourceCheckError([], covers, []);
+  }
   const at = checkComponents(tree, markdown, file, data);
   const references = [...at.references, ...notes, ...addresses];
   if (at.problems.length > 0 || references.length > 0 || rawHtml.length > 0) throw new SourceCheckError(at.problems, references, rawHtml);
