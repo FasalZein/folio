@@ -1,0 +1,261 @@
+# folio: Markdown to designed documents and decks
+
+Status: approved by the owner, 13 Nov 2026.
+Owner decisions were taken in a grilling session on 13 Nov 2026. Items marked **(architect)** were decided by the architect and are open to change at approval.
+
+Research behind this specification (local notes, not part of the repository):
+
+- `~/.pi/artifacts/doc-pipeline/research/01-pipelines-and-authoring.md` (tools, syntax, Chrome paged media)
+- `~/.pi/artifacts/doc-pipeline/research/02-prior-attempts.md` (17 earlier set-ups)
+- `~/.pi/artifacts/doc-pipeline/research/03-editable-pptx.md` (PowerPoint)
+- `~/.pi/artifacts/doc-pipeline/refs/INVENTORY.md` (49 visual references)
+- `/Users/tothemoon/LHX/docs/design/DESIGN.md` and the round 3 prototype (the Gulf look)
+
+Terms in **bold** on first use are defined in `GLOSSARY.md`.
+
+## Problem Statement
+
+The owner makes documents and decks for several companies. Each one is built by AI agents, and each one starts from nothing.
+
+- Seventeen separate set-ups exist across GII, Bayland, LHX, Rajanaya, GEMS and press-cli. Code moves between them by copy and paste. The PowerPoint converter exists in 3 copies, the PDF export script in 3, the GII logo files in 11.
+- Every set-up rebuilt the page shell, fonts, palette, footer, page numbers, logo placement, export script and its own check script. The owner says most of his time goes into this first set-up.
+- press-cli, the one general tool, makes documents with no design. Its components are raw HTML classes typed into Markdown.
+- A brand is never one object. GII has 3 to 4 dark greens and 4 font sets across attempts. Bayland has 3 greens and 4 logo files.
+- The PowerPoint files are not editable. Each slide is one picture with text boxes on top. No file has a slide master, a theme, a native table or a native chart.
+- Numbers are typed into templates and go stale. Two projects each built their own fact check.
+- The owner wants many looks, and the freedom to give any company any look, without a design session per document.
+
+## Solution
+
+folio is one command-line pipeline and one agent skill.
+
+An agent writes a **document** or a **deck** in Markdown with checked **components**. The source names a **style** (a look) and a **brand kit** (one company's colours, fonts, logo and voice). folio checks the source, builds it, and writes:
+
+- PDF: A4 portrait documents and 16:9 decks
+- one self-contained HTML file
+- page images (PNG)
+- editable PowerPoint for decks, with a real theme, slide master, native text, shapes, tables and charts
+
+The agent then looks at every page image and fixes what is wrong.
+
+A style is only data, so new styles are generated from a reference image and judged by the owner on a sample sheet. A kit is made once per company from a website, existing documents, or a brand guide. A new company or a new document costs minutes.
+
+folio replaces press-cli and the branded-docs skill. Both retire when the proof set passes.
+
+## User Stories
+
+Authoring
+
+1. As the owner, I want an agent to turn my Markdown into a designed A4 PDF, so that I stop building a pipeline per document.
+2. As the owner, I want the same tool to make 16:9 decks, so that documents and decks share one look.
+3. As an agent, I want to write Markdown only, so that I never hand-write HTML or CSS for a document.
+4. As an agent, I want text components written as named blocks and data components written as fenced data blocks, so that each has one clear form.
+5. As an agent, I want the build to reject a wrong component with file, line and reason, so that I can fix it without guessing.
+6. As an agent, I want the build to reject raw HTML, so that every document stays portable across styles and outputs.
+7. As an agent, I want a chooser that maps content to components, so that I pick the right component for a stat, a comparison, a process or a risk.
+8. As an agent, I want to read the fields of one component on demand, so that my context holds only what I use.
+9. As an agent, I want a document type (report, summary, one-pager, case study, technical spec, deck) to set the page model and the default page furniture, so that I do not configure them by hand.
+10. As an agent, I want long reports and specs to flow across pages, so that an edit does not force me to place every page again.
+11. As an agent, I want one-pagers, case studies and decks to use fixed pages, so that each page is composed and checked for fit.
+12. As an agent, I want a deck to be its own file with a named layout per slide, so that slides are written as slides and not derived from report text.
+13. As an agent, I want a deck to reuse the diagrams, charts and data of its document, so that numbers and figures match.
+14. As an agent, I want speaker notes per slide, so that detail lives in notes and not on the slide.
+15. As the owner, I want values to come from a data file by key, so that a number is written once.
+16. As an agent, I want the build to fail on a missing data key, so that no page shows an empty or stale value.
+
+Page furniture and catalogue
+
+17. As the owner, I want running headers, footers, page numbers, confidentiality marks, status stamps and logo placement to come from the document type, the style and the kit, so that nobody builds them again.
+18. As a reader, I want a cover on long documents and a title-and-answer header on short ones, so that I see the answer first.
+19. As a reader, I want a contents page with page numbers and PDF bookmarks, so that I can move through a long document.
+20. As a reader, I want footnotes and a source line, so that I can trace a claim.
+21. As the owner, I want a full catalogue (about 95 items: roles, page furniture, text, numbers, charts, tables, diagrams, cards, slide layouts), so that agents rarely lack a piece.
+22. As a research author, I want optional evidence labels (Verified, Stated, Inferred, Unknown, Contradicted) that read in greyscale, so that readers see how strong each claim is.
+23. As an agent, I want a defined path when the catalogue lacks a piece, so that I request a new component or variant and do not improvise.
+
+Styles
+
+24. As the owner, I want a document to pick a style by name, so that the look is a one-line choice.
+25. As the owner, I want a style to be a small data file, so that hundreds of styles can exist.
+26. As the owner, I want every component to work in every style, so that changing style never breaks a document.
+27. As the owner, I want to generate a style from a reference image or a few words, so that new looks do not need a design session.
+28. As the owner, I want to judge a generated style on a sample sheet, so that only looks I approve enter the library.
+29. As the owner, I want to mix two styles (colour and type from one, shapes from another), so that I get new looks from ones I already like.
+30. As an agent, I want to find a style by mood words and get a short list with sample images, so that I never read style files or a long index.
+31. As a design agent, I want to add a variant to a component, so that every style can use the new shape.
+
+Brand kits
+
+32. As the owner, I want one kit per company with one approved value per role, so that the brand is the same in every document.
+33. As the owner, I want an agent to build a kit from a website, from existing documents or decks, or from a brand guide, so that I do not type tokens.
+34. As the owner, I want the agent to ask me when sources disagree (for example four GII greens), so that I choose the right value once.
+35. As the owner, I want to approve a kit on a sample page, so that a wrong colour or font never reaches a real document.
+36. As the owner, I want kits to live in each company's own folder, so that private brand material stays out of the folio repository.
+37. As the owner, I want a kit to carry voice rules (for example no em dashes for GII), so that copy rules follow the company and not the tool.
+38. As the owner, I want any kit to work with any style, so that a company can wear any look.
+
+PowerPoint
+
+39. As the owner, I want a deck as PowerPoint where every text, shape, table and chart is native, so that a colleague can edit any part.
+40. As a colleague, I want to change the theme colour or font in PowerPoint and see the whole deck follow, so that I can restyle without the pipeline.
+41. As a colleague, I want "Edit Data" to work on charts, so that I can update numbers.
+42. As a colleague, I want diagrams as grouped native shapes with real text, so that I can move, recolour and retype them.
+43. As the owner, I want the PowerPoint text to match the PDF text slide by slide, so that the two outputs never disagree.
+
+Checks
+
+44. As the owner, I want the build to fail on clipped or overflowing content, missing fonts, wrong page size, or placeholder text, so that bad output never ships.
+45. As the owner, I want contrast and greyscale checks, so that documents print well.
+46. As an agent, I want page images after each build, so that I can look at every page and fix it.
+47. As a maintainer, I want reference images of every component in every designed style, so that a change that breaks a look fails the test run.
+48. As a maintainer, I want a check that no component names a raw colour, font or size, so that the style contract holds.
+
+Retirement
+
+49. As the owner, I want press-cli and branded-docs retired after the proof set passes, so that one tool remains.
+50. As an agent, I want a short guide for converting a press document, so that old documents can be rebuilt when needed.
+
+## Implementation Decisions
+
+### Scope and names
+
+- **D1. Name.** The project, the command and the skill are named `folio`. Repository: private `FasalZein/folio`, local at `/Users/tothemoon/Dev/AI/Skills/folio`.
+- **D2. Clean break from press-cli.** No compatibility layer. Old press documents are rewritten on demand with a short conversion guide in the skill.
+- **D3. branded-docs is absorbed.** GII and Bayland become brand kits in the first release, and the branded-docs skill retires with press-cli.
+- **D4. First release is the full catalogue.** No real document is built with folio before the catalogue, the six styles, the two kits and the proof set are done. The owner accepted that the InvestaX set waits.
+- **D5. Document types in the first release:** report, summary (two pages), deck, one-pager, case study, technical spec. English only, left to right.
+- **D6. Formats in the first release:** A4 portrait and 16:9. Other sizes later.
+
+### Architecture
+
+- **D7. TypeScript on Bun.** Pele and Chrome control are JavaScript. A Rust engine would need a second toolchain for diagrams.
+- **D8. HTML and CSS printed by headless Chrome.** No Gotenberg and no Docker. Chrome supplies page size, named pages, margin boxes, page counters, PDF bookmarks and font subsets. **(architect)** Chrome is driven through Playwright with a pinned Chrome build, as the Bayland factsheet generator already does on Bun.
+- **D9. Build steps for what Chrome lacks.** Chrome has no section titles in running headers, no page numbers in a contents list, and no page-bottom footnotes. folio covers these in its own build step (a second pass for contents page numbers is expected). This step is untested. It is proved in an early ticket before flow documents depend on it. Paged.js and Vivliostyle are not used.
+- **D10. Define once, render many ways.** A component is a definition: a name, a schema for its content, its allowed variants, and one renderer per output. Renderers only map and render. Reference: the layering in `vercel-labs/ui`.
+- **D11. Two renderers per component: HTML and PowerPoint.** Both read the same content, the same style values and the same slide grid. Chrome is never the source of PowerPoint coordinates. Tools that copy measured browser boxes into PowerPoint all report text reflow and font failures.
+- **D12. Renderer-neutral content.** Component content is plain data so that a Word renderer can be added later. Word is not built in the first release.
+- **D13. Slide grid.** A slide is a 1920 by 1080 stage with named regions per layout. Both renderers place content by region.
+- **D14. Layer rule, enforced.** Components use roles only. A repository check fails when a component names a raw colour, font family or size.
+
+### Authoring
+
+- **D15. Markdown only.** Agents never write HTML or CSS for a document. The checker rejects raw HTML. A missing piece becomes a new component or variant in the library.
+- **D16. Two component forms.** Components that hold text are named blocks with attributes (`:::callout{type="warning"}` ... `:::`). Components that hold data (charts, diagrams, stat rows, tables of numbers) are fenced blocks with a language tag and a short data body. **(architect)** Parsing uses the unified and remark family with generic directives.
+- **D17. Schema check with located errors.** Every component is checked against its schema before any rendering. An error names the file, the line, the component, the field and the reason.
+- **D18. Front matter.** A source names its document type, style, kit, and optional data file, plus title, date, status, version and confidentiality mark. **(architect)**
+- **D19. A deck is its own file.** Each slide names a layout. Slides are not derived from a document. The skill tells the agent how to write a deck from a document. A deck may include diagrams, charts and data from its document by reference.
+- **D20. Data file references.** A source may name a data file. Text, stat tiles, tables and charts take values by key. A missing key fails the build. Working out the numbers is outside folio.
+- **D21. Help on demand.** The command prints the fields, variants and one example of a component from its schema. The skill never carries the full component reference.
+
+### Page model
+
+- **D22. Two page models, set by document type.** Deck, one-pager and case study use fixed pages: the agent decides what is on each page, and a page that overflows fails the check. Report, summary and technical spec flow: Chrome breaks pages under break rules, with fixed full pages for cover, section opener and closing page.
+- **D23. Page furniture is part of the catalogue.** Running header, running footer, page number, confidentiality mark, status and version stamp, logo placement, footnotes, source line and side tab are components with variants. The document type sets defaults. The style sets their shape. The kit sets logo and names.
+- **D24. Openings.** Long documents get a cover. Short summaries get a title-and-answer header.
+
+### Styles and kits
+
+- **D25. Style and kit are separate.** A style is a full look. A kit is one company's brand. A document picks one of each. A kit may name a default style.
+- **D26. A style is data only.** A style file holds a value for every role and one variant choice per component. It holds no code and no CSS. A new shape is added to the shared component as a variant.
+- **D27. Roles are a fixed list.** Colour roles (paper, ink, muted, line, card, tile, panel and its text colours, accent, status and evidence colours), type roles (display, title, heading, body, label, number), spacing steps, radius, line weight, page grid and page geometry. Tables use digits of equal width.
+- **D28. Kit contents.** One token file (colour and font role values), font files, logo files (light and dark), and a voice file (copy rules, standard texts such as disclosures). A kit overrides only colour, font and logo roles of a style.
+- **D29. Kit home.** A kit lives inside its company's own folder. **(architect)** folio keeps a small user-level register that maps a kit name to its path. A source may also give a path.
+- **D30. Kit intake.** The skill builds a kit from a website address, from existing documents or decks, or from a brand guide or token file. When sources disagree the agent asks the owner. The owner approves the kit on a sample page.
+- **D31. Fonts.** Styles and kits carry font files. The build fails when a font may not be embedded (the font's own embedding flag) or is missing. Style fonts are SIL OFL fonts from the Google Fonts repository.
+- **D32. Six styles in the first release.** Designed with the owner in prototype rounds: Gulf (decided: Hanken Grotesk, teal panels, sand cards, grey paper ground, one dark highlight card), "Black, white and one hot accent", and "Research data deck". Generated as the first test of the generator: "Deep green institutional", "Pastel tile grid", and "Editorial serif".
+- **D33. Style generation.** A command takes a reference image or a few words. A helper agent (worker or design-builder) drafts the style file in its own session. folio builds a sample sheet (cover, text page, stats page, three slides), runs the checks, and the owner judges the sheet. Styles can be generated in batches from a folder of references.
+- **D34. Style mixing.** **(architect)** A new style can be made from two: colour and type roles from one, variants from the other. A style may also extend another and override a few values. The result is a named style that must pass the same checks. A document does not override style values inline.
+- **D35. Style search.** Each style has one index line (name, mood words, suited use) and a sample image. The command returns a short list for given mood words. Agents do not read style files or the whole index.
+
+### Diagrams and charts
+
+- **D36. Grid-shaped diagrams are folio components** (step flow, process chain, who-runs-what, layers, risk matrix, side-by-side models, timelines, roadmap grid, nested circles). They render as HTML and as native PowerPoint shapes.
+- **D37. Graph-shaped diagrams come from Pele** (decision tree, org chart, sequence, state, swimlane, mindmap), rendered to static SVG at the column width and themed from roles. Pele is a dependency (MIT). Known rules: unique id prefix per diagram, rounded nodes over diamonds, `end` is a reserved class name.
+- **D38. Pele diagrams become native shapes in PowerPoint.** A converter turns the SVG into grouped native shapes, real text boxes and editable lines. Lines are not glued to boxes. Proved in the spike.
+- **D39. Charts.** **(architect)** In HTML, charts are drawn as SVG by a chart library themed from roles (ECharts is the first candidate, already used on Bun in the Bayland factsheet generator). In PowerPoint, charts are native chart objects with embedded data. The two match in data and role colours, not pixel for pixel.
+- **D40. Pictures stay pictures.** Photos, logos and icons are images in every output.
+
+### PowerPoint
+
+- **D41. Native output.** The PowerPoint theme (colour slots, heading and body fonts) and one slide master with real placeholders per layout are generated from the style and kit. No template file exists per style.
+- **D42. Text rules.** Text is measured with the real font file. Line spacing is written in points. Autofit is off for layout text. Fonts are embedded where the licence allows.
+- **D43. Library behind one interface.** The PowerPoint renderer writes through a thin internal interface. The spike tries pptx-ts 5.0.0 first and keeps PptxGenJS 4.0.1 as the fallback.
+- **D44. Spike first.** The first build ticket is a one-day spike: 3 styles, 4 layouts (cover, two columns, fact, image right), one chart, one table, one Pele diagram converted to shapes. It passes when every text box has the same line count in the Chrome render and the PowerPoint render, a theme change in PowerPoint restyles every slide, and the converted diagram is editable. If it fails, work stops and the owner decides again before the catalogue is built.
+
+### Catalogue (first release)
+
+- **D45. The catalogue.** Every item works in every style. Each has variants where the references showed more than one shape.
+  - Page furniture: running header, running footer, page number, confidentiality mark, status and version stamp, logo placement, footnotes, source line, side tab, cover (panel, full colour, type only), title-and-answer header, contents (leader lines, nested chapters, cards), on-this-page box, section opener (plain, chapter number, with stats), closing page, disclosures block, signature block.
+  - Text: lead paragraph, highlighted words in a title, quote, pull stat in a sentence, callout, side note, numbered principles list, icon list, numbered chip list, problem chip list, requirement checklist, pros and cons, questions and answers, glossary, sources.
+  - Numbers: stat row, stat tile with change and trend line, stat grid on a dark panel, ruled stat list, big number, key-facts card, scorecard, cost build-up bar, number table with range bars, ranked bar list, rank-change table, ring progress.
+  - Charts: bar, horizontal bar, stacked bar, line, bar with line, donut with legend table, small multiples, chart with big annotation, before-and-after band.
+  - Tables: data table, comparison table with ticks, key terms table, priority table, evidence table.
+  - Diagrams drawn by folio: see D36.
+  - Diagrams from Pele: see D37.
+  - Cards and blocks: highlight cards, image cards with caption, numbered columns, method columns, option cards, team grid, logo strip, contact cards, action panel, ask block.
+  - Evidence pack (optional): label chip with shape glyph, evidence mix bar, evidence callout. Open items in diagrams use a dashed ink outline; red is kept for Contradicted.
+  - Slide layouts: cover, agenda, section, statement, big number, stat row, two columns, three cards, many columns, chart with takeaway, headline with chart, table, timeline, process, quote, image left, image right, full image, tile grid, team, comparison, closing.
+- **D46. Held for later:** map callout, icon-array pictogram, mosaic chart, sankey, radar and treemap charts, letter page with signature, brand swatch tiles.
+
+### Skill and craft
+
+- **D47. One skill with reference files per job.** The core is short: the workflow (write, check, build, look at every page, fix), the component chooser by content, and the print craft floor. Reference files cover: writing a deck from a document, building a kit, generating and mixing styles, requesting a new component or variant, converting a press document. Evidence-label rules are optional and loaded only for research documents. Copy rules such as "no em dashes" come from the kit's voice file, not from the skill.
+- **D48. Craft layer split by job.** The skill carries its own short print craft floor; each rule names the design skill it came from. New styles, variants and components are built by the design and design-builder agents through design-craft and design-qa.
+- **D49. Document surface in design-skills.** One ticket adds a page-and-slide surface to the design-skills repository: page geometry as input, the kit beside DESIGN.md, per-page overflow in place of responsive checks, and the changed surface check. This is the only work outside the folio repository besides the two retirements.
+- **D50. Skill text follows the schemas.** The component chooser table and the on-demand help are generated from the component definitions, so the skill cannot drift from the code.
+
+### Retirement
+
+- **D51.** When the proof set passes: the press-cli skill and the branded-docs skill are removed from the agent skill folders, the press-cli repository is archived, and their notes point to folio. Approval of this specification is the owner's approval for those edits at that time.
+
+## Testing Decisions
+
+A good folio test builds a real source and asserts on what comes out. It does not assert on internal structure, class names or intermediate HTML.
+
+- **T1. One main seam: the command.** Tests run the build on fixture sources and inspect the outputs: PDF page count and page size, embedded fonts, extracted text, bookmarks; PNG pages; PowerPoint package contents (theme, master, placeholders, native tables and charts, text per slide). The owner is asked to confirm this seam at approval.
+- **T2. Checker seam.** Fixture sources with one fault each (unknown component, wrong field, raw HTML, missing data key, missing font) must fail with the right file, line and reason.
+- **T3. Build checks on every build.** Schema; page size; fonts embedded; no clipped or overflowing content, measured per page after fonts load; no placeholder or empty values; contrast per role pair; greyscale separation for status and evidence colours; expected page count for fixed-page types.
+- **T4. PowerPoint checks.** Package validity; text per slide equals the HTML text per slide; text fit from font metrics; a render of the PowerPoint compared with the Chrome render. Opening the file in PowerPoint by hand stays on the release checklist, because a chart can pass validation and still fail in PowerPoint.
+- **T5. Matrix.** Every component, every variant, in every designed style, is built and compared with a stored reference image. Generated styles are checked by their sample sheet and the build checks, not by stored images.
+- **T6. Layer rule.** A repository check fails on a raw colour, font family or size inside a component.
+- **T7. Agent review.** After the automatic checks the agent reads every page image. This is part of the skill workflow, not a test.
+- **T8. Proof set.** The first release is done when these are rebuilt with folio and accepted by the owner: the InvestaX due-diligence report and two-page summary (with evidence labels); the GII Digital Asset Growth Fund deck as PDF and editable PowerPoint; a Bayland one-pager or factsheet with numbers from a data file; the LHX2 technical feasibility document as a technical spec; one case study.
+- Prior art to reuse as ideas, not code: the overflow check after fonts load (LHX fit check, Bayland factsheet layout check), the PowerPoint text parity check and font embedding rules (GII deck tools), the look-at-every-page loop (branded-docs).
+- Host rule: builds and tests run through `heavy -- <command>`.
+
+## Out of Scope
+
+- Editable Word output (designed for, built later).
+- Hosting or deploying HTML decks.
+- Working out numbers, derivation steps and source tracing. folio only reads values by key.
+- The held-back catalogue items in D46.
+- Page sizes other than A4 portrait and 16:9.
+- Languages other than English, and right-to-left text.
+- Automatic slides from a document.
+- A compatibility layer for press documents.
+- Animations and transitions in decks.
+
+## Further Notes
+
+Risks, in order of weight:
+
+1. **PowerPoint text fit.** PowerPoint wraps text differently from Chrome. D44 exists to test this first.
+2. **PowerPoint library.** PptxGenJS has had no release since June 2025 and hard-codes the Office palette. pptx-ts fixes that but is 4 months old with one maintainer. Neither is tested on Bun.
+3. **Size of the first release.** About 95 catalogue items, each with two renderers, in six styles, with two kits and five proof documents. This is a long path before first use. The owner chose it.
+4. **Chrome gaps (D9).** The build step for running section titles, contents page numbers and footnotes is an untested idea.
+5. **Generated styles may look alike** until enough variants exist. The three designed styles set the first variants.
+
+Not verified:
+
+- How Google Slides and Keynote treat embedded fonts and converted shapes.
+- Whether a PowerPoint render tool (LibreOffice) is installed on this Mac. It is needed for T4.
+- The visual quality of each Pele diagram type. All 22 probed types render in under 6 ms each; none was judged by eye.
+- No study measures which component syntax agents get wrong least. D16 rests on parser maturity and plain-Markdown readability.
+
+Owner inputs needed during the build:
+
+- The correct GII and Bayland values where past attempts disagree (asked during kit intake).
+- The source for the case study in the proof set.
+- Prototype-round verdicts for the two new designed styles.
+
+Tool facts on this Mac (13 Nov 2026): bun 1.4.4, node 24.22.2, pandoc, Google Chrome, Chrome for Testing 157, pdfinfo, pdffonts, pdftoppm, magick. `agent-browser pdf` ignores the CSS page size; Chrome's own print honours it. A screen-width media query also fires in print, so screen rules use `@media screen`.

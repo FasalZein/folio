@@ -1,0 +1,73 @@
+# folio
+
+folio turns Markdown into designed documents and decks. These are the words the project uses.
+
+## Language
+
+### Sources and outputs
+
+**Document**:
+A Markdown source that becomes A4 pages.
+_Avoid_: doc, report (a report is one document type)
+
+**Deck**:
+A Markdown source that becomes 16:9 slides. It is its own file, never derived from a document.
+_Avoid_: presentation, slides file
+
+**Document type**:
+The kind of source: report, summary, one-pager, case study, technical spec, or deck. It sets the page model and the default page furniture.
+_Avoid_: template
+
+**Page model**:
+How pages are composed. Fixed: the author places content on each page. Flow: content runs on and the engine breaks pages.
+
+**Output**:
+One built form of a source: PDF, self-contained HTML, page images, or editable PowerPoint.
+
+### Building blocks
+
+**Role**:
+A fixed name for a design value, such as paper, ink, accent, display type, or a spacing step. Components use roles and nothing else.
+_Avoid_: token, variable
+
+**Component**:
+A named piece of content with a schema, such as a stat row, a callout, or a cover. It works in every style.
+_Avoid_: block, widget, element
+
+**Variant**:
+A named shape of a component, such as a filled, outlined, or ruled card. Variants belong to the component and are open to every style.
+_Avoid_: theme override, skin
+
+**Page furniture**:
+Components that belong to the page and not to the text: running header, running footer, page number, marks, stamps, logo placement.
+_Avoid_: chrome, boilerplate
+
+**Slide layout**:
+A named arrangement of regions on a slide, such as cover, statement, or two columns.
+_Avoid_: slide template, master
+
+**Catalogue**:
+The full set of roles, components, variants and slide layouts that folio ships.
+_Avoid_: library, design system
+
+**Evidence label**:
+An optional mark on a claim: Verified, Stated, Inferred, Unknown, or Contradicted.
+
+### Look and brand
+
+**Style**:
+A full look, held as data: a value for every role and one variant per component.
+_Avoid_: theme, template, skin
+
+**Brand kit**:
+One company's brand: colour and font role values, logo files, and voice rules. It sits on top of a style.
+_Avoid_: brand pack, theme, house style
+
+**Voice**:
+The copy rules and standard texts of a brand kit.
+
+**Sample sheet**:
+A short built set of pages and slides that shows a style or a kit for the owner to judge.
+
+**Proof set**:
+The real documents that folio must rebuild before the first release counts as done.

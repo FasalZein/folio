@@ -1,0 +1,3 @@
+# TypeScript on Bun with headless Chrome, no Gotenberg
+
+press-cli was Rust with Gotenberg in Docker. We chose TypeScript on Bun because the diagram library (Pele) and Chrome control are JavaScript, so Rust would need a second toolchain. We print with headless Chrome directly: it covers page size, named pages, margin boxes, page counters, bookmarks and font subsets, and Gotenberg adds only a Docker service in front of the same Chrome. Paged.js and Vivliostyle are not used; folio covers Chrome's three gaps (running section titles, contents page numbers, page-bottom footnotes) in its own build step.
