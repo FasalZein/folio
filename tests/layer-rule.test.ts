@@ -2,7 +2,8 @@
 // subprocess on fixture components and on the real tree, and inspect only the
 // exit code and the output.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
@@ -22,11 +23,38 @@ function lineOf(file: string, marker: string): number {
   return index + 1;
 }
 
+/** Runs the repository's own `check:layer` command (package.json) in a folder. */
+function checkLayerCommand(cwd: string) {
+  const run = Bun.spawnSync(["bun", "run", "check:layer"], { cwd, stdout: "pipe", stderr: "pipe" });
+  return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
+}
+
 describe("layer rule check", () => {
-  test("passes on the component styling, the base page styling and the page furniture", () => {
-    const run = checkLayerRule("src/components", "src/render.ts", "src/furniture.ts");
-    expect(run.stderr).toBe("");
+  test("the check:layer command passes on every source file of the repository", () => {
+    const run = checkLayerCommand(root);
+    expect(run.stderr).not.toContain("hit(s)");
     expect(run.exitCode).toBe(0);
+  });
+
+  // A copy of the repository, so the test adds files without touching src/.
+  test("the check:layer command finds new styling files with no edit to any list", () => {
+    const copy = mkdtempSync(join(tmpdir(), "folio-layer-rule-"));
+    try {
+      for (const path of ["package.json", "scripts", "src"]) cpSync(join(root, path), join(copy, path), { recursive: true });
+      const fixture = join(fixtures, "raw-colour.ts");
+      const line = lineOf(fixture, "#1a2b3c");
+      const text = readFileSync(join(root, fixture), "utf8");
+      const component = join("src", "components", "new-component.ts");
+      const pageStyling = join("src", "new-page-styling.ts");
+      writeFileSync(join(copy, component), text.replaceAll("../../../src/components/", "./"));
+      writeFileSync(join(copy, pageStyling), text.replaceAll("../../../src/components/", "./components/"));
+      const run = checkLayerCommand(copy);
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(`${component}:${line}: raw colour "#1a2b3c"`);
+      expect(run.stderr).toContain(`${pageStyling}:${line}: raw colour "#1a2b3c"`);
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
   });
 
   test("fails on a raw colour in each CSS form and names file and line", () => {
@@ -52,7 +80,21 @@ describe("layer rule check", () => {
     expect(run.stderr).toContain(`${file}:${lineOf(file, "12px")}: raw size "12px"`);
   });
 
-  test("passes on roles, zero, keywords, percentages, unitless numbers and comments", () => {
+  test("fails on a raw size inside media query brackets and names file and line", () => {
+    const file = join(fixtures, "raw-media.ts");
+    const run = checkLayerRule(file);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${file}:${lineOf(file, "600px")}: raw size "600px"`);
+  });
+
+  test("fails on a raw colour passed through an interpolation and names file and line", () => {
+    const file = join(fixtures, "raw-interpolation.ts");
+    const run = checkLayerRule(file);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${file}:${lineOf(file, "#a1b2c3")}: raw colour "#a1b2c3"`);
+  });
+
+  test("passes on roles, zero, keywords, percentages, unitless numbers, comments, role interpolations and media types", () => {
     const run = checkLayerRule(join(fixtures, "allowed.ts"));
     expect(run.stderr).toBe("");
     expect(run.exitCode).toBe(0);
@@ -61,7 +103,7 @@ describe("layer rule check", () => {
   test("reports every hit of a folder, one line each", () => {
     const run = checkLayerRule(fixtures);
     expect(run.exitCode).toBe(1);
-    expect(run.stderr.trim().split("\n")).toHaveLength(5 + 1);
+    expect(run.stderr.trim().split("\n")).toHaveLength(7 + 1);
   });
 
   test("fails on a path that does not exist", () => {
