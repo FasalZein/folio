@@ -60,8 +60,11 @@ describe("stat row fenced block", () => {
         ["98%", "Wick checks on time"],
         ["3", "Shutters replaced"],
       ] as const) {
-        expect(text).toMatch(new RegExp(`^${value}$`, "m"));
-        expect(text).toMatch(new RegExp(`^${label}$`, "m"));
+        // The PDF text reader starts a new line only when the next text moves down
+        // far enough for the font size; under a large number (Gulf's 4rem) the
+        // label can follow on the same text line. The value still starts a line
+        // and its label still ends one.
+        expect(text).toMatch(new RegExp(`^${value}\n?${label}$`, "m"));
       }
       // The data body is rendered, not printed as written.
       expect(text).not.toContain("value:");

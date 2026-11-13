@@ -223,8 +223,12 @@ describe("deck", () => {
   test(
     "a slide with too much text fails the overflow check, naming the slide, its region and the block; nothing is written",
     () => {
+      // Built in the Harbour test style, which design rounds do not change, so the
+      // text stays well inside its range. Measured on Harbour (#27): up to 2 body
+      // sentences fit, 3 and 4 clip the region, 5 or more pass the slide edge; the
+      // fixture has 36.
       const source = fixtureSource("too-much-text");
-      const run = folio("build", source);
+      const run = folio("build", source, "--style", fixtureStyleDir);
       expect(run.exitCode).toBe(1);
       const slide = lineOf("too-much-text", "::slide{", 2);
       const region = lineOf("too-much-text", ":::body");
@@ -239,8 +243,12 @@ describe("deck", () => {
   test(
     "a region too full for its box fails the overflow check, naming the slide and the region",
     () => {
+      // Built in the Harbour test style, which design rounds do not change, so the
+      // text stays well inside its range. Measured on Harbour (#27): up to 4
+      // sentences fit, 5 to 9 clip the region, 10 or more pass the slide edge; the
+      // fixture has 7.
       const source = fixtureSource("full-region");
-      const run = folio("build", source);
+      const run = folio("build", source, "--style", fixtureStyleDir);
       expect(run.exitCode).toBe(1);
       const slide = lineOf("full-region", "::slide{");
       const region = lineOf("full-region", ":::statement");

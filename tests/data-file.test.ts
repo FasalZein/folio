@@ -69,8 +69,11 @@ function expectValues(text: string, season: ReturnType<typeof seasonValues>): vo
     [season["wick-checks"], "Wick checks on time"],
     [season.shutters, "Shutters replaced"],
   ] as const) {
-    expect(text).toMatch(new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"));
-    expect(text).toMatch(new RegExp(`^${label}$`, "m"));
+    // The PDF text reader starts a new line only when the next text moves down
+    // far enough for the font size; under a large number (Gulf's 4rem) the
+    // label can follow on the same text line. The value still starts a line
+    // and its label still ends one.
+    expect(text).toMatch(new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\n?${label}$`, "m"));
   }
   // The references are replaced, not printed as written.
   expect(text).not.toContain(":data[");
