@@ -15,7 +15,7 @@
     }
   ],
   "variants": {
-    "stat-row": "plain",
+    "stat-row": "tiles",
     "label": "bracket",
     "mark": "grey-part"
   },

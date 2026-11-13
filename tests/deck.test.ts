@@ -156,8 +156,8 @@ describe("deck", () => {
       expect(scale).not.toBe(1);
       const deck = await textSizes(join(fixtures, "scaled-type.md"), "scaled-deck");
       const report = await textSizes(join(fixtures, "scaled-type-report.md"), "scaled-report");
-      // The heading, a stat value (number role) and a stat label (label role).
-      for (const text of ["Oil", "214", "Nights"]) {
+      // The heading, a stat value (number role), a stat label (label role) and a stat caption (body role).
+      for (const text of ["Oil", "214", "Nights", "every"]) {
         const print = report.get(text);
         const slide = deck.get(text);
         expect(print).toBeGreaterThan(0);

@@ -218,7 +218,7 @@ describe("folio build", () => {
 
   test("fails before rendering and names the style file, the component and the allowed variants when a style names an unknown variant", () => {
     const style = brokenStyle("unknown-variant", (s) => {
-      s.variants["stat-row"] = "tiles";
+      s.variants["stat-row"] = "boxed";
     });
 
     const run = folio("build", plainSource("unknown-variant"), "--style", style);
@@ -226,8 +226,8 @@ describe("folio build", () => {
     expect(run.exitCode).toBe(1);
     expect(run.stderr).toContain(`style file ${join(style, "style.json")}: `);
     expect(run.stderr).toContain('component "stat-row"');
-    expect(run.stderr).toContain('"tiles"');
-    expect(run.stderr).toContain("allowed: plain, ruled");
+    expect(run.stderr).toContain('"boxed"');
+    expect(run.stderr).toContain("allowed: plain, ruled, tiles");
     expect(existsSync(join(workDir, "unknown-variant"))).toBe(false);
   });
 

@@ -36,6 +36,7 @@ export function describeComponent(name: string): string {
     ...(Object.keys(definition.schema).length === 0 ? ["fields: none"] : ["fields:", ...fieldLines(definition.schema, "  ")]),
     ...(definition.form === "fenced" && hasTextField(definition.schema) ? [`data: ${REFERENCE_HELP}`] : []),
     `variants: ${definition.variants.join(", ")}`,
+    ...Object.entries(definition.variantHelp ?? {}).map(([variant, help]) => `  ${variant}: ${help}`),
     "example:",
     exampleSource(definition),
   ].join("\n");
@@ -50,6 +51,8 @@ function fieldLines(fields: { readonly [field: string]: Field }, indent: string)
         return [`${head}, allowed: ${field.values.join(", ")}`];
       case "text":
         return [head];
+      case "flag":
+        return [`${head}, true or false`];
       case "list":
         return [`${head}, each item has:`, ...fieldLines(field.item, `${indent}  `)];
     }
