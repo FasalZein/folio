@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { checkPdf } from "./build-checks";
 import type { DocumentType } from "./document-types";
+import { measureLayout } from "./fixed-pages";
 import { writePageImages } from "./page-images";
 import { printPdf } from "./print";
 import type { Style } from "./style";
@@ -19,7 +20,7 @@ export async function writeOutputs(html: string, outputDir: string, name: string
   try {
     const stagedPdf = join(stage, `${name}.pdf`);
     await printPdf(html, stagedPdf);
-    await checkPdf(new Uint8Array(readFileSync(stagedPdf)), type, style);
+    await checkPdf(new Uint8Array(readFileSync(stagedPdf)), type, style, await measureLayout(html, type, style));
     const images = await writePageImages(stagedPdf, stage, name);
 
     mkdirSync(outputDir, { recursive: true });
