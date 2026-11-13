@@ -17,10 +17,11 @@ import type { Style } from "./style";
 // interface (D43).
 //
 // Not written natively yet: a region's paragraphs become placeholder
-// paragraphs; every other block (a list, a heading, a callout, a stat row, a
-// code block, a table, a quote) is written as plain text in its placeholder,
-// and the build names each one in a notice. Text rules and text parity (D42)
-// are ticket #41.
+// paragraphs, with bold, italic and links as formatted runs; every other block
+// (a list, a heading, a callout, a stat row, a code block, a table, a quote)
+// is written as plain text in its placeholder, and the build names each one in
+// a notice. D42: the theme font files are embedded, and the line count of each
+// paragraph-only region is predicted from its font file (src/text-fit.ts).
 
 /** A style value the PowerPoint file cannot hold. */
 export class PowerPointError extends FolioError {}
