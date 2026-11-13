@@ -1,10 +1,11 @@
 import { callout } from "./callout";
+import { contents } from "./contents";
 import type { ComponentDefinition, ComponentForm, Schema } from "./definition";
 import { statRow } from "./stat-row";
 
 /** Every component folio knows, by name. Add a component here and nowhere else. */
 export const COMPONENTS: ReadonlyMap<string, ComponentDefinition<Schema>> = new Map(
-  [callout, statRow].map((definition) => [definition.name, definition as ComponentDefinition<Schema>]),
+  [callout, statRow, contents].map((definition) => [definition.name, definition as ComponentDefinition<Schema>]),
 );
 
 /** The component of one source form with this name, if folio knows one. */

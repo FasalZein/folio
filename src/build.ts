@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseSource } from "./components/named-block";
+import { fillContents } from "./contents";
 import { loadDataFile } from "./data-file";
 import { FolioError } from "./errors";
 import { splitSource } from "./front-matter";
@@ -33,6 +34,7 @@ export async function build(sourcePath: string, styleOverride: string | undefine
   // D20: a data file path in front matter is relative to the source, like a style path.
   const data = frontMatter.data === undefined ? undefined : loadDataFile(frontMatter.data, dirname(source), { file: sourcePath, line: keyLines.get("data") ?? 1 });
   const tree = parseSource(body, sourcePath, data);
+  fillContents(tree);
   const html = await renderDocument(tree, style, frontMatter);
 
   // D59: outputs go in a folder beside the source, named after the source.
