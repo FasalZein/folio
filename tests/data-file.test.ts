@@ -48,7 +48,7 @@ function lineOf(name: string, marker: string): number {
 }
 
 /** The season values as the data file writes them. The failsafe schema reads every value as text. */
-function seasonValues(dataPath: string): { nights: string; "wick-checks": string; shutters: string } {
+function seasonValues(dataPath: string): { nights: string; "wick-checks": string; shutters: string; change: string } {
   return parse(readFileSync(dataPath, "utf8"), { schema: "failsafe" }).season;
 }
 
@@ -61,6 +61,8 @@ async function pdfText(source: string): Promise<string> {
   return (await extractText(pdf, { mergePages: true })).text;
 }
 
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /** Asserts the sentence and every stat row tile show the data file's values. */
 function expectValues(text: string, season: ReturnType<typeof seasonValues>): void {
   expect(text).toContain(`The keeper lit the lamp on ${season.nights} nights.`);
@@ -69,12 +71,13 @@ function expectValues(text: string, season: ReturnType<typeof seasonValues>): vo
     [season["wick-checks"], "Wick checks on time"],
     [season.shutters, "Shutters replaced"],
   ] as const) {
-    // The PDF text reader starts a new line only when the next text moves down
-    // far enough for the font size; under a large number (Gulf's 4rem) the
-    // label can follow on the same text line. The value still starts a line
-    // and its label still ends one.
-    expect(text).toMatch(new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\n?${label}$`, "m"));
+    // Gulf draws tiles (DESIGN.md, big number tile, label-top): the label is
+    // a line of its own and the value follows it.
+    expect(text).toMatch(new RegExp(`^${label}\n${escape(value)}`, "m"));
   }
+  // A caption takes its value by key too: it follows the first tile's number,
+  // on its own line or, under the large number, on the number's text line.
+  expect(text).toMatch(new RegExp(`^Nights lit\n${escape(season.nights)}\n?${escape(season.change)}$`, "m"));
   // The references are replaced, not printed as written.
   expect(text).not.toContain(":data[");
   expect(text).not.toContain("!data");

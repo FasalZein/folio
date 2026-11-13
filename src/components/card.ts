@@ -26,6 +26,22 @@ function splitLabel(body: MarkdownBody): { label: Paragraph | undefined; rest: M
 const withClass = (className: string) => (node: ElementContent): ElementContent =>
   node.type === "element" ? { ...node, properties: { ...node.properties, className: [className] } } : node;
 
+/** The three fills of the Gulf design note: "card" is white, "tile" the tint, "panel" the one dark card. */
+export const FILLS = ["card", "tile", "panel"] as const;
+
+/**
+ * The fill rules for the classes `<prefix>-card`, `<prefix>-tile` and
+ * `<prefix>-panel`: one definition of a fill for the card and the stat row
+ * tile (#30). Text on the tint stays ink: muted on tile fails contrast
+ * (DESIGN.md).
+ */
+export const fillRules = (prefix: string): string => `
+.${prefix}-card { background: var(--card); color: var(--ink); }
+.${prefix}-tile { background: var(--tile); color: var(--ink); }
+.${prefix}-panel { background: var(--panel); color: var(--panel-ink); }
+.${prefix}-panel a { color: var(--panel-ink); }
+`;
+
 const spanRules = SPANS.map((n) => `.card-span-${n} { grid-column: span ${n}; }`).join("\n");
 
 export const card = defineComponent({
@@ -33,7 +49,7 @@ export const card = defineComponent({
   purpose: "A rounded card: an optional label line, a heading as its title, then short text. In a grid it spans one or more columns.",
   form: "named-block",
   schema: {
-    fill: { kind: "choice", values: ["card", "tile", "panel"], required: false },
+    fill: { kind: "choice", values: FILLS, required: false },
     span: { kind: "choice", values: SPANS, required: false },
   },
   example: {
@@ -52,18 +68,14 @@ export const card = defineComponent({
           children: [...(label === undefined ? [] : markdown([label]).map(withClass("card-label"))), ...markdown(rest)],
         };
       },
-      // Fill "card" is white, "tile" the tint, "panel" the one dark card. Text
-      // on the tint stays ink: muted on tile fails contrast (DESIGN.md).
       css: {
         filled: `
-.card { display: flex; flex-direction: column; gap: var(--space-2); margin: 0 0 var(--space-3); padding: var(--space-5); background: var(--card); color: var(--ink); border-radius: var(--radius-card); break-inside: avoid; }
+.card { display: flex; flex-direction: column; gap: var(--space-2); margin: 0 0 var(--space-3); padding: var(--space-5); border-radius: var(--radius-card); break-inside: avoid; }
 .card > * { margin: 0; }
 .card > .card-label { margin-bottom: var(--space-4); font-family: var(--label-family); font-size: var(--label-size); font-weight: var(--label-weight); line-height: var(--label-line-height); letter-spacing: var(--label-tracking); }
 .card > :is(h1, h2, h3, h4, h5, h6) { font-family: var(--heading-family); font-size: var(--heading-size); font-weight: var(--heading-weight); line-height: var(--heading-line-height); letter-spacing: var(--heading-tracking); }
-.card-tile { background: var(--tile); }
-.card-panel { background: var(--panel); color: var(--panel-ink); }
+${fillRules("card")}
 .card-panel > .card-label { color: var(--panel-muted); }
-.card-panel a { color: var(--panel-ink); }
 ${spanRules}
 `,
       },

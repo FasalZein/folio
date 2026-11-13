@@ -15,6 +15,7 @@ confidentiality: Internal
 items:
   - value: "214"
     label: Nights lit
+    caption: every night of the season
   - value: "98%"
     label: Wick checks
 ```
