@@ -1,5 +1,6 @@
 import type { Code, RootContent } from "mdast";
 import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Node as YamlNode } from "yaml";
+import { DATA_REF_TAG, DataRef, type DataFile } from "../data-file";
 import { checkFields, type FieldPath, type LocatedProblem, type SourceLocation } from "./check";
 import type { ComponentDefinition, ComponentNode, Schema } from "./definition";
 
@@ -13,7 +14,7 @@ import type { ComponentDefinition, ComponentNode, Schema } from "./definition";
  * A problem in the body names the source line of the faulty entry when the
  * YAML parser gives it, else the line where the block starts.
  */
-export function fencedComponent(node: Code, definition: ComponentDefinition<Schema>, file: string, problems: LocatedProblem[]): RootContent {
+export function fencedComponent(node: Code, definition: ComponentDefinition<Schema>, file: string, data: DataFile | undefined, problems: LocatedProblem[]): RootContent {
   const start = node.position?.start.line ?? 1;
   const end = node.position?.end.line ?? start;
   const component = definition.name;
@@ -23,7 +24,8 @@ export function fencedComponent(node: Code, definition: ComponentDefinition<Sche
   const at: SourceLocation = { file, line: start };
 
   const lineCounter = new LineCounter();
-  const doc = parseDocument(node.value, { lineCounter });
+  // D20: "value: !data season.nights" takes a value from the data file by key.
+  const doc = parseDocument(node.value, { lineCounter, customTags: [DATA_REF_TAG] });
   const [error] = doc.errors;
   if (error !== undefined) {
     // The parser's message ends with " at line N, column M:" in body lines; the located text gives the source line instead.
@@ -34,13 +36,13 @@ export function fencedComponent(node: Code, definition: ComponentDefinition<Sche
   }
 
   // An empty body holds no fields, so the check reports each missing one.
-  const data: unknown = doc.contents === null ? {} : doc.toJS();
-  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+  const body: unknown = doc.contents === null ? {} : doc.toJS();
+  if (typeof body !== "object" || body === null || Array.isArray(body) || body instanceof DataRef) {
     problems.push({ ...at, component, reason: `the body must be fields, one "name: value" per line (fields: ${Object.keys(definition.schema).join(", ")})` });
     return node;
   }
 
-  const checked = checkFields(definition, data as Record<string, unknown>);
+  const checked = checkFields(definition, body as Record<string, unknown>, data);
   if (!checked.ok) {
     for (const problem of checked.problems) {
       const offset = problem.path === undefined ? undefined : entryOffset(doc.contents, problem.path);

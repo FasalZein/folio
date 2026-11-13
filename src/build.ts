@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseSource } from "./components/named-block";
+import { loadDataFile } from "./data-file";
 import { FolioError } from "./errors";
 import { splitSource } from "./front-matter";
 import { renderDocument } from "./render";
@@ -25,10 +26,12 @@ export async function build(sourcePath: string, styleOverride: string | undefine
   }
 
   // Check the front matter, the style and every component before anything is rendered or written.
-  const { frontMatter, body } = splitSource(readFileSync(source, "utf8"), sourcePath);
+  const { frontMatter, body, keyLines } = splitSource(readFileSync(source, "utf8"), sourcePath);
   // A style path in front matter is relative to the source; one from --style to the working folder.
   const style = styleOverride === undefined ? loadStyle(frontMatter.style, dirname(source)) : loadStyle(styleOverride);
-  const tree = parseSource(body, sourcePath);
+  // D20: a data file path in front matter is relative to the source, like a style path.
+  const data = frontMatter.data === undefined ? undefined : loadDataFile(frontMatter.data, dirname(source), { file: sourcePath, line: keyLines.get("data") ?? 1 });
+  const tree = parseSource(body, sourcePath, data);
   const html = await renderDocument(tree, style, frontMatter);
 
   // D59: outputs go in a folder beside the source, named after the source.
