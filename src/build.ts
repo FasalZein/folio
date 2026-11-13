@@ -3,11 +3,13 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseSource } from "./components/named-block";
 import { fillContents } from "./contents";
 import { loadDataFile } from "./data-file";
+import { parseDeck } from "./deck";
+import { renderDeck } from "./deck-render";
 import { FolioError } from "./errors";
-import { splitSource } from "./front-matter";
+import { splitSource, type FrontMatter } from "./front-matter";
 import { writeOutputs } from "./outputs";
 import { renderDocument } from "./render";
-import { loadStyle } from "./style";
+import { loadStyle, type Style } from "./style";
 
 export class SourceNotFoundError extends FolioError {
   constructor(path: string) {
@@ -33,12 +35,17 @@ export async function build(sourcePath: string, styleOverride: string | undefine
   const style = styleOverride === undefined ? loadStyle(frontMatter.style, dirname(source)) : loadStyle(styleOverride);
   // D20: a data file path in front matter is relative to the source, like a style path.
   const data = frontMatter.data === undefined ? undefined : loadDataFile(frontMatter.data, dirname(source), { file: sourcePath, line: keyLines.get("data") ?? 1 });
-  const tree = parseSource(body, sourcePath, data);
-  fillContents(tree);
-  const html = await renderDocument(tree, style, frontMatter);
+  const html = frontMatter.type.name === "deck" ? await renderDeck(parseDeck(body, sourcePath, data), style, frontMatter) : await renderBody(body, sourcePath, data, style, frontMatter);
 
   // D59: outputs go in a folder beside the source, named after the source.
   const name = basename(source, extname(source));
   const outputDir = join(dirname(source), name);
   return writeOutputs(html, outputDir, name, frontMatter.type, style);
+}
+
+/** Checks and renders the body of a document (any type but a deck). */
+async function renderBody(body: string, sourcePath: string, data: Parameters<typeof parseSource>[2], style: Style, frontMatter: FrontMatter): Promise<string> {
+  const tree = parseSource(body, sourcePath, data);
+  fillContents(tree);
+  return renderDocument(tree, style, frontMatter);
 }

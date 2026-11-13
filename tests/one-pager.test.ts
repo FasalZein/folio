@@ -124,7 +124,7 @@ describe("one-pager", () => {
       // The page text is in a host font, so the fonts embedded check fails too; this test reads only the page count line.
       const onePager = builtDocumentType("one-pager");
       if (onePager === undefined) throw new Error("one-pager is a built document type");
-      await expect(checkPdf(new Uint8Array(pdf), onePager, loadStyle("gulf"), { model: "fixed", pages: [{ overflow: undefined }] })).rejects.toThrow(
+      await expect(checkPdf(new Uint8Array(pdf), onePager, loadStyle("gulf"), { model: "fixed", unit: "page", pages: [{ line: undefined, overflow: undefined }] })).rejects.toThrow(
         /^build check "page count" failed: the PDF has 2 pages, expected exactly 1 for document type one-pager \(fixed pages\)$/m,
       );
     },
@@ -184,7 +184,7 @@ body { margin: 0; font: 16px/normal "Late", serif; }
         const measuring = measureFixedPages(page, FRAME);
         await Bun.sleep(HOLD_MS);
         release();
-        expect(await measuring).toEqual([{ overflow: undefined }]);
+        expect(await measuring).toEqual([{ line: undefined, overflow: undefined }]);
 
         // The late font did arrive, and the text then fits.
         const after = await page.evaluate(() => {

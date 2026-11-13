@@ -7,7 +7,7 @@
     "folio": "src/cli.ts"
   },
   "scripts": {
-    "check:layer": "bun scripts/check-layer-rule.ts src/components src/render.ts src/furniture.ts",
+    "check:layer": "bun scripts/check-layer-rule.ts src/components src/render.ts src/furniture.ts src/deck-render.ts",
     "verify": "tsc --noEmit && bun run check:layer && bun test"
   },
   "dependencies": {

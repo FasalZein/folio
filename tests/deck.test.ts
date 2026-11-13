@@ -1,0 +1,164 @@
+// T1: the command is the test seam. These tests run `folio build` on deck
+// sources (D19: a deck is its own file, each slide names a layout; D13: a
+// 1920 by 1080 stage; D22: each slide is one fixed page) and inspect the PDF,
+// the page images, the HTML file, stderr, the exit code and the output folder.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { extractText, getDocumentProxy } from "unpdf";
+
+const cli = join(import.meta.dir, "..", "src", "cli.ts");
+const fixtures = join(import.meta.dir, "fixtures", "deck");
+const BUILD_TIMEOUT_MS = 90_000;
+// PowerPoint's 16:9 slide for the 1920 by 1080 grid: 13.333 x 7.5 in, so 960 x 540 pt.
+const SLIDE_PT = { width: (40 / 3) * 72, height: 7.5 * 72 };
+const PT_TOLERANCE = 1;
+// Page images are drawn at 150 dots per inch.
+const SLIDE_PX = { width: Math.round((40 / 3) * 150), height: Math.round(7.5 * 150) };
+const LAYOUTS = "layouts: cover, statement";
+
+let workDir: string;
+
+beforeAll(() => {
+  workDir = mkdtempSync(join(tmpdir(), "folio-deck-"));
+});
+
+afterAll(() => {
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+function folio(...args: string[]) {
+  const run = Bun.spawnSync(["bun", cli, ...args], { stdout: "pipe", stderr: "pipe" });
+  return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
+}
+
+/** Copies a deck fixture into the work folder and returns the copy's path. */
+function fixtureSource(name: string): string {
+  const dir = join(workDir, name);
+  mkdirSync(dir, { recursive: true });
+  const source = join(dir, `${name}.md`);
+  copyFileSync(join(fixtures, `${name}.md`), source);
+  return source;
+}
+
+function fixtureLines(name: string): string[] {
+  return readFileSync(join(fixtures, `${name}.md`), "utf8").split("\n");
+}
+
+/** The 1-based line of the fixture that holds the marker text, from the nth match (1-based). */
+function lineOf(name: string, marker: string, nth = 1): number {
+  const matches = fixtureLines(name).flatMap((line, i) => (line.includes(marker) ? [i + 1] : []));
+  const line = matches[nth - 1];
+  if (line === undefined) throw new Error(`marker not in fixture ${name} ${nth} times: ${marker}`);
+  return line;
+}
+
+/** The text between a :::notes line and its closing ::: line, for every notes block of a fixture. */
+function notesOf(name: string): string[] {
+  const lines = fixtureLines(name);
+  return lines.flatMap((line, i) => (line === ":::notes" ? [lines[i + 1] ?? ""] : []));
+}
+
+/** The width and height of a PNG file, from its IHDR chunk. */
+function pngSize(path: string): { width: number; height: number } {
+  const bytes = readFileSync(path);
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+describe("deck", () => {
+  test(
+    "a three-slide deck builds to three 16:9 PDF pages and three page images, with no speaker notes in any output",
+    async () => {
+      const source = fixtureSource("three-slides");
+      const slides = fixtureLines("three-slides").filter((line) => line.startsWith("::slide{")).length;
+      expect(slides).toBe(3);
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+
+      const out = join(workDir, "three-slides", "three-slides");
+      const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(out, "three-slides.pdf"))));
+      expect(pdf.numPages).toBe(slides);
+      for (let n = 1; n <= slides; n++) {
+        const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = (await pdf.getPage(n)).view;
+        expect(Math.abs(x1 - x0 - SLIDE_PT.width)).toBeLessThanOrEqual(PT_TOLERANCE);
+        expect(Math.abs(y1 - y0 - SLIDE_PT.height)).toBeLessThanOrEqual(PT_TOLERANCE);
+        expect(pngSize(join(out, `three-slides-page-${n}.png`))).toEqual(SLIDE_PX);
+      }
+      expect(existsSync(join(out, `three-slides-page-${slides + 1}.png`))).toBe(false);
+
+      // Each slide's text is on its own page, in source order.
+      const { text: pages } = await extractText(pdf, { mergePages: false });
+      expect(pages[0]).toContain("Harbour Lantern Review");
+      expect(pages[1]).toContain("The north lantern burned every night of the quarter.");
+      expect(pages[2]).toContain("Close the south shutter by hand until the hinges arrive.");
+
+      // The page images are drawn from the PDF, so notes absent from the PDF are absent from them.
+      const notes = notesOf("three-slides");
+      expect(notes.length).toBe(2);
+      const html = readFileSync(join(out, "three-slides.html"), "utf8");
+      for (const note of notes) {
+        expect(note).not.toBe("");
+        expect(pages.join("\n")).not.toContain(note);
+        expect(html).not.toContain(note);
+      }
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test("an unknown layout fails with the file, the line and the list of layouts; nothing is written", () => {
+    const source = fixtureSource("unknown-layout");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const line = lineOf("unknown-layout", '::slide{layout="quote"}');
+    expect(run.stderr).toBe(`folio: ${source}:${line}: slide 2: unknown layout "quote" (${LAYOUTS})\n`);
+    expect(existsSync(join(workDir, "unknown-layout", "unknown-layout"))).toBe(false);
+  });
+
+  test(
+    "a slide with too much text fails the overflow check, naming the slide, its region and the block; nothing is written",
+    () => {
+      const source = fixtureSource("too-much-text");
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      const slide = lineOf("too-much-text", "::slide{", 2);
+      const region = lineOf("too-much-text", ":::body");
+      expect(run.stderr).toMatch(
+        new RegExp(`^folio: build check "overflow" failed: slide 2 at line ${slide}: paragraph at line ${region + 1} \\(inside region "body" at line ${region}\\) passes the bottom edge of the slide by \\d+\\.\\d mm$`, "m"),
+      );
+      expect(existsSync(join(workDir, "too-much-text", "too-much-text"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a region too full for its box fails the overflow check, naming the slide and the region",
+    () => {
+      const source = fixtureSource("full-region");
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      const slide = lineOf("full-region", "::slide{");
+      const region = lineOf("full-region", ":::statement");
+      expect(run.stderr).toMatch(new RegExp(`^folio: build check "overflow" failed: slide 1 at line ${slide}: region "statement" at line ${region} is clipped by \\d+\\.\\d mm$`, "m"));
+      expect(existsSync(join(workDir, "full-region", "full-region"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test("text outside a slide, a missing or empty required region, content outside a region and an unknown region each fail on their line", () => {
+    const source = fixtureSource("structure-errors");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const at = (marker: string, nth = 1) => `folio: ${source}:${lineOf("structure-errors", marker, nth)}: `;
+    const lines = run.stderr.trimEnd().split("\n");
+    expect(lines).toEqual([
+      `${at("A line of text before the first slide.")}text outside any slide: a deck holds only slides, and each slide starts with a ::slide{layout="..."} line (${LAYOUTS})`,
+      `${at('::slide{layout="cover"}')}slide 1: region "title" of layout "cover" is required and missing: add a :::title block`,
+      `${at("A paragraph that sits in no region.")}slide 2: content outside a region: put it in a region block such as :::statement ... ::: (regions of layout "statement": statement, body; speaker notes go in a :::notes block)`,
+      `${at(":::statement")}slide 2: region "statement" of layout "statement" is required and empty`,
+      `${at(":::quote")}slide 2: layout "statement" has no region "quote" (regions of layout "statement": statement, body; speaker notes go in a :::notes block)`,
+    ]);
+    expect(existsSync(join(workDir, "structure-errors", "structure-errors"))).toBe(false);
+  });
+});

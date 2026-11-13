@@ -136,12 +136,12 @@ describe("report document type", () => {
 
   test("a known document type that is not built yet fails with its own message", () => {
     const source = fixtureSource("not-built-type");
-    const line = lineOf("not-built-type", "type: deck");
+    const line = lineOf("not-built-type", "type: summary");
 
     const run = folio("build", source);
 
     expect(run.exitCode).toBe(1);
-    expect(run.stderr).toContain(`${source}:${line}: front matter, key "type": document type "deck" is not built yet`);
+    expect(run.stderr).toContain(`${source}:${line}: front matter, key "type": document type "summary" is not built yet`);
     expect(run.stderr).not.toContain("unknown document type");
     expect(existsSync(join(workDir, "not-built-type"))).toBe(false);
   });

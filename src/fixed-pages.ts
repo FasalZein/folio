@@ -1,6 +1,6 @@
 import { chromium, type Page } from "playwright";
 import type { DocumentType } from "./document-types";
-import { COMPONENT_ATTRIBUTE, SOURCE_LINE_ATTRIBUTE } from "./source-marks";
+import { COMPONENT_ATTRIBUTE, REGION_ATTRIBUTE, SLIDE_ATTRIBUTE, SOURCE_LINE_ATTRIBUTE } from "./source-marks";
 import type { Style } from "./style";
 
 // D22, T3: a fixed page that overflows fails the build. This module measures
@@ -21,15 +21,20 @@ export type Overflow = {
   what: string;
   line: number | undefined;
   inComponent: { name: string; line: number | undefined } | undefined;
+  /** The slide region it sits in, for content inside a deck region. */
+  inRegion: { name: string; line: number | undefined } | undefined;
   edge: OverflowEdge;
   byMm: number;
 };
 
-/** One measured fixed page. */
-export type FixedPage = { overflow: Overflow | undefined };
+/** One measured fixed page, with the source line of its page root (a deck slide has one). */
+export type FixedPage = { line: number | undefined; overflow: Overflow | undefined };
+
+/** What an author calls one fixed page: a page, or a slide of a deck. */
+export type FixedPageUnit = "page" | "slide";
 
 /** What the build checks know about the page layout: flow pages are not measured. */
-export type PageLayout = { model: "flow" } | { model: "fixed"; pages: FixedPage[] };
+export type PageLayout = { model: "flow" } | { model: "fixed"; unit: FixedPageUnit; pages: FixedPage[] };
 
 /**
  * The fixed pages of a document: every element that matches pageRoots holds
@@ -70,9 +75,10 @@ type BrowserGlobals = {
   getComputedStyle(el: DomElement): { overflowX: string; overflowY: string };
 };
 
-// The one-pager is one fixed page: the whole document body. The deck (#16)
-// gives each slide its own page root.
+// The one-pager is one fixed page: the whole document body. A deck gives each
+// slide its own page root (src/deck-render.ts).
 const ONE_PAGE_ROOT = "body";
+const SLIDE_ROOTS = `[${SLIDE_ATTRIBUTE}]`;
 
 // What an author calls the HTML that a Markdown node becomes. Inline nodes
 // (emphasis, links) are left out: their paragraph is named instead.
@@ -106,9 +112,11 @@ export async function measureLayout(html: string, type: DocumentType, style: Sty
   if (type.pageModel === "flow") return { model: "flow" };
   const r = style.roles;
   const { widthMm, heightMm } = type.pageSize;
-  // The page geometry roles are CSS lengths, so Chrome works out the content area.
-  const width = `calc(${widthMm}mm - ${r["page-margin-left"]} - ${r["page-margin-right"]})`;
-  const height = `calc(${heightMm}mm - ${r["page-margin-top"]} - ${r["page-margin-bottom"]})`;
+  const deck = type.name === "deck";
+  // The page geometry roles are CSS lengths, so Chrome works out the content
+  // area. A deck page has no margins: the slide is the whole page.
+  const width = deck ? `${widthMm}mm` : `calc(${widthMm}mm - ${r["page-margin-left"]} - ${r["page-margin-right"]})`;
+  const height = deck ? `${heightMm}mm` : `calc(${heightMm}mm - ${r["page-margin-top"]} - ${r["page-margin-bottom"]})`;
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
@@ -117,7 +125,8 @@ export async function measureLayout(html: string, type: DocumentType, style: Sty
     // Print lays the page out at the content area's width; the screen at the
     // viewport's. A scrollbar would take width from the layout.
     await page.addStyleTag({ content: `html { width: ${width}; scrollbar-width: none; }` });
-    return { model: "fixed", pages: await measureFixedPages(page, { pageRoots: ONE_PAGE_ROOT, width, height }) };
+    const pages = await measureFixedPages(page, { pageRoots: deck ? SLIDE_ROOTS : ONE_PAGE_ROOT, width, height });
+    return { model: "fixed", unit: deck ? "slide" : "page", pages };
   } finally {
     await browser.close();
   }
@@ -130,7 +139,7 @@ export async function measureLayout(html: string, type: DocumentType, style: Sty
  */
 export async function measureFixedPages(page: Page, frame: FixedPageFrame): Promise<FixedPage[]> {
   return page.evaluate(
-    async ({ frame, blockNames, lineAttribute, componentAttribute }) => {
+    async ({ frame, blockNames, lineAttribute, componentAttribute, regionAttribute }) => {
       const { document, getComputedStyle } = globalThis as unknown as BrowserGlobals;
       // Reading the layout makes Chrome start loading the fonts it uses; ready
       // then waits for them, and for the layout they give.
@@ -153,7 +162,9 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
 
       const nameOf = (el: DomElement) => {
         const component = el.getAttribute(componentAttribute);
-        return component === null ? blockNames[el.tagName] : `component "${component}"`;
+        if (component !== null) return `component "${component}"`;
+        const region = el.getAttribute(regionAttribute);
+        return region === null ? blockNames[el.tagName] : `region "${region}"`;
       };
       const lineOf = (el: DomElement) => {
         const line = Number(el.getAttribute(lineAttribute));
@@ -191,19 +202,23 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
         // The first overflowing content, in source order, that holds no other
         // overflowing content: a list item, not its list.
         const first = found.find((f) => !found.some((g) => g.el !== f.el && f.el.contains(g.el)));
-        if (first === undefined) return { overflow: undefined };
+        const line = root === document.body ? undefined : lineOf(root);
+        if (first === undefined) return { line, overflow: undefined };
         const component = first.el.parentElement?.closest(`[${componentAttribute}]`);
+        const region = first.el.parentElement?.closest(`[${regionAttribute}]`);
         return {
+          line,
           overflow: {
             what: nameOf(first.el) ?? first.el.tagName.toLowerCase(),
             line: lineOf(first.el),
             inComponent: component === null || component === undefined ? undefined : { name: component.getAttribute(componentAttribute) ?? "", line: lineOf(component) },
+            inRegion: region === null || region === undefined ? undefined : { name: region.getAttribute(regionAttribute) ?? "", line: lineOf(region) },
             edge: first.edge,
             byMm: first.px / PX_PER_MM,
           },
         };
       });
     },
-    { frame, blockNames: BLOCK_NAMES, lineAttribute: SOURCE_LINE_ATTRIBUTE, componentAttribute: COMPONENT_ATTRIBUTE },
+    { frame, blockNames: BLOCK_NAMES, lineAttribute: SOURCE_LINE_ATTRIBUTE, componentAttribute: COMPONENT_ATTRIBUTE, regionAttribute: REGION_ATTRIBUTE },
   );
 }

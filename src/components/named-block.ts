@@ -22,17 +22,31 @@ const parser = unified().use(remarkParse).use(remarkDirective);
  * component, or throws one SourceCheckError with every problem.
  */
 export function parseSource(markdown: string, file: string, data: DataFile | undefined): Root {
-  const tree = parser.parse(markdown);
+  const tree = parseMarkdown(markdown);
   // Before the replacement below: a checked component no longer exposes its body as children.
   const rawHtml = findRawHtml(tree, file);
-  const at: Walk = { markdown, file, data, problems: [], references: [] };
-  replaceChildren(tree, at);
+  const at = checkComponents(tree, markdown, file, data);
   if (at.problems.length > 0 || at.references.length > 0 || rawHtml.length > 0) throw new SourceCheckError(at.problems, at.references, rawHtml);
   return tree;
 }
 
-/** A failed data reference in running text: "file:line: data key "k": reason". */
-type ReferenceProblem = SourceLocation & { reason: string };
+/** Parses Markdown with the component forms, unchecked. A deck (src/deck.ts) reads its slides from this tree. */
+export function parseMarkdown(markdown: string): Root {
+  return parser.parse(markdown);
+}
+
+/**
+ * Checks every component and data reference below node and replaces each in
+ * place, as parseSource does; returns the problems instead of throwing.
+ */
+export function checkComponents(node: Nodes, markdown: string, file: string, data: DataFile | undefined): Pick<Walk, "problems" | "references"> {
+  const at: Walk = { markdown, file, data, problems: [], references: [] };
+  replaceChildren(node, at);
+  return at;
+}
+
+/** A located problem with its reason: "file:line: reason". A failed data reference in running text is one. */
+export type ReferenceProblem = SourceLocation & { reason: string };
 
 /** What the walk over the tree reads and the problems it collects. */
 type Walk = { markdown: string; file: string; data: DataFile | undefined; problems: LocatedProblem[]; references: ReferenceProblem[] };

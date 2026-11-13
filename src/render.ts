@@ -21,7 +21,7 @@ function definitionOf(node: ComponentNode) {
 
 // Each checked component goes to its definition's HTML renderer.
 // remark-rehype drops raw HTML by default; rejecting it is ticket #13.
-const treeToHtml = unified()
+export const treeToHtml = unified()
   .use(remarkRehype, {
     handlers: {
       folioComponent: (state, node: ComponentNode) =>
@@ -32,14 +32,14 @@ const treeToHtml = unified()
   .use(rehypeStringify);
 
 // Component styling lives with each component's HTML renderer (src/components/).
-const COMPONENT_CSS = [...COMPONENTS.values()].map((definition) => definition.renderers.html.css).join("\n");
+export const COMPONENT_CSS = [...COMPONENTS.values()].map((definition) => definition.renderers.html.css).join("\n");
 
 // Base page styling. D14: it names roles only, never a raw colour, font family
 // or size. The type shorthand sets every field of one type role.
-const typeRole = (role: string) =>
+export const typeRole = (role: string) =>
   `font-family: var(--${role}-family); font-size: var(--${role}-size); font-weight: var(--${role}-weight); line-height: var(--${role}-line-height); letter-spacing: var(--${role}-tracking);`;
 
-const BASE_CSS = `
+export const BASE_CSS = `
 html { background: var(--paper); color: var(--ink); font-size: var(--body-size); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; ${typeRole("body")} font-variant-numeric: lining-nums; }
 h1 { margin: 0 0 var(--space-5); ${typeRole("title")} }
@@ -59,7 +59,7 @@ code, pre { font-family: inherit; }
 `;
 
 /** Turns every role of the style into CSS variables, named after the role. */
-function roleVariables(style: Style): string {
+export function roleVariables(style: Style): string {
   const lines: string[] = [];
   for (const role of ROLE_NAMES) {
     const value = style.roles[role];
@@ -77,7 +77,7 @@ function roleVariables(style: Style): string {
 
 // D31: the style carries its font files. They are inlined so that Chrome loads
 // them from a page with no base URL.
-function fontFaces(style: Style): string {
+export function fontFaces(style: Style): string {
   return style.fonts
     .map((font) => {
       const data = readFileSync(font.path).toString("base64");
