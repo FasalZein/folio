@@ -110,7 +110,10 @@ function checkValue(rule: Field, value: unknown, path: FieldPath, data: DataFile
       }
       const bad = value.findIndex((line: unknown) => typeof line !== "string" || line === "");
       if (bad < 0) return value as string[];
-      report([...path, bad], `${JSON.stringify(value[bad])} is not a line of text (${expected(rule)})`);
+      const line: unknown = value[bad];
+      // A line is plain text (D79): a data key there gets its own reason, and a YAML number or yes/no value the quotes hint of a text field.
+      if (line instanceof DataRef) report([...path, bad], "takes no data key (an item line is plain text; write the words in the line)");
+      else report([...path, bad], `${JSON.stringify(line)} is not a line of text${typeof line === "number" || typeof line === "boolean" ? ` (write it in quotes: "${line}")` : ` (${expected(rule)})`}`);
       return undefined;
     }
     case "list": {

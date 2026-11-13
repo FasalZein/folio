@@ -64,6 +64,9 @@ export function diagramTexts(diagram: GridDiagram): DiagramText[] {
 /** Marks the root element of every drawn diagram; the diagram text check (D66, src/fixed-pages.ts) reads it. */
 export const DIAGRAM_ATTRIBUTE = "data-diagram";
 
+/** The class of a grid label; the diagram fit check (src/fixed-pages.ts) fails a label wider than its cells. */
+export const DIAGRAM_LABEL_CLASS = "diagram-label";
+
 /** The height that all notes of a diagram take: one label line and its top margin each (D80). */
 const NOTE_LINES_HEIGHT = "(var(--diagram-note-lines) * (var(--label-size) * var(--label-line-height) + var(--space-1)))";
 
@@ -99,7 +102,11 @@ const TOO_SMALL_TEXT_SHARE = 0.5;
  * card has no room after the pill (D80). The pill is positioned for that, so
  * its notes are positioned too: Chrome paints positioned boxes after the
  * others, and the PDF text must keep the reading order (text parity, T4). PLACE_NAMES measures this in Chrome,
- * at build time, once the fonts have loaded.
+ * at build time, once the fonts have loaded. Until the script runs (or in a
+ * browser with scripts off) each name carries its pill's fill, so a name
+ * longer than its pill stays readable on a longer chip (panel-ink is white:
+ * on the card it would vanish). Only print is exact; the PDF always has the
+ * script's placement.
  *
  * In a deck region the card takes the region's whole height
  * (src/deck-render.ts sets --region-height on each region) and the rows share
@@ -122,6 +129,7 @@ export const DIAGRAM_CSS = `
 .diagram .diagram-pill { --pill-text-size: var(--diagram-text-size); position: relative; box-sizing: border-box; display: flex; align-items: center; width: calc(100% * var(--pill-share)); min-height: calc(var(--pill-text-size) * var(--diagram-line-height) + 2 * var(--space-4)); border-radius: var(--radius-chip); }
 [data-region] > .diagram .diagram-pill { --pill-text-size: max(calc(var(--label-size) * ${TOO_SMALL_TEXT_SHARE}), min(var(--diagram-text-size), calc((${REGION_PILL_HEIGHT} - 2 * var(--space-4)) / var(--diagram-line-height)))); }
 .diagram .diagram-name { margin: 0; padding: var(--space-4) var(--space-6); font-size: var(--pill-text-size); white-space: nowrap; }
+.diagram:not([data-names-placed]) .diagram-name { box-sizing: border-box; flex: none; width: max-content; min-width: 100%; border-radius: var(--radius-chip); background: var(--diagram-pill-fill); }
 .diagram [data-name-place] > .diagram-name { position: absolute; top: 0; color: var(--ink); }
 .diagram [data-name-place="after"] > .diagram-name { left: 100%; padding-inline: var(--space-3) 0; }
 .diagram [data-name-place="before"] > .diagram-name { right: 100%; padding-inline: 0 var(--space-3); }
@@ -140,6 +148,7 @@ export const DIAGRAM_CSS = `
 const PLACE_NAMES = `(() => {
   const diagram = document.currentScript.parentElement;
   const place = () => {
+    diagram.setAttribute("data-names-placed", "");
     const box = diagram.getBoundingClientRect();
     const style = getComputedStyle(diagram);
     const start = box.left + parseFloat(style.paddingLeft);
@@ -172,7 +181,7 @@ const paragraph = (className: string, style: string, text: string): Element => (
 function nodeElement(node: DiagramNode, columns: number): Element {
   const toEnd = columns - node.cell.column + 1;
   return element("diagram-node", `grid-column: ${node.cell.column} / -1; grid-row: ${node.cell.row}; --pill-share: ${node.cell.columnSpan / toEnd};`, [
-    element("diagram-pill", `${textStyle(node.text)} background: var(--${node.fill});`, [paragraph("diagram-name", "", node.text.text)]),
+    element("diagram-pill", `${textStyle(node.text)} --diagram-pill-fill: var(--${node.fill}); background: var(--diagram-pill-fill);`, [paragraph("diagram-name", "", node.text.text)]),
     ...node.notes.map((note) => paragraph("diagram-note", textStyle(note), note.text)),
   ]);
 }
@@ -188,7 +197,7 @@ function lineElement(line: DiagramLine, columns: number): Element {
 export function renderDiagramHtml(diagram: GridDiagram, className: string): Element {
   const root = element(`diagram ${className}`, `--diagram-columns: ${diagram.columns}; --diagram-head-rows: ${diagram.headRows}; --diagram-rows: ${diagram.rows}; --diagram-note-lines: ${diagram.nodes.reduce((lines, node) => lines + node.notes.length, 0)};`, [
     ...diagram.lines.map((line) => lineElement(line, diagram.columns)),
-    ...diagram.labels.map((label) => paragraph("diagram-label", `${place(label.cell)} ${textStyle(label.text)}`, label.text.text)),
+    ...diagram.labels.map((label) => paragraph(DIAGRAM_LABEL_CLASS, `${place(label.cell)} ${textStyle(label.text)}`, label.text.text)),
     ...diagram.nodes.map((node) => nodeElement(node, diagram.columns)),
     { type: "element", tagName: "script", properties: {}, children: [{ type: "text", value: PLACE_NAMES }] },
   ]);

@@ -136,6 +136,8 @@ describe("timeline", () => {
     // A missing field points at the list item that should hold it.
     { name: "missing-field", marker: "- name: Evening slots", field: "phases[1].start", reason: 'missing (a month written YYYY-MM, such as "2027-01")' },
     { name: "bad-month", marker: "start: 2027-13", field: "phases[0].start", reason: '"2027-13" is not a month (a month written YYYY-MM, such as "2027-01")' },
+    // An item line is plain text (D79): a data key there names its own reason, not an internal value.
+    { name: "item-data-key", marker: "items: [!data", field: "phases[0].items[0]", reason: "takes no data key (an item line is plain text; write the words in the line)" },
     { name: "two-current", marker: "current: true", field: "phases[1].current", reason: 'only one phase can be current, and phases[0] ("Hire 12 nurses") is current already', after: "- name: Evening slots" },
   ] as const;
 
@@ -184,6 +186,28 @@ describe("timeline", () => {
     },
     BUILD_TIMEOUT_MS,
   );
+
+  // T3, D22, D17: a diagram whose text leaves the diagram, or whose quarter labels are wider than their quarters,
+  // fails the build. On a page Chrome would otherwise shrink the whole page to fit and still cut the text.
+  const fitErrors = [
+    { name: "long-name-one-pager", text: "Agree the evening rota", reason: "runs [\\d.]+ px past the diagram's edge; give it a shorter text or the diagram more room" },
+    { name: "long-name-report", text: "Agree the evening rota", reason: "runs [\\d.]+ px past the diagram's edge; give it a shorter text or the diagram more room" },
+    { name: "five-years", text: "Q1 2027", reason: "is [\\d.]+ px wide, wider than its [\\d.]+ px on the grid \\(and \\d+ more labels\\); give the diagram fewer columns or more room" },
+  ] as const;
+  for (const error of fitErrors) {
+    test(
+      `${error.name}: the build fails with the diagram fit check, naming file, line and component`,
+      () => {
+        const source = fixtureSource(error.name);
+        const run = folio("build", source);
+        expect(run.exitCode).not.toBe(0);
+        const escaped = source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        expect(run.stderr).toMatch(new RegExp(`build check "diagram fit" failed: ${escaped}:${lineOf(error.name, "\`\`\`timeline")}: component "timeline": text "${error.text}[^"]*" ${error.reason}`));
+        expect(existsSync(join(workDir, error.name))).toBe(false);
+      },
+      BUILD_TIMEOUT_MS,
+    );
+  }
 
   test("folio describe documents the timeline: its phase fields, the month form and the items", () => {
     const run = folio("describe", "timeline");
