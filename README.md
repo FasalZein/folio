@@ -6,7 +6,7 @@ Status: specification approved on 13 Nov 2026. No code yet.
 
 | Read | For |
 |---|---|
-| [docs/specs/folio.md](docs/specs/folio.md) | The specification: problem, decisions D1 to D60, tests, risks |
+| [docs/specs/folio.md](docs/specs/folio.md) | The specification: problem, decisions D1 to D62, tests, risks |
 | [GLOSSARY.md](GLOSSARY.md) | The project's words |
 | [docs/adr/](docs/adr/) | Decision records: styles are data only, two renderers per component, Markdown only, TypeScript on Bun with Chrome |
 | [docs/agents/](docs/agents/) | Where issues and domain docs live |

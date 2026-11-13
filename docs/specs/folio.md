@@ -1,6 +1,6 @@
 # folio: Markdown to designed documents and decks
 
-Status: approved by the owner, 13 Nov 2026. Decisions D52 to D60 were added the same day after a second pass for gaps.
+Status: approved by the owner, 13 Nov 2026. Decisions D52 to D62 were added the same day.
 Owner decisions were taken in a grilling session on 13 Nov 2026. Items marked **(architect)** were decided by the architect and are open to change at approval.
 
 Research behind this specification (local notes, not part of the repository):
@@ -209,6 +209,8 @@ Added after approval
 ### Skill and craft
 
 - **D47. One skill with reference files per job.** The core is short: the workflow (write, check, build, look at every page, fix), the component chooser by content, and the print craft floor. Reference files cover: writing a deck from a document, building a kit, generating and mixing styles, requesting a new component or variant, converting a press document. Evidence-label rules are optional and loaded only for research documents. Copy rules such as "no em dashes" come from the kit's voice file, not from the skill.
+- **D61. The skill is written with writing-for-agents.** Every skill file and reference file follows the owner's `writing-for-agents` skill: steps that end on a checkable completion criterion, reference pushed behind pointers by branch, the glossary words as leading words, positive wording, and no line that restates what the command's own help prints. Each skill ticket names this decision.
+- **D62. Build tickets run on Opus workers.** The owner asked for this on 13 Nov 2026.
 - **D48. Craft layer split by job.** The skill carries its own short print craft floor; each rule names the design skill it came from. New styles, variants and components are built by the design and design-builder agents through design-craft and design-qa.
 - **D49. Document surface in design-skills.** One ticket adds a page-and-slide surface to the design-skills repository: page geometry as input, the kit beside DESIGN.md, per-page overflow in place of responsive checks, and the changed surface check. This is the only work outside the folio repository besides the two retirements.
 - **D50. Skill text follows the schemas.** The component chooser table and the on-demand help are generated from the component definitions, so the skill cannot drift from the code.
