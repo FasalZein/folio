@@ -1,0 +1,19 @@
+{
+  "name": "tide",
+  "colours": {
+    "paper": "F2F7F9",
+    "ink": "0E2230",
+    "muted": "5A7385",
+    "line": "C3D3DD",
+    "panel": "DCEAF1",
+    "panelText": "123A52",
+    "accent": "0F7C8C",
+    "positive": "2E7D5B",
+    "negative": "B23A48",
+    "warning": "B7791F"
+  },
+  "fonts": {
+    "heading": "Avenir Next",
+    "body": "Charter"
+  }
+}

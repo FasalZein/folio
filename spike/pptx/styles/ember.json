@@ -1,0 +1,19 @@
+{
+  "name": "ember",
+  "colours": {
+    "paper": "FBF6EE",
+    "ink": "2B1D14",
+    "muted": "7A6352",
+    "line": "D9C9B6",
+    "panel": "F1E3CF",
+    "panelText": "4A2F1C",
+    "accent": "C2491D",
+    "positive": "3F7D4E",
+    "negative": "A3282B",
+    "warning": "C88A12"
+  },
+  "fonts": {
+    "heading": "Georgia",
+    "body": "Verdana"
+  }
+}
