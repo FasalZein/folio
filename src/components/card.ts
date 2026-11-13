@@ -1,13 +1,12 @@
+import type { ElementContent } from "hast";
 import type { Paragraph } from "mdast";
 import { defineComponent, type MarkdownBody } from "./definition";
-import { asLabel } from "./label";
 
 // Ticket #28: the card of the Gulf design note (styles/gulf/DESIGN.md,
 // "Variants used on the sample sheet"): variant "filled", a flat fill with no
 // border and no shadow, in one of three fills. The bracket label and the big
-// number tile are later tickets (#29, #30). The label is drawn as the label
-// component draws it (src/components/label.ts), in the variant the style
-// chooses. A card sits in a grid (src/components/grid.ts) or alone.
+// number tile are later tickets (#29, #30); here the label is set in the
+// label role. A card sits in a grid (src/components/grid.ts) or alone.
 
 /** The columns a card may span. A grid checks the span against its own column count (checkGrids). */
 export const SPANS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] as const;
@@ -23,6 +22,9 @@ function splitLabel(body: MarkdownBody): { label: Paragraph | undefined; rest: M
   const hasLabel = first?.type === "paragraph" && rest.some((node) => node.type === "heading");
   return hasLabel ? { label: first, rest } : { label: undefined, rest: body };
 }
+
+const withClass = (className: string) => (node: ElementContent): ElementContent =>
+  node.type === "element" ? { ...node, properties: { ...node.properties, className: [className] } } : node;
 
 const spanRules = SPANS.map((n) => `.card-span-${n} { grid-column: span ${n}; }`).join("\n");
 
@@ -47,7 +49,7 @@ export const card = defineComponent({
           type: "element",
           tagName: "div",
           properties: { className: ["card", `card-${content.fields.fill ?? "card"}`, `card-span-${content.fields.span ?? "1"}`] },
-          children: [...(label === undefined ? [] : [asLabel(markdown([label]))]), ...markdown(rest)],
+          children: [...(label === undefined ? [] : markdown([label]).map(withClass("card-label"))), ...markdown(rest)],
         };
       },
       // Fill "card" is white, "tile" the tint, "panel" the one dark card. Text
@@ -56,10 +58,11 @@ export const card = defineComponent({
         filled: `
 .card { display: flex; flex-direction: column; gap: var(--space-2); margin: 0 0 var(--space-3); padding: var(--space-5); background: var(--card); color: var(--ink); border-radius: var(--radius-card); break-inside: avoid; }
 .card > * { margin: 0; }
-.card > .label { margin-bottom: var(--space-4); }
+.card > .card-label { margin-bottom: var(--space-4); font-family: var(--label-family); font-size: var(--label-size); font-weight: var(--label-weight); line-height: var(--label-line-height); letter-spacing: var(--label-tracking); }
 .card > :is(h1, h2, h3, h4, h5, h6) { font-family: var(--heading-family); font-size: var(--heading-size); font-weight: var(--heading-weight); line-height: var(--heading-line-height); letter-spacing: var(--heading-tracking); }
 .card-tile { background: var(--tile); }
 .card-panel { background: var(--panel); color: var(--panel-ink); }
+.card-panel > .card-label { color: var(--panel-muted); }
 .card-panel a { color: var(--panel-ink); }
 ${spanRules}
 `,

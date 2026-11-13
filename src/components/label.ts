@@ -5,14 +5,14 @@ import { defineComponent } from "./definition";
 // a short label above a title. The source writes `:label[Triage]` on its own
 // line directly above a heading, or above the title in a slide title region
 // (src/components/named-block.ts checks the place). A card's first-line label
-// (src/components/card.ts) is drawn with the same class, so a label looks the
-// same everywhere.
+// (src/components/card.ts) is not this component: the approved pages show it
+// as plain text in the label role, with no brackets or pill.
 //
 // The brackets of the bracket variant are drawn as lines, not typed as
 // glyphs: they are not in the PDF text, so the text of a page is the same in
 // every label variant, and a reader or a search finds the word alone.
 
-/** The class of a drawn label: the label component and the card's first-line label. */
+/** The class of a drawn label. */
 export const LABEL_CLASS = "label";
 
 /** The paragraph a renderer made from the label's words, as the label element. */

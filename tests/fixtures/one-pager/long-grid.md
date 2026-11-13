@@ -15,7 +15,7 @@ Clinic 1
 
 ### Walk-in visits at clinic 1
 
-The clinic network kept every walk-in clinic open late on weekdays, and the nurses ran a phone line for people who could not travel. The clinic network kept every walk-in clinic open late on weekdays, and the nurses ran a phone line for people who could not travel. The clinic network kept every walk-in clinic open late on weekdays, and the nurses ran a phone line for people who could not travel.
+The clinic network kept every walk-in clinic open late on weekdays, and the nurses ran a phone line for people who could not travel. The clinic network kept every walk-in clinic open late on weekdays, and the nurses ran a phone line for people who could not travel. The clinic network kept every walk-in clinic open late on weekdays, and the nurses ran a phone line for people who could not travel. The clinic network kept every walk-in clinic open late on weekdays, and the nurses ran a phone line for people who could not travel. The clinic network kept every walk-in clinic open late on weekdays, and the nurses ran a phone line for people who could not travel.
 :::
 
 :::card{span="2"}

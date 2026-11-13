@@ -27,7 +27,7 @@ Up 12% on 2025, with two clinics opened in the spring.
 :::
 
 :::card{fill="tile"}
-:label[Median wait]
+Median wait
 
 ### 19 minutes
 
