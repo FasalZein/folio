@@ -1,0 +1,19 @@
+{
+  "name": "folio-spike-pptx",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun src/build.ts styles/ember.json && bun src/build.ts styles/tide.json",
+    "check": "bun check/check.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "0.9.12",
+    "fflate": "0.8.3",
+    "pptx-ts": "5.0.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "typescript": "5.9.3"
+  }
+}
