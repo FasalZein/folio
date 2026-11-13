@@ -21,6 +21,7 @@ Markdown to designed documents and decks: a command-line pipeline and an agent s
 - When adding a component: write one file in `src/components/` with `defineComponent` and add it to `src/components/index.ts`. All of its styling goes in its `renderers.html.css`, one CSS block per declared variant, and names roles only (D14).
 - When you open a Chrome page in the build: load it through `loadDocument` or `blockRequests` in `src/offline-page.ts`. A build loads nothing from the network or from files.
 - A named block is closed only by its own closing line; the directive parser does not fail on a missing one, so the check reads the source text. A block that holds named blocks opens and closes with one colon more than they have.
+- Checks that need more than one block (a card's span against its grid, one panel card per grid) run after the schema check, in the build and in the deck reader; `src/components/grid.ts` holds them.
 - On a deck every type role is its print value times the style's `slide-type-scale` (D73). `rem` on a deck stays the print body size, so spacing steps, radius and line weight do not scale.
 - In an `@page` rule Chrome reads a role variable for `background` but not for `size` or `margin`; those two are written in as values. The paper fills the page through the `@page` background.
 - When a test must read a colour from a page image: `tests/paper.test.ts` holds a PNG reader that needs no package.
