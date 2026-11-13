@@ -125,8 +125,12 @@ const BUILD_CHECKS: readonly BuildCheck[] = [pageSize, fontsEmbedded, overflow, 
 
 const SLIDE_PART = /^ppt\/slides\/slide(\d+)\.xml$/;
 const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-/** The text with no whitespace: the PDF splits words and lines in its own places (one text item per letter for tracked text). */
-const withoutSpaces = (text: string) => text.replace(/\s+/g, "");
+/**
+ * The text with no whitespace and no character that prints nothing (a soft
+ * hyphen, a zero-width space): the PDF splits words and lines in its own
+ * places (one text item per letter for tracked text) and drops those characters.
+ */
+const withoutSpaces = (text: string) => text.replace(/[\s\p{Default_Ignorable_Code_Point}]+/gu, "");
 
 /** The text of each slide of a PowerPoint package, in slide order: the text of every run. Speaker notes are separate parts and are left out. */
 function slideTexts(pptx: Uint8Array): string[] {
@@ -142,7 +146,9 @@ const quoted = (text: string) => (text === "" ? "nothing" : `"${text}"`);
  * T4: the text of each slide in the PowerPoint file equals the text of its
  * page in the PDF. Both renderers write a slide's regions in source order, so
  * the two texts are compared character by character with whitespace left out;
- * a problem names the part that differs.
+ * a problem names the part that differs. Limits of this first version: a lost
+ * space between two words, and words moved from one region to another on the
+ * same slide, are not found.
  */
 function textParity(pdfPages: readonly string[], pptxSlides: readonly string[]): string[] {
   if (pdfPages.length !== pptxSlides.length) return [`the PowerPoint file has ${pptxSlides.length} slides and the PDF ${pdfPages.length} pages`];

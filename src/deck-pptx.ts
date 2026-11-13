@@ -148,9 +148,12 @@ function layoutSpec(layout: SlideLayoutName, style: Style, theme: DeckTheme): La
   return { name: layout, background: "bg1", placeholders };
 }
 
+/** A soft line break (a paragraph written over two source lines) is a space, as in the HTML. */
+const softBreaks = (text: string) => text.replace(/[ \t]*\r?\n[ \t]*/g, " ");
+
 /** The plain text of inline content. */
 function inlineText(node: Nodes): string {
-  if (node.type === "text" || node.type === "inlineCode") return node.value;
+  if (node.type === "text" || node.type === "inlineCode") return softBreaks(node.value);
   if (node.type === "break") return " ";
   // An inline component (a mark, #29) holds its words in its body; until #43 styles it, they are plain words.
   if (node.type === "folioComponent") return node.content.body.map(inlineText).join("");
@@ -160,12 +163,20 @@ function inlineText(node: Nodes): string {
 type RunFormat = Omit<TextRun, "text">;
 const PLAIN: RunFormat = { bold: false, italic: false, link: undefined };
 
+/**
+ * The target a link keeps in the PowerPoint file. A link to an anchor in the
+ * document (#name) has no target there: it is written as its text.
+ */
+const linkTarget = (url: string) => (url.startsWith("#") ? undefined : url);
+
 /** The runs of inline content: bold (strong), italic (emphasis) and links keep their formatting and target. */
 function inlineRuns(node: Nodes, format: RunFormat): TextRun[] {
-  if (node.type === "text" || node.type === "inlineCode") return [{ ...format, text: node.value }];
+  if (node.type === "text" || node.type === "inlineCode") return [{ ...format, text: softBreaks(node.value) }];
   if (node.type === "break") return [{ ...format, text: " " }];
+  // An inline component (a mark, #29) holds its words in its body; until #43 styles it, they are plain words.
+  if (node.type === "folioComponent") return node.content.body.flatMap((child) => inlineRuns(child, format));
   const inner: RunFormat =
-    node.type === "strong" ? { ...format, bold: true } : node.type === "emphasis" ? { ...format, italic: true } : node.type === "link" ? { ...format, link: node.url } : format;
+    node.type === "strong" ? { ...format, bold: true } : node.type === "emphasis" ? { ...format, italic: true } : node.type === "link" ? { ...format, link: linkTarget(node.url) } : format;
   return "children" in node ? node.children.flatMap((child) => inlineRuns(child, inner)) : [];
 }
 
@@ -208,6 +219,13 @@ function blockParagraphs(node: Nodes): string[] {
       return node.content.body.length > 0 ? node.content.body.flatMap(blockParagraphs) : fieldLines(node.content.fields);
     case "table":
       return node.children.map((row) => row.children.map(inlineText).join(" "));
+    // The HTML prints an ordered list's item numbers, so the plain text keeps them.
+    case "list":
+      return node.children.flatMap((item, i) => {
+        const paragraphs = blockParagraphs(item);
+        if (!node.ordered || paragraphs.length === 0) return paragraphs;
+        return [`${(node.start ?? 1) + i}. ${paragraphs[0]!.trim()}`, ...paragraphs.slice(1)];
+      });
     default:
       return "children" in node ? node.children.flatMap(blockParagraphs) : [];
   }
