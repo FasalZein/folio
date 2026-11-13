@@ -1,9 +1,13 @@
 import type { Nodes, Paragraph, Root, RootContent } from "mdast";
+import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
+import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import remarkDirective from "remark-directive";
 import remarkParse from "remark-parse";
-import { unified } from "unified";
+import { unified, type Processor } from "unified";
 import { lookupKey, TEXT_REFERENCE_NAME, type DataFile } from "../data-file";
+import type { DocumentType } from "../document-types";
 import { FolioError } from "../errors";
+import { checkNotes, rejectNotes } from "../notes";
 import { findRawHtml, formatRawHtml, type RawHtmlPlace } from "../raw-html";
 import { checkFields, formatProblem, type LocatedProblem, type SourceLocation } from "./check";
 import type { ComponentNode, MarkdownBody } from "./definition";
@@ -12,21 +16,34 @@ import { componentOfForm, namesOfForm } from "./index";
 
 // D16: components that hold text are named blocks with attributes
 // (:::callout{type="warning"} ... :::), parsed with generic directives.
-const parser = unified().use(remarkParse).use(remarkDirective);
+// D63: notes use the Markdown footnote form, read with the GFM footnote
+// extension alone, not the whole of GFM: remark-gfm would also turn on
+// tables, strikethrough, task lists and autolinks, which no ticket asks for.
+const parser = unified().use(remarkParse).use(remarkDirective).use(remarkFootnotes);
+
+function remarkFootnotes(this: Processor) {
+  const data = this.data();
+  (data.micromarkExtensions ??= []).push(gfmFootnote());
+  (data.fromMarkdownExtensions ??= []).push(gfmFootnoteFromMarkdown());
+}
 
 /**
  * Parses a document source, rejects raw HTML (D15) and checks every named
  * block and fenced component block against its component's schema (D17).
  * Replaces each data reference in running text with its value from the data
- * file (D20). Returns the Markdown tree with each block replaced by a checked
- * component, or throws one SourceCheckError with every problem.
+ * file (D20). Checks the notes (D63): a flow document cites each note, and a
+ * document with fixed pages has none. Returns the Markdown tree with each
+ * block replaced by a checked component, or throws one SourceCheckError with
+ * every problem.
  */
-export function parseSource(markdown: string, file: string, data: DataFile | undefined): Root {
+export function parseSource(markdown: string, file: string, data: DataFile | undefined, type: DocumentType): Root {
   const tree = parseMarkdown(markdown);
   // Before the replacement below: a checked component no longer exposes its body as children.
   const rawHtml = findRawHtml(tree, file);
+  const notes = type.pageModel === "flow" ? checkNotes(tree, markdown, file) : rejectNotes(tree, markdown, file, type.name);
   const at = checkComponents(tree, markdown, file, data);
-  if (at.problems.length > 0 || at.references.length > 0 || rawHtml.length > 0) throw new SourceCheckError(at.problems, at.references, rawHtml);
+  const references = [...at.references, ...notes];
+  if (at.problems.length > 0 || references.length > 0 || rawHtml.length > 0) throw new SourceCheckError(at.problems, references, rawHtml);
   return tree;
 }
 

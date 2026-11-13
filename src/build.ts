@@ -45,7 +45,7 @@ export async function build(sourcePath: string, styleOverride: string | undefine
 
 /** Checks and renders the body of a document (any type but a deck). */
 async function renderBody(body: string, sourcePath: string, data: Parameters<typeof parseSource>[2], style: Style, frontMatter: FrontMatter): Promise<string> {
-  const tree = parseSource(body, sourcePath, data);
+  const tree = parseSource(body, sourcePath, data, frontMatter.type);
   fillContents(tree);
   return renderDocument(tree, style, frontMatter);
 }
