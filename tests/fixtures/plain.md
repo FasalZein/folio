@@ -1,3 +1,12 @@
+---
+type: report
+style: gulf
+title: Harbour Lantern Survey
+date: 2026-11-13
+status: draft
+confidentiality: Internal
+---
+
 # Harbour Lantern Survey
 
 This is a plain document with a paragraph that carries *emphasis* and **strong text**.

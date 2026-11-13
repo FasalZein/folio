@@ -5,6 +5,8 @@ import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import type { ComponentNode } from "./components/definition";
 import { COMPONENTS } from "./components/index";
+import type { FrontMatter } from "./front-matter";
+import { furnitureCss } from "./furniture";
 import { ROLE_NAMES, TYPE_FIELDS } from "./roles";
 import type { Style } from "./style";
 
@@ -39,7 +41,7 @@ const BASE_CSS = `
 html { background: var(--paper); color: var(--ink); font-size: var(--body-size); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; ${typeRole("body")} font-variant-numeric: lining-nums; }
 h1 { margin: 0 0 var(--space-5); ${typeRole("title")} }
-h2, h3, h4, h5, h6 { margin: var(--space-6) 0 var(--space-3); ${typeRole("heading")} }
+h2, h3, h4, h5, h6 { margin: var(--space-6) 0 var(--space-3); ${typeRole("heading")} break-after: avoid; }
 p, ul, ol, table, blockquote { margin: 0 0 var(--space-3); }
 ul, ol { padding-left: var(--space-5); }
 li > ul, li > ol { margin: 0; }
@@ -80,15 +82,21 @@ function fontFaces(style: Style): string {
     .join("\n");
 }
 
-// Chrome does not read CSS variables inside @page, so the page geometry roles
-// are written in directly. The page size belongs to the document type (D5, D6).
-function pageRule(style: Style): string {
+// Chrome does not read CSS variables for the page size and margins in @page,
+// so the page geometry roles are written in directly. The page size and the
+// page furniture belong to the document type (D5, D6, D23); the furniture sits
+// in the page margin boxes.
+function pageRule(style: Style, frontMatter: FrontMatter): string {
   const r = style.roles;
-  return `@page { size: A4 portrait; margin: ${r["page-margin-top"]} ${r["page-margin-right"]} ${r["page-margin-bottom"]} ${r["page-margin-left"]}; }`;
+  const type = frontMatter.type;
+  return `@page {
+size: ${type.pageSize}; margin: ${r["page-margin-top"]} ${r["page-margin-right"]} ${r["page-margin-bottom"]} ${r["page-margin-left"]};
+${furnitureCss(type.furniture, frontMatter)}
+}`;
 }
 
-/** Turns a checked document tree (from parseSource) into a complete HTML page in the given style. */
-export async function renderDocument(tree: Root, style: Style): Promise<string> {
+/** Turns a checked document tree (from parseSource) into a complete HTML page in the given style and document type. */
+export async function renderDocument(tree: Root, style: Style, frontMatter: FrontMatter): Promise<string> {
   const body = treeToHtml.stringify(await treeToHtml.run(tree));
   return `<!doctype html>
 <html>
@@ -97,7 +105,7 @@ export async function renderDocument(tree: Root, style: Style): Promise<string> 
 <style>
 ${fontFaces(style)}
 ${roleVariables(style)}
-${pageRule(style)}
+${pageRule(style, frontMatter)}
 ${BASE_CSS}
 ${COMPONENT_CSS}
 </style>
