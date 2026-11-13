@@ -7,7 +7,16 @@ import { defineComponent } from "./definition";
 // from a data file (D20).
 export const statRow = defineComponent({
   name: "stat-row",
+  purpose: "Shows a few key numbers side by side, each with a short label.",
   form: "fenced",
+  example: {
+    fields: {
+      items: [
+        { value: "214", label: "Nights lit" },
+        { value: "98%", label: "Wick checks on time" },
+      ],
+    },
+  },
   schema: {
     items: {
       kind: "list",

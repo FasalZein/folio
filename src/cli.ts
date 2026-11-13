@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
 import { build } from "./build";
+import { describeAll, describeComponent } from "./describe";
 import { FolioError } from "./errors";
 import { DEFAULT_STYLE } from "./style";
 
-const USAGE = "usage: folio build <source.md> [--style <name or path>]";
+const USAGE = "usage: folio build <source.md> [--style <name or path>]\n       folio describe [<component>]";
 
 async function main(argv: string[]): Promise<number> {
   let parsed;
@@ -15,14 +16,19 @@ async function main(argv: string[]): Promise<number> {
     console.error(USAGE);
     return 2;
   }
-  const [command, source, ...rest] = parsed.positionals;
-  if (command !== "build" || source === undefined || rest.length > 0) {
+  const [command, argument, ...rest] = parsed.positionals;
+  const describes = command === "describe" && parsed.values.style === undefined;
+  const builds = command === "build" && argument !== undefined;
+  if (!(describes || builds) || rest.length > 0) {
     console.error(USAGE);
     return 2;
   }
   try {
-    const pdfPath = await build(source, parsed.values.style ?? DEFAULT_STYLE);
-    console.log(pdfPath);
+    if (describes) {
+      console.log(argument === undefined ? describeAll() : describeComponent(argument));
+    } else if (argument !== undefined) {
+      console.log(await build(argument, parsed.values.style ?? DEFAULT_STYLE));
+    }
     return 0;
   } catch (error) {
     if (error instanceof FolioError) {

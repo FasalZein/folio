@@ -33,6 +33,10 @@ const FONT_REF: Record<string, string> = { heading: "+mj-lt", body: "+mn-lt" };
 // PowerPoint placeholder type per region kind.
 const PH_TYPE: Record<Region["kind"], string> = { title: "title", body: "body", picture: "pic" };
 const EMU_PER_POINT = 12700;
+// D42 contract (folio #3): line height is 1.2 times the font size in both renderers.
+const LINE_HEIGHT_RATIO = 1.2;
+// Embedded OpenType header: Version at byte 8, MagicNumber 0x504C at byte 34 (little-endian).
+const EOT_VERSION = 0x00020001, EOT_MAGIC = 0x504c;
 const SLIDE_COUNT = 4;
 
 // Office 2013+ default theme palette (dk1/lt1 are sysClr windowText/window).
@@ -160,6 +164,13 @@ function checkDeck(name: string, pptxPath: string, style: any, content: any): st
   const pkg: Pkg = unzipSync(new Uint8Array(readFileSync(pptxPath)));
   checkTheme(pkg, style);
 
+  // Font embedding (D42): both style fonts are listed and stored as EOT font data.
+  const embedded = all(xml(pkg, "ppt/presentation.xml"), NS.p, "embeddedFont").map((e) => first(e, NS.p, "font")?.getAttribute("typeface"));
+  expect(embedded.length === 2 && embedded.includes(style.fonts.heading) && embedded.includes(style.fonts.body), `presentation lists the embedded fonts ${embedded.join(", ")}`);
+  const fontParts = partsMatching(pkg, /^ppt\/fonts\/font\d+\.fntdata$/);
+  const eot = fontParts.filter((p) => { const v = new DataView(pkg[p]!.buffer, pkg[p]!.byteOffset); return v.getUint32(8, true) === EOT_VERSION && v.getUint16(34, true) === EOT_MAGIC; });
+  expect(fontParts.length === 2 && eot.length === 2, `${fontParts.length} embedded font parts, ${eot.length} of them EOT`);
+
   // Stage to slide: the slide has the stage's aspect ratio; one stage pixel = sldSz.cx / 1920 EMU.
   const sldSz = one(xml(pkg, "ppt/presentation.xml"), NS.p, "sldSz");
   const cx = Number(sldSz.getAttribute("cx")), cy = Number(sldSz.getAttribute("cy"));
@@ -222,8 +233,13 @@ function checkDeck(name: string, pptxPath: string, style: any, content: any): st
         if (sz !== wantSz) problems.push(`sz ${sz} want ${wantSz} (${t.size}px)`);
         if (clr !== ROLE_SCHEME[t.colour]) problems.push(`colour ${clr} want ${ROLE_SCHEME[t.colour]} (${t.colour})`);
         if (face !== FONT_REF[t.font]) problems.push(`font ${face} want ${FONT_REF[t.font]} (${t.font})`);
+        const lnSpc = first(ph.el, NS.a, "lnSpc");
+        const spc = lnSpc && first(lnSpc, NS.a, "spcPts")?.getAttribute("val");
+        const wantSpc = String(Math.round(t.size * LINE_HEIGHT_RATIO * ptPerPx * 100));
+        if (spc !== wantSpc) problems.push(`line spacing spcPts ${spc} want ${wantSpc}`);
+        if (!first(ph.el, NS.a, "noAutofit")) problems.push("no a:noAutofit");
       }
-      expect(problems.length === 0, `${layout}.${r.name}: placeholder type=${ph.type} idx=${ph.idx} on the region frame${r.kind === "picture" ? ", style radius" : ", role size, scheme colour and font ref"} ${problems.join("; ")}`);
+      expect(problems.length === 0, `${layout}.${r.name}: placeholder type=${ph.type} idx=${ph.idx} on the region frame${r.kind === "picture" ? ", style radius" : ", role size, scheme colour, font ref, line spacing in points, autofit off"} ${problems.join("; ")}`);
       signature.push(`${layout}.${r.name}:${ph.type}:${ph.idx}:${ph.xfrm}`);
     }
   }
@@ -251,6 +267,10 @@ function checkDeck(name: string, pptxPath: string, style: any, content: any): st
         expect(isPic && defined && inherits, `slide ${i + 1}.${r.name}: picture fills the layout's pic placeholder idx=${s?.idx} and inherits its geometry`);
       } else {
         expect(!!s && defined && s.text === want.text[r.name], `slide ${i + 1}.${r.name}: content text sits in layout placeholder type=${s?.type} idx=${s?.idx}`);
+        const t = style.text[r.role];
+        const lnSpc = s && first(s.el, NS.a, "lnSpc");
+        const spc = lnSpc && first(lnSpc, NS.a, "spcPts")?.getAttribute("val");
+        expect(spc === String(Math.round(t.size * LINE_HEIGHT_RATIO * ptPerPx * 100)) && !!s && !!first(s.el, NS.a, "noAutofit"), `slide ${i + 1}.${r.name}: line spacing ${spc} hundredths of a point, autofit off`);
       }
     }
   }
@@ -264,6 +284,10 @@ function checkHtml(name: string, htmlPath: string, style: any, content: any) {
   const sections = Array.from(doc.getElementsByTagName("section")).filter((s) => s.getAttribute("class") === "slide");
   expect(sections.length === SLIDE_COUNT, `${sections.length} slide sections, want ${SLIDE_COUNT}`);
   for (const role of ["heading", "body"]) expect(html.includes(`@font-face { font-family: "${style.fonts[role]}"`), `HTML loads the ${role} font "${style.fonts[role]}" as a font file`);
+  for (const [role, t] of Object.entries<any>(style.text)) {
+    const lh = t.size * LINE_HEIGHT_RATIO;
+    expect(html.includes(`.role-${role} {`) && new RegExp(`\\.role-${role} \\{[^}]*line-height: ${lh}px`).test(html), `HTML role ${role}: line-height ${lh}px`);
+  }
   for (const [i, sec] of sections.entries()) {
     const want = content.slides[i];
     expect(sec.getAttribute("data-layout") === want.layout, `html slide ${i + 1} layout "${sec.getAttribute("data-layout")}"`);
