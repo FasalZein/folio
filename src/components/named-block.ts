@@ -69,6 +69,8 @@ export function checkComponents(node: Nodes, markdown: string, file: string, dat
 export type ReferenceProblem = SourceLocation & { reason: string };
 
 /** What the walk over the tree reads and the problems it collects. */
+type ContainerDirective = Extract<RootContent, { type: "containerDirective" }>;
+
 type Walk = { markdown: string; file: string; data: DataFile | undefined; problems: LocatedProblem[]; references: ReferenceProblem[] };
 
 /** Fails a build. Its message holds one line per problem, in source order. */
@@ -98,6 +100,8 @@ function replace(node: RootContent, walk: Walk): RootContent {
   switch (node.type) {
     case "containerDirective": {
       const at: SourceLocation = { file, line: node.position?.start.line ?? 1 };
+      const fence = closingFence(node, markdown);
+      if (!isClosed(node, markdown, fence)) problems.push({ ...at, component: node.name, reason: `has no closing ${fence} line: a named block ends with a line of ${fence}` });
       const definition = componentOfForm("named-block", node.name);
       if (definition === undefined) {
         problems.push({ ...at, component: node.name, reason: `unknown component (known: ${namesOfForm("named-block").join(", ")})` });
@@ -137,13 +141,39 @@ function replace(node: RootContent, walk: Walk): RootContent {
       if (!found.ok) walk.references.push({ file, line, reason: found.reason });
       return { type: "text", value: found.ok ? found.value : written, position: node.position };
     }
+    // Two colons make a one-line block. With a named block's name it is a
+    // named block opened with one colon too few, not prose.
     case "leafDirective": {
+      if (componentOfForm("named-block", node.name) !== undefined) {
+        const line = node.position?.start.line ?? 1;
+        problems.push({ file, line, component: node.name, reason: `opens with two colons: a named block opens with three, :${sourceText(node, markdown)}` });
+        return node;
+      }
       const paragraph: Paragraph = { type: "paragraph", children: [{ type: "text", value: sourceText(node, markdown) }], position: node.position };
       return paragraph;
     }
     default:
       return node;
   }
+}
+
+/** The line that closes a container: as many colons as its opening line has. */
+function closingFence(node: ContainerDirective, markdown: string): string {
+  return /^\s*(:+)/.exec(sourceText(node, markdown))?.[1] ?? ":::";
+}
+
+/**
+ * The parser ends a container with no closing line at the end of its parent,
+ * so the tree alone cannot tell. The source can: a closed container's last
+ * line is a fence of at least as many colons as its opening line, and that
+ * line starts after its last child ends (a closing line that a nested block
+ * took does not close it). The end of the file never closes a named block.
+ */
+function isClosed(node: ContainerDirective, markdown: string, fence: string): boolean {
+  const lastLine = sourceText(node, markdown).split("\n").at(-1) ?? "";
+  const lastLineStart = (node.position?.end.offset ?? 0) - lastLine.length;
+  const lastChildEnd = node.children.at(-1)?.position?.end.offset ?? 0;
+  return lastChildEnd <= lastLineStart && /^:+$/.test(lastLine.trim()) && lastLine.trim().length >= fence.length;
 }
 
 function sourceText(node: RootContent, markdown: string): string {

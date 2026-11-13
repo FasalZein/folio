@@ -132,4 +132,30 @@ describe("callout named block", () => {
     expect(run.stderr).toContain("warning");
     expect(existsSync(join(workDir, "wrong-value"))).toBe(false);
   });
+
+  // Two colons at the start of a line make a one-line block, not a named
+  // block: without this check the callout prints as plain text.
+  test("a callout opened with two colons fails with the file, the line and the three-colon form", () => {
+    const source = fixtureSource("two-colons");
+    const line = lineOf("two-colons", '::callout{type="warning"}');
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${line}: component "callout": opens with two colons`);
+    expect(run.stderr).toContain(':::callout{type="warning"}');
+    expect(existsSync(join(workDir, "two-colons"))).toBe(false);
+  });
+
+  // Without a closing ::: line the callout takes the rest of the document as its body.
+  test("a callout with no closing line fails with the file and the opening line", () => {
+    const source = fixtureSource("unclosed");
+    const line = lineOf("unclosed", ":::callout");
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${line}: component "callout": has no closing ::: line`);
+    expect(existsSync(join(workDir, "unclosed"))).toBe(false);
+  });
 });
