@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { contentsPagesStep } from "./contents-pages";
+import { measureShownColours, type ShownColours } from "./contrast";
 import type { DocumentType } from "./document-types";
 import { loadDocument } from "./offline-page";
 import { printSettled, type PrintStep } from "./print-steps";
@@ -8,9 +9,10 @@ import { runningHeaderStep } from "./running-header";
 
 /**
  * Prints an HTML page to PDF with the headless Chrome build that the exact
- * Playwright version in package.json pins (D8).
+ * Playwright version in package.json pins (D8). Returns the colour pairs
+ * that the printed page shows, for the contrast build check (T3).
  */
-export async function printPdf(html: string, pdfPath: string, type: DocumentType): Promise<void> {
+export async function printPdf(html: string, pdfPath: string, type: DocumentType): Promise<ShownColours[]> {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
@@ -21,6 +23,7 @@ export async function printPdf(html: string, pdfPath: string, type: DocumentType
     const pdf = await printSettled(page, { preferCSSPageSize: true, printBackground: true, tagged: true, outline: true }, steps);
     checkRequests();
     writeFileSync(pdfPath, pdf);
+    return await measureShownColours(page);
   } finally {
     await browser.close();
   }

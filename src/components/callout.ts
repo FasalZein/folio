@@ -19,7 +19,8 @@ export const callout = defineComponent({
       render: (content, markdown) => ({
         type: "element",
         tagName: "aside",
-        properties: { className: ["callout", `callout-${content.fields.type}`] },
+        // The border colour alone tells a note from a warning: a mark that carries meaning (T3, src/contrast.ts).
+        properties: { className: ["callout", `callout-${content.fields.type}`], dataContrastMark: "border-left-color" },
         children: markdown(content.body),
       }),
       css: {

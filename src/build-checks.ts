@@ -1,6 +1,7 @@
 import { strFromU8, unzipSync } from "fflate";
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import type { DocumentType } from "./document-types";
+import { contrastProblems, type ShownColours } from "./contrast";
 import { FolioError } from "./errors";
 import type { Overflow, PageLayout } from "./fixed-pages";
 import { embeddingForbidden } from "./font-file";
@@ -220,14 +221,15 @@ async function readPdf(pdfBytes: Uint8Array): Promise<PrintedPdf> {
 }
 
 /**
- * Runs every build check on a printed PDF and its measured page layout, and
- * for a deck the PowerPoint checks on its PowerPoint file (T4); throws one
+ * Runs every build check on a printed PDF, its measured page layout and the
+ * colour pairs its page shows (contrast, src/contrast.ts), and for a deck the PowerPoint checks on its PowerPoint file (T4); throws one
  * BuildCheckError that lists every failed check.
  */
-export async function checkPdf(pdfBytes: Uint8Array, type: DocumentType, style: Style, layout: PageLayout, pptx?: PowerPointOutput): Promise<void> {
+export async function checkPdf(pdfBytes: Uint8Array, type: DocumentType, style: Style, layout: PageLayout, shown: readonly ShownColours[], pptx?: PowerPointOutput): Promise<void> {
   if ((layout.model === "fixed") !== (type.pageModel === "fixed")) throw new Error(`document type ${type.name} has the ${type.pageModel} page model, but the layout is ${layout.model}`);
   const pdf = await readPdf(pdfBytes);
   const problems = BUILD_CHECKS.flatMap((check) => check.run(pdf, type, style, layout).map((problem) => ({ check: check.name, problem })));
+  problems.push(...contrastProblems(shown, style).map((problem) => ({ check: "contrast", problem })));
   if (pptx !== undefined) {
     problems.push(...textParity(pdf.pages.map((page) => page.text), slideTexts(pptx.bytes)).map((problem) => ({ check: "text parity", problem })));
     problems.push(...checkLineCounts(pptx.lineCounts, layout).map((problem) => ({ check: "text fit", problem })));
