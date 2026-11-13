@@ -47,5 +47,24 @@
       "size": 36,
       "colour": "muted"
     }
+  },
+  "table": {
+    "headerFill": "accent",
+    "headerText": "paper",
+    "headerFont": "heading",
+    "text": "ink",
+    "font": "body",
+    "rule": "line",
+    "size": 28
+  },
+  "chart": {
+    "series": [
+      "accent",
+      "positive"
+    ],
+    "text": "ink",
+    "font": "body",
+    "rule": "line",
+    "size": 24
   }
 }

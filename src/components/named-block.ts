@@ -2,7 +2,10 @@ import type { Nodes, Paragraph, Root, RootContent } from "mdast";
 import remarkDirective from "remark-directive";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { checkFields, ComponentCheckError, type LocatedProblem, type SourceLocation } from "./check";
+import { lookupKey, TEXT_REFERENCE_NAME, type DataFile } from "../data-file";
+import { FolioError } from "../errors";
+import { findRawHtml, formatRawHtml, type RawHtmlPlace } from "../raw-html";
+import { checkFields, formatProblem, type LocatedProblem, type SourceLocation } from "./check";
 import type { ComponentNode, MarkdownBody } from "./definition";
 import { fencedComponent } from "./fenced-block";
 import { componentOfForm, namesOfForm } from "./index";
@@ -12,29 +15,52 @@ import { componentOfForm, namesOfForm } from "./index";
 const parser = unified().use(remarkParse).use(remarkDirective);
 
 /**
- * Parses a document source and checks every named block and fenced component
- * block against its component's schema (D17). Returns the Markdown tree with each block replaced
- * by a checked component, or throws one ComponentCheckError with every problem.
+ * Parses a document source, rejects raw HTML (D15) and checks every named
+ * block and fenced component block against its component's schema (D17).
+ * Replaces each data reference in running text with its value from the data
+ * file (D20). Returns the Markdown tree with each block replaced by a checked
+ * component, or throws one SourceCheckError with every problem.
  */
-export function parseSource(markdown: string, file: string): Root {
+export function parseSource(markdown: string, file: string, data: DataFile | undefined): Root {
   const tree = parser.parse(markdown);
-  const problems: LocatedProblem[] = [];
-  replaceChildren(tree, markdown, file, problems);
-  if (problems.length > 0) throw new ComponentCheckError(problems);
+  // Before the replacement below: a checked component no longer exposes its body as children.
+  const rawHtml = findRawHtml(tree, file);
+  const at: Walk = { markdown, file, data, problems: [], references: [] };
+  replaceChildren(tree, at);
+  if (at.problems.length > 0 || at.references.length > 0 || rawHtml.length > 0) throw new SourceCheckError(at.problems, at.references, rawHtml);
   return tree;
 }
 
-function replaceChildren(node: Nodes, markdown: string, file: string, problems: LocatedProblem[]): void {
+/** A failed data reference in running text: "file:line: data key "k": reason". */
+type ReferenceProblem = SourceLocation & { reason: string };
+
+/** What the walk over the tree reads and the problems it collects. */
+type Walk = { markdown: string; file: string; data: DataFile | undefined; problems: LocatedProblem[]; references: ReferenceProblem[] };
+
+/** Fails a build. Its message holds one line per problem, in source order. */
+export class SourceCheckError extends FolioError {
+  constructor(problems: readonly LocatedProblem[], references: readonly ReferenceProblem[], rawHtml: readonly RawHtmlPlace[]) {
+    const lines = [
+      ...problems.map((p) => ({ line: p.line, text: formatProblem(p) })),
+      ...references.map((p) => ({ line: p.line, text: `${p.file}:${p.line}: ${p.reason}` })),
+      ...rawHtml.map((p) => ({ line: p.line, text: formatRawHtml(p) })),
+    ];
+    super(lines.sort((a, b) => a.line - b.line).map((l) => l.text).join("\n"));
+  }
+}
+
+function replaceChildren(node: Nodes, walk: Walk): void {
   if (!("children" in node)) return;
   // Each replacement below is valid where the original node stood.
   const children = node.children as RootContent[];
   children.forEach((child, i) => {
-    replaceChildren(child, markdown, file, problems);
-    children[i] = replace(child, markdown, file, problems);
+    replaceChildren(child, walk);
+    children[i] = replace(child, walk);
   });
 }
 
-function replace(node: RootContent, markdown: string, file: string, problems: LocatedProblem[]): RootContent {
+function replace(node: RootContent, walk: Walk): RootContent {
+  const { markdown, file, problems } = walk;
   switch (node.type) {
     case "containerDirective": {
       const at: SourceLocation = { file, line: node.position?.start.line ?? 1 };
@@ -46,7 +72,7 @@ function replace(node: RootContent, markdown: string, file: string, problems: Lo
       const [first, ...rest] = node.children;
       const hasLabel = first?.type === "paragraph" && first.data?.directiveLabel === true;
       if (hasLabel) problems.push({ ...at, component: node.name, field: "label", reason: "a named block takes no [label]" });
-      const checked = checkFields(definition, node.attributes ?? {});
+      const checked = checkFields(definition, node.attributes ?? {}, walk.data);
       if (!checked.ok) {
         problems.push(...checked.problems.map((p) => ({ ...at, ...p })));
         return node;
@@ -59,12 +85,24 @@ function replace(node: RootContent, markdown: string, file: string, problems: Lo
     // component's name; any other tag stays an ordinary code block.
     case "code": {
       const definition = node.lang ? componentOfForm("fenced", node.lang) : undefined;
-      return definition === undefined ? node : fencedComponent(node, definition, file, problems);
+      return definition === undefined ? node : fencedComponent(node, definition, file, walk.data, problems);
     }
     // Only the block form names a component. A colon in prose such as "Note:this"
     // parses as a text directive; it goes back to the text the author wrote.
-    case "textDirective":
-      return { type: "text", value: sourceText(node, markdown), position: node.position };
+    // The one exception is a data reference, :data[key] (D20).
+    case "textDirective": {
+      const written = sourceText(node, markdown);
+      if (node.name !== TEXT_REFERENCE_NAME || written === `:${TEXT_REFERENCE_NAME}`) return { type: "text", value: written, position: node.position };
+      const line = node.position?.start.line ?? 1;
+      const key = written.startsWith(`:${TEXT_REFERENCE_NAME}[`) && written.endsWith("]") ? written.slice(TEXT_REFERENCE_NAME.length + 2, -1).trim() : undefined;
+      if (key === undefined) {
+        walk.references.push({ file, line, reason: `data reference \`${written}\`: write :${TEXT_REFERENCE_NAME}[key], with a key and no {attributes}` });
+        return { type: "text", value: written, position: node.position };
+      }
+      const found = lookupKey(walk.data, key);
+      if (!found.ok) walk.references.push({ file, line, reason: found.reason });
+      return { type: "text", value: found.ok ? found.value : written, position: node.position };
+    }
     case "leafDirective": {
       const paragraph: Paragraph = { type: "paragraph", children: [{ type: "text", value: sourceText(node, markdown) }], position: node.position };
       return paragraph;
