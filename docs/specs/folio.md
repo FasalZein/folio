@@ -1,6 +1,6 @@
 # folio: Markdown to designed documents and decks
 
-Status: approved by the owner, 13 Nov 2026. Decisions D52 to D62 were added the same day. D63 was added during the first build, also on 13 Nov 2026.
+Status: approved by the owner, 13 Nov 2026. Decisions D52 to D62 were added the same day. D63 and D64 were added during the first build, also on 13 Nov 2026.
 Owner decisions were taken in a grilling session on 13 Nov 2026. Items marked **(architect)** were decided by the architect and are open to change at approval.
 
 Research behind this specification (local notes, not part of the repository):
@@ -234,6 +234,7 @@ Added after approval
 ### Added during the first build (13 Nov 2026)
 
 - **D63. Footnotes are endnotes in the first release.** The owner decided this after ticket #21 showed that Chrome 158 cannot put a note at the bottom of the page where it is cited in a way the build can check (evidence: `docs/running-header-and-footnotes.md`). A source writes a note in the Markdown footnote form. The notes print at the end of the document, with a linked marker at each place of citation. This changes D9: the build step covers contents page numbers and running section titles, both proved (#20, #21), and no longer covers footnotes. Where D23 and D45 say footnotes, read endnotes. Page-bottom footnotes in a reserved band can come back later as a variant.
+- **D64. PowerPoint is the only target for the editable deck file.** The owner decided on 13 Nov 2026 that Keynote and Google Slides are not needed. folio does not test or promise how the PowerPoint file behaves there. This removes the Keynote and Google Slides part of the spike hand check (#6).
 
 ## Testing Decisions
 
@@ -261,6 +262,7 @@ A good folio test builds a real source and asserts on what comes out. It does no
 - Automatic slides from a document.
 - A compatibility layer for press documents.
 - Animations and transitions in decks.
+- How the PowerPoint file behaves in Keynote and Google Slides (D64).
 
 ## Further Notes
 
@@ -274,7 +276,7 @@ Risks, in order of weight:
 
 Not verified:
 
-- How Google Slides and Keynote treat embedded fonts and converted shapes.
+- How Google Slides and Keynote treat embedded fonts and converted shapes. Not needed any more: the owner took both out of scope (D64).
 - Whether a PowerPoint render tool (LibreOffice) is installed on this Mac. It is needed for T4.
 - The visual quality of each Pele diagram type. All 22 probed types render in under 6 ms each; none was judged by eye.
 - No study measures which component syntax agents get wrong least. D16 rests on parser maturity and plain-Markdown readability.
