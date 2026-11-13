@@ -33,9 +33,8 @@ export async function build(sourcePath: string, styleOverride: string | undefine
   const { frontMatter, body, keyLines } = splitSource(readFileSync(source, "utf8"), sourcePath);
   // A style path in front matter is relative to the source; one from --style to the working folder.
   const style = styleOverride === undefined ? loadStyle(frontMatter.style, dirname(source)) : loadStyle(styleOverride);
-  // D20: a data file path in front matter is relative to the source, like a style path.
-  const data = frontMatter.data === undefined ? undefined : loadDataFile(frontMatter.data, dirname(source), { file: sourcePath, line: keyLines.get("data") ?? 1 });
-  const html = frontMatter.type.name === "deck" ? await renderDeck(parseDeck(body, sourcePath, data), style, frontMatter) : await renderBody(body, sourcePath, data, style, frontMatter);
+  const data = loadFrontMatterData(frontMatter, keyLines, source, sourcePath);
+  const html = await renderBody(body, sourcePath, data, style, frontMatter);
 
   // D59: outputs go in a folder beside the source, named after the source.
   const name = basename(source, extname(source));
@@ -43,8 +42,18 @@ export async function build(sourcePath: string, styleOverride: string | undefine
   return writeOutputs(html, outputDir, name, frontMatter.type, style);
 }
 
-/** Checks and renders the body of a document (any type but a deck). */
-async function renderBody(body: string, sourcePath: string, data: Parameters<typeof parseSource>[2], style: Style, frontMatter: FrontMatter): Promise<string> {
+type SourceData = Parameters<typeof parseSource>[2];
+
+/** The data file that front matter names, if any. keyLines gives the line of the data key for error messages. */
+function loadFrontMatterData(frontMatter: FrontMatter, keyLines: ReadonlyMap<string, number>, source: string, sourcePath: string): SourceData {
+  if (frontMatter.data === undefined) return undefined;
+  // D20: a data file path in front matter is relative to the source, like a style path.
+  return loadDataFile(frontMatter.data, dirname(source), { file: sourcePath, line: keyLines.get("data") ?? 1 });
+}
+
+/** Checks and renders the body of a document: a deck as slides, any other type as flowing pages. */
+async function renderBody(body: string, sourcePath: string, data: SourceData, style: Style, frontMatter: FrontMatter): Promise<string> {
+  if (frontMatter.type.name === "deck") return renderDeck(parseDeck(body, sourcePath, data), style, frontMatter);
   const tree = parseSource(body, sourcePath, data, frontMatter.type);
   fillContents(tree);
   return renderDocument(tree, style, frontMatter);
