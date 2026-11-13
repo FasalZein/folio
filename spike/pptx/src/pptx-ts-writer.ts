@@ -1,5 +1,6 @@
 import PptxTs from "pptx-ts";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { ttfToEot } from "./eot";
 import type { DeckTheme, DeckWriter, LayoutSpec, PlaceholderSpec, ThemeFont } from "./writer";
 
 // The theme font references in DrawingML: +mj-lt is the major (heading) font, +mn-lt the minor (body) font.
@@ -15,6 +16,9 @@ function placeholderOptions(p: PlaceholderSpec) {
     type: p.kind,
     fontFace: THEME_FONT_REF[p.font],
     fontSize: p.sizePt,
+    lineSpacing: p.lineSpacingPt,
+    // pptx-ts writes no autofit element for "none"; noAutofit() below makes it explicit.
+    fit: "none" as const,
     color: p.colour,
     valign: "top" as const,
     // The pptx-ts master text styles centre titles and bullet body text; a region is
@@ -29,10 +33,24 @@ function placeholderOptions(p: PlaceholderSpec) {
 // slide picture, so it inherits the layout's shape (and with it the style's radius).
 const SLIDE_PART = /^ppt\/slides\/slide\d+\.xml$/;
 const PLACEHOLDER_PIC_GEOMETRY = /(<p:pic>(?:(?!<\/p:pic>)[\s\S])*?<p:ph[^>]*\/>(?:(?!<\/p:pic>)[\s\S])*?)<a:prstGeom prst="rect"><a:avLst><\/a:avLst><\/a:prstGeom>/g;
-function inheritPictureGeometry(bytes: Uint8Array): Uint8Array {
+
+// Patch: autofit off (D42). pptx-ts leaves <a:bodyPr> empty for fit "none", so PowerPoint would
+// take the autofit setting from the master. Write <a:noAutofit/> into every empty text body
+// of the layouts and slides.
+const LAYOUT_PART = /^ppt\/slideLayouts\/slideLayout\d+\.xml$/;
+const EMPTY_BODY_PR = /(<a:bodyPr\b[^>]*>)(<\/a:bodyPr>)/g;
+// Patch: pptx-ts stores the raw TrueType file as the embedded font. LibreOffice reads embedded
+// .pptx fonts as EOT and ignores a raw TrueType file, so wrap each one (finding 15).
+const FONT_PART = /^ppt\/fonts\/font\d+\.fntdata$/;
+
+function patchPackage(bytes: Uint8Array): Uint8Array {
   const pkg = unzipSync(bytes);
   for (const part of Object.keys(pkg)) {
-    if (SLIDE_PART.test(part)) pkg[part] = strToU8(strFromU8(pkg[part]!).replace(PLACEHOLDER_PIC_GEOMETRY, "$1"));
+    let xml: string | undefined;
+    if (SLIDE_PART.test(part)) xml = strFromU8(pkg[part]!).replace(PLACEHOLDER_PIC_GEOMETRY, "$1");
+    if (SLIDE_PART.test(part) || LAYOUT_PART.test(part)) xml = (xml ?? strFromU8(pkg[part]!)).replace(EMPTY_BODY_PR, "$1<a:noAutofit/>$2");
+    if (xml !== undefined) pkg[part] = strToU8(xml);
+    if (FONT_PART.test(part)) pkg[part] = ttfToEot(pkg[part]!);
   }
   return zipSync(pkg);
 }
@@ -69,7 +87,9 @@ export function createPptxTsWriter(): DeckWriter {
         slide.addImage({ placeholder: name, data: `image/png;base64,${Buffer.from(png).toString("base64")}` });
       }
     },
+    // pptx-ts stores the whole font file as ppt/fonts/fontN.fntdata and lists it in p:embeddedFontLst.
+    embedFont: (family, fontFile) => pptx.embedFont({ data: fontFile, typeface: family }),
     // writeFile() throws runtime/file-output-unavailable on Bun by design; toBytes() is the Bun path.
-    toBytes: async () => inheritPictureGeometry(await pptx.toBytes()),
+    toBytes: async () => patchPackage(await pptx.toBytes()),
   };
 }

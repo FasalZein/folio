@@ -27,6 +27,8 @@ export interface TextPlaceholderSpec {
   box: Box;
   font: ThemeFont;
   sizePt: number;
+  /** Exact line spacing in points (D42). */
+  lineSpacingPt: number;
   colour: ThemeColour;
 }
 
@@ -54,5 +56,7 @@ export interface DeckWriter {
   defineLayout(layout: LayoutSpec): void;
   /** Adds a slide on a defined layout; keys are placeholder names. Images are PNG bytes. */
   addSlide(layout: string, text: Record<string, string>, images?: Record<string, Uint8Array>): void;
+  /** Embeds a regular font face (whole file) under the family name the theme uses (D42). */
+  embedFont(family: string, fontFile: Uint8Array): Promise<void>;
   toBytes(): Promise<Uint8Array>;
 }
