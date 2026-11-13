@@ -304,6 +304,25 @@ describe("deck", () => {
     expect(existsSync(join(workDir, "open-at-end", "open-at-end"))).toBe(false);
   });
 
+  // #57: the parser takes the next slide into an open notes block.
+  test("a notes block with no closing line fails on its opening line as not closed; nothing is written", () => {
+    const source = fixtureSource("open-notes");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const line = lineOf("open-notes", ":::notes");
+    expect(run.stderr).toBe(`folio: ${source}:${line}: slide 1: the :::notes block is not closed: a notes block ends with its own ::: line\n`);
+    expect(existsSync(join(workDir, "open-notes", "open-notes"))).toBe(false);
+  });
+
+  // #57: the one error is the missing closing line, not an empty region as well.
+  test("an open region with no content fails only as not closed", () => {
+    const source = fixtureSource("open-empty-region");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const line = lineOf("open-empty-region", ":::statement");
+    expect(run.stderr).toBe(`folio: ${source}:${line}: slide 2: region "statement" is not closed: a region ends with its own ::: line\n`);
+  });
+
   test("a contents block in a deck fails on its line: a deck has no contents list; nothing is written", () => {
     const source = fixtureSource("contents-in-deck");
     const run = folio("build", source);

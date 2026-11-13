@@ -211,18 +211,76 @@ describe("callout named block", () => {
     );
   }
 
-  // The :::: line has too few colons to close the five-colon inner callout:
-  // the author wrote it for the outer one, so the inner callout is the open one.
-  test("an inner callout with more colons than the closing line fails on the inner callout's line", () => {
-    const source = fixtureSource("inner-more-colons");
-    const inner = lineOf("inner-more-colons", ":::::callout");
-    const outer = lineOf("inner-more-colons", "::::callout{");
+  // #57: a line that closes the five-colon inner callout closes the four-colon
+  // outer one first, so an inner block with more colons than the block around
+  // it can never be closed. The error names the inner block and the nesting
+  // rule, whether or not the author wrote the inner block's closing line.
+  for (const name of ["inner-more-colons", "inner-more-colons-closed"]) {
+    test(`an inner callout with more colons than the outer one fails on the inner callout's line as wrong nesting (${name})`, () => {
+      const source = fixtureSource(name);
+      const inner = lineOf(name, ":::::callout");
+      const outer = lineOf(name, "::::callout{");
+
+      const run = folio("build", source);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(
+        `${source}:${inner}: component "callout": opens with ::::: inside a block that opens with ::::: a named block inside another needs fewer colons than the block around it`,
+      );
+      expect(run.stderr).not.toContain("has no closing");
+      expect(run.stderr).not.toContain(`${source}:${outer}:`);
+    });
+  }
+
+  // #57: the :::: line has the outer callout's colons, so it closes the outer
+  // one; the inner callout, with fewer colons, is the open one. The same holds
+  // for a callout in a deck region.
+  for (const [name, outerMarker] of [["outer-longer-inner-open", '::::callout{type="note"}'], ["deck-region-longer", "::::statement"]] as const) {
+    test(`an open inner callout in a closed outer block with more colons fails on the inner callout's line only (${name})`, () => {
+      const source = fixtureSource(name);
+      // The line above the inner callout's text: a marker such as ":::callout{" also matches "::::callout{".
+      const inner = lineOf(name, "callout has no closing line.") - 1;
+      const outer = lineOf(name, outerMarker);
+
+      const run = folio("build", source);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe(`folio: ${source}:${inner}: component "callout": has no closing ::: line: a named block ends with a line of :::\n`);
+      expect(run.stderr).not.toContain(`${source}:${outer}:`);
+    });
+  }
+
+  // #57: the parser nests each open callout in the one before it and gives the
+  // one ::: line to the first. The author left the first two open.
+  test("three callouts where only the last has a closing line fail on the first two callouts' lines only", () => {
+    const source = fixtureSource("three-open");
+    const first = lineOf("three-open", "The first callout") - 1;
+    const second = lineOf("three-open", "The second callout") - 1;
 
     const run = folio("build", source);
 
     expect(run.exitCode).toBe(1);
-    expect(run.stderr).toContain(`${source}:${inner}: component "callout": has no closing ::::: line`);
-    expect(run.stderr).not.toContain(`${source}:${outer}:`);
+    expect(run.stderr).toBe(
+      [first, second].map((line) => `folio: ${source}:${line}: component "callout": has no closing ::: line: a named block ends with a line of :::`).join("\n") + "\n",
+    );
+  });
+
+  // #57: the ::: line in the code block ends the callout, so the code block
+  // has no closing line in it. The build fails on the code block's line
+  // instead of printing the rest of the code block as text.
+  test("a line of colons in a code block in a callout fails with the file and the code block's line", () => {
+    const source = fixtureSource("colons-in-code");
+    const code = lineOf("colons-in-code", "```text");
+    const colons = lineOf("colons-in-code", "Close the south shutter.") + 1;
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(
+      `${source}:${code}: component "callout": the code block has no closing line before the line of colons on line ${colons}, which ends the named block`,
+    );
+    expect(run.stderr).toContain("open the named block with more colons than that line");
+    expect(existsSync(join(workDir, "colons-in-code"))).toBe(false);
   });
 
   // The parser gives the one ::: line to the first, open callout and ends the

@@ -70,7 +70,7 @@ export function parseMarkdown(markdown: string): Root {
 export function checkComponents(node: Nodes, markdown: string, file: string, data: DataFile | undefined, options: { titleRegion?: boolean } = {}): Pick<Walk, "problems" | "references"> {
   const at: Walk = { markdown, file, data, titleRegion: options.titleRegion === true, problems: [], references: [] };
   // Before the replacement below: it turns each checked block into a component.
-  findOpenBlocks(node, false, at);
+  findOpenBlocks(node, true, at);
   replaceChildren(node, at, false, true);
   return at;
 }
@@ -161,10 +161,16 @@ const MARK_PLACE = "a mark is allowed only in a heading or a slide title";
 function inlineWords(node: TextDirective, walk: Walk, misplaced: string | undefined): Paragraph | undefined {
   const written = sourceText(node, walk.markdown);
   const problem = (reason: string) => walk.references.push({ file: walk.file, line: node.position?.start.line ?? 1, reason: `${node.name} \`${written}\`: ${reason}` });
-  const wellFormed = written.startsWith(`:${node.name}[`) && written.endsWith("]") && node.children.length > 0;
+  const wellFormed = written.startsWith(`:${node.name}[`) && written.endsWith("]") && hasWords(node);
   if (!wellFormed) problem(`write :${node.name}[words], with words and no {attributes}`);
   else if (misplaced !== undefined) problem(misplaced);
   return wellFormed && misplaced === undefined ? { type: "paragraph", children: node.children, position: node.position } : undefined;
+}
+
+/** Whether a node holds text other than white space (#57: `:label[ ]` holds none). */
+function hasWords(node: Nodes): boolean {
+  if ("value" in node && typeof node.value === "string" && node.value.trim() !== "") return true;
+  return "children" in node && node.children.some((child) => hasWords(child));
 }
 
 function replace(node: RootContent, walk: Walk, inTitle: boolean): RootContent {
@@ -236,45 +242,78 @@ function replace(node: RootContent, walk: Walk, inTitle: boolean): RootContent {
 }
 
 /**
- * Reports each block below node that has no closing line, on its opening line.
- * One case moves the report to the outer block: when an open block is the last
- * block in an outer one and has at least as many colons, the outer block took
- * the closing line the author wrote for the inner one, so the outer block is
- * the one left open. checkComponents does not check its own node (a deck
- * region is checked by src/deck.ts), so that case needs a checked outer block.
+ * Reports each block below node that is left open, on its opening line, and
+ * each block nested with too many colons (#47, #57). The parser ends a block
+ * at the first line of at least as many colons as its opening line, even
+ * inside a nested block or a code block, so it alone cannot tell:
+ * - an inner block with more colons than the block around it can never be
+ *   closed: that line closes the outer block first. It is wrong nesting.
+ * - an inner block with as many colons was written as the next block after
+ *   an open one: the outer block is left open, and the inner block has the
+ *   closing line the outer one took (case "three callouts, the last closed").
+ * - an inner block with fewer colons is closed only by its own line.
+ * closed: whether node has its closing line. checkComponents does not check
+ * its own node (a deck region is checked by src/deck.ts with isLeftOpen).
  */
-function findOpenBlocks(node: Nodes, nodeIsChecked: boolean, walk: Walk): void {
+function findOpenBlocks(node: Nodes, closed: boolean, walk: Walk): void {
   if (!("children" in node)) return;
+  const { markdown, file } = walk;
+  const around = node.type === "containerDirective" ? closingFence(node, markdown) : undefined;
   for (const child of node.children) {
-    if (child.type === "containerDirective") {
-      const closedByOuter = nodeIsChecked && node.type === "containerDirective" && tookClosingLine(node, child, walk.markdown);
-      const last = child.children.at(-1);
-      const tookInner = last?.type === "containerDirective" && tookClosingLine(child, last, walk.markdown);
-      if ((!isClosed(child, walk.markdown) && !closedByOuter) || tookInner) {
-        const fence = closingFence(child, walk.markdown);
-        walk.problems.push({ file: walk.file, line: child.position?.start.line ?? 1, component: child.name, reason: `has no closing ${fence} line: a named block ends with a line of ${fence}` });
-      }
+    if (child.type !== "containerDirective") {
+      findOpenBlocks(child, true, walk);
+      continue;
     }
-    findOpenBlocks(child, child.type === "containerDirective", walk);
+    const at = { file, line: child.position?.start.line ?? 1, component: child.name };
+    const fence = closingFence(child, markdown);
+    if (around !== undefined && fence.length > around.length) {
+      walk.problems.push({ ...at, reason: `opens with ${fence} inside a block that opens with ${around}: a named block inside another needs fewer colons than the block around it` });
+      findOpenBlocks(child, true, walk);
+      continue;
+    }
+    const childClosed = around?.length === fence.length ? closed : isClosed(child, markdown);
+    if (!childClosed || endsInSameFence(child, markdown)) walk.problems.push({ ...at, reason: `has no closing ${fence} line: a named block ends with a line of ${fence}` });
+    const cut = cutCodeBlock(child, markdown);
+    if (childClosed && cut !== undefined) walk.problems.push({ ...at, line: cut.line, reason: `the code block has no closing line before the line of colons on line ${cut.colonsLine}, which ends the named block: a line of colons ends a named block inside a code block too, so close the code block first, or open the named block with more colons than that line` });
+    findOpenBlocks(child, childClosed, walk);
   }
 }
 
 /**
- * True when outer is closed by the line that inner, its open last block,
- * needed: that line has enough colons to close inner. A line with fewer
- * colons than inner's opening line was written for outer.
+ * Whether a block that opens no other block, a deck region or a notes block,
+ * is left open: it has no closing line, or its last block has as many colons
+ * and took that line (findOpenBlocks).
  */
-function tookClosingLine(outer: ContainerDirective, inner: ContainerDirective, markdown: string): boolean {
-  return (
-    outer.children.at(-1) === inner &&
-    isClosed(outer, markdown) &&
-    !isClosed(inner, markdown) &&
-    lastLineFence(outer, markdown).length >= closingFence(inner, markdown).length
-  );
+export function isLeftOpen(node: ContainerDirective, markdown: string): boolean {
+  return !isClosed(node, markdown) || endsInSameFence(node, markdown);
+}
+
+/** True when the block's last block opens with as many colons as it does. */
+function endsInSameFence(node: ContainerDirective, markdown: string): boolean {
+  const last = node.children.at(-1);
+  return last?.type === "containerDirective" && closingFence(last, markdown).length === closingFence(node, markdown).length;
+}
+
+/**
+ * A fenced code block that is the closed block's last child and has no
+ * closing fence: the block's closing line was a line of the code block. Its
+ * code line and the line of colons, or undefined. Only a direct child is
+ * read: in a block quote or a list item the code lines start with a prefix,
+ * so a line of colons there does not end the block.
+ */
+function cutCodeBlock(node: ContainerDirective, markdown: string): { line: number; colonsLine: number } | undefined {
+  const last = node.children.at(-1);
+  if (last?.type !== "code") return undefined;
+  const lines = sourceText(last, markdown).split("\n");
+  const open = /^\s*(`{3,}|~{3,})/.exec(lines[0] ?? "")?.[1];
+  if (open === undefined) return undefined;
+  const closing = lines.length > 1 ? (lines.at(-1) ?? "").trim() : "";
+  if (closing.startsWith(open) && /^(`+|~+)$/.test(closing)) return undefined;
+  return { line: last.position?.start.line ?? 1, colonsLine: node.position?.end.line ?? 1 };
 }
 
 /** The line that closes a container: as many colons as its opening line has. */
-function closingFence(node: ContainerDirective, markdown: string): string {
+export function closingFence(node: ContainerDirective, markdown: string): string {
   return /^\s*(:+)/.exec(sourceText(node, markdown))?.[1] ?? ":::";
 }
 

@@ -1,6 +1,6 @@
 import type { RootContent } from "mdast";
 import { checkGrids } from "./components/grid";
-import { checkComponents, parseMarkdown, SourceCheckError, type ReferenceProblem } from "./components/named-block";
+import { checkComponents, closingFence, isLeftOpen, parseMarkdown, SourceCheckError, type ReferenceProblem } from "./components/named-block";
 import type { MarkdownBody } from "./components/definition";
 import type { DataFile } from "./data-file";
 import { rejectNotes } from "./notes";
@@ -62,7 +62,16 @@ export type Slide = { [L in SlideLayoutName]: SlideOf<L> }[SlideLayoutName];
 export type Deck = { slides: Slide[] };
 
 /** A slide while its source is read. Its layout is undefined when the ::slide line names no known layout. */
-type Draft = { layout: SlideLayoutName | undefined; number: number; line: number; regions: Map<string, FilledRegion<SlideLayoutName>>; notes: string | undefined; hasNotes: boolean };
+type Draft = {
+  layout: SlideLayoutName | undefined;
+  number: number;
+  line: number;
+  regions: Map<string, FilledRegion<SlideLayoutName>>;
+  /** Regions reported as not closed: their body is not checked, so an empty one is not reported again. */
+  openRegions: Set<string>;
+  notes: string | undefined;
+  hasNotes: boolean;
+};
 
 const lineOf = (node: RootContent) => node.position?.start.line ?? 1;
 
@@ -97,6 +106,8 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
     if (node.type === "containerDirective" && node.name === NOTES) {
       if (slide.hasNotes) reportOnSlide(slide, lineOf(node), `a second :::${NOTES} block: a slide has one`);
       checkNoAttributes(node, `:::${NOTES}`, (reason) => reportOnSlide(slide, lineOf(node), reason));
+      // #57: the parser takes every later line, the next slide included, into an open notes block.
+      if (isLeftOpen(node, markdown)) reportOnSlide(slide, lineOf(node), `the :::${NOTES} block is not closed: a notes block ends with its own ${closingFence(node, markdown)} line`);
       slide.hasNotes = true;
       slide.notes = notesText(node, markdown);
       continue;
@@ -113,11 +124,12 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
       }
       if (slide.regions.has(name)) reportOnSlide(slide, lineOf(node), `region "${name}" is filled twice`);
       checkNoAttributes(node, `region "${name}"`, (reason) => reportOnSlide(slide, lineOf(node), reason));
-      const closing = regionClosing(node, markdown);
-      if (!closing.closed) {
+      // #48, #57: a region is closed only by its own closing line, as a named block is (isLeftOpen).
+      if (isLeftOpen(node, markdown)) {
         // Its body holds the lines after the missing closing line, so it is not checked.
-        reportOnSlide(slide, lineOf(node), `region "${name}" is not closed: a region ends with its own ${closing.fence} line`);
+        reportOnSlide(slide, lineOf(node), `region "${name}" is not closed: a region ends with its own ${closingFence(node, markdown)} line`);
         slide.regions.set(name, { name, line: lineOf(node), body: node.children });
+        slide.openRegions.add(name);
         continue;
       }
       // D63: notes print at the end of a flow document; a slide region takes none.
@@ -149,7 +161,7 @@ type ReportOnSlide = (slide: Draft, line: number, reason: string) => void;
 /** Reads a ::slide line: its layout and nothing else. */
 function startSlide(node: LeafDirective, number: number, report: ReportOnSlide): Draft {
   const line = lineOf(node);
-  const draft: Draft = { layout: undefined, number, line, regions: new Map(), notes: undefined, hasNotes: false };
+  const draft: Draft = { layout: undefined, number, line, regions: new Map(), openRegions: new Set(), notes: undefined, hasNotes: false };
   const attributes = node.attributes ?? {};
   const layouts = `layouts: ${SLIDE_LAYOUT_NAMES.join(", ")}`;
   if (node.children.length > 0) report(draft, line, `a ::${SLIDE} line takes no [label]`);
@@ -176,45 +188,13 @@ function finishSlide(draft: Draft, report: ReportOnSlide): Slide[] {
     const filled = draft.regions.get(name);
     if (filled !== undefined && filled.body.length > 0) {
       regions.push(filled);
-    } else if (region.required) {
+    } else if (region.required && !draft.openRegions.has(name)) {
       if (filled === undefined) report(draft, draft.line, `region "${name}" of layout "${layout}" is required and missing: add a :::${name} block`);
       else report(draft, filled.line, `region "${name}" of layout "${layout}" is required and empty`);
     }
   }
   // Every region name above came from this slide's layout.
   return [{ layout, number: draft.number, line: draft.line, regions, notes: draft.notes } as Slide];
-}
-
-/**
- * #48: a region is closed only by its own closing line, as a named block is
- * (#47, isClosed and tookClosingLine in src/components/named-block.ts, which
- * check the blocks inside a region but not the region). The parser ends an
- * open region at the end of the file and takes every later line into it, the
- * next region and slide included, so the tree alone cannot tell. The source
- * can: a closed block's last line is a fence of at least as many colons as its
- * opening line, and that line starts after its last child ends. When the
- * region's last child is an open block and the region's closing line has
- * enough colons to close it, that line was written for the region's next
- * block: the region took it, so the region is the one left open.
- */
-function regionClosing(node: ContainerDirective, markdown: string): { closed: boolean; fence: string } {
-  const own = blockClosing(node, markdown);
-  const last = node.children.at(-1);
-  if (!own.closed || last?.type !== "containerDirective") return own;
-  const inner = blockClosing(last, markdown);
-  return { closed: inner.closed || own.lastLine.length < inner.fence.length, fence: own.fence };
-}
-
-/** Whether a block's own source ends with its closing line, its opening fence, and its last line. */
-function blockClosing(node: ContainerDirective, markdown: string): { closed: boolean; fence: string; lastLine: string } {
-  const end = node.position?.end.offset ?? 0;
-  const lines = markdown.slice(node.position?.start.offset ?? 0, end).split("\n");
-  const fence = /^\s*(:+)/.exec(lines[0] ?? "")?.[1] ?? ":::";
-  const written = lines.at(-1) ?? "";
-  const lastLine = written.trim();
-  const lastChildEnd = node.children.at(-1)?.position?.end.offset ?? 0;
-  const closed = lines.length > 1 && lastChildEnd <= end - written.length && /^:+$/.test(lastLine) && lastLine.length >= fence.length;
-  return { closed, fence, lastLine };
 }
 
 /** Each contents block below node, on its line: a deck has no contents list. */
