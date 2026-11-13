@@ -509,6 +509,24 @@ describe("deck inputs the PowerPoint checks must pass", () => {
   );
 
   test(
+    "a hard line break in a paragraph is a line break inside one PowerPoint paragraph, and the build passes the text fit check",
+    () => {
+      // A backslash and two trailing spaces both end a source line with a hard break.
+      const run = buildDeck("hard-break", statementSlide("The north lantern burned every night.", "The north lantern burned\\\nevery night of the quarter.  \nThe keepers trimmed the wick."));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const pkg = readPackage(join(run.out, "source.pptx"));
+      const sp = [...pkg["ppt/slides/slide1.xml"]!.matchAll(/<p:sp>([\s\S]*?)<\/p:sp>/g)].map(([, s]) => s!).find((s) => s.includes('name="body"'))!;
+      const paragraphs = [...sp.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)].map(([, p]) => p!);
+      expect(paragraphs).toHaveLength(1);
+      // The text of the paragraph, with each line break as "|".
+      const text = [...paragraphs[0]!.matchAll(/<a:t>([^<]*)<\/a:t>|<a:br\b[^>]*\/?>/g)].map(([tag, t]) => (tag.startsWith("<a:br") ? "|" : t)).join("");
+      expect(text).toBe("The north lantern burned|every night of the quarter.|The keepers trimmed the wick.");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "D42: Gulf statement titles of every length from one to five lines build: the tracked titles wrap alike in Chrome and in the prediction",
     () => {
       const words = "The north lantern burned every night of the quarter while the keepers trimmed each wick and cleaned the glass of soot before the storms came in from the west across the harbour".split(" ");

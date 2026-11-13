@@ -172,7 +172,7 @@ function inlineText(node: Nodes): string {
 }
 
 type RunFormat = Omit<TextRun, "text">;
-const PLAIN: RunFormat = { bold: false, italic: false, link: undefined };
+const PLAIN: RunFormat = { bold: false, italic: false, link: undefined, lineBreakBefore: false };
 
 /**
  * The target a link keeps in the PowerPoint file. A link to an anchor in the
@@ -183,7 +183,8 @@ const linkTarget = (url: string) => (url.startsWith("#") ? undefined : url);
 /** The runs of inline content: bold (strong), italic (emphasis) and links keep their formatting and target. */
 function inlineRuns(node: Nodes, format: RunFormat): TextRun[] {
   if (node.type === "text" || node.type === "inlineCode") return [{ ...format, text: softBreaks(node.value) }];
-  if (node.type === "break") return [{ ...format, text: " " }];
+  // A hard break: an empty marker run; paragraphRuns puts the break on the next run.
+  if (node.type === "break") return [{ ...format, text: "", lineBreakBefore: true }];
   // An inline component (a mark, #29) holds its words in its body; until #43 styles it, they are plain words.
   if (node.type === "folioComponent") return node.content.body.flatMap((child) => inlineRuns(child, format));
   const inner: RunFormat =
@@ -191,12 +192,28 @@ function inlineRuns(node: Nodes, format: RunFormat): TextRun[] {
   return "children" in node ? node.children.flatMap((child) => inlineRuns(child, inner)) : [];
 }
 
-/** A paragraph as runs, its outer whitespace trimmed and neighbouring runs of one format joined. */
+/**
+ * A paragraph as runs, its outer whitespace trimmed and neighbouring runs of
+ * one format joined. A hard break starts a new run that carries the line
+ * break, with the whitespace around the break trimmed, as in the HTML.
+ */
 function paragraphRuns(node: Nodes): TextRun[] {
   const runs: TextRun[] = [];
+  let pendingBreak = false;
   for (const run of inlineRuns(node, PLAIN)) {
+    if (run.lineBreakBefore) {
+      pendingBreak = runs.length > 0;
+      continue;
+    }
     const last = runs.at(-1);
-    if (last !== undefined && last.bold === run.bold && last.italic === run.italic && last.link === run.link) runs[runs.length - 1] = { ...last, text: last.text + run.text };
+    if (pendingBreak && last !== undefined) {
+      const text = run.text.trimStart();
+      // Whitespace alone after a break waits for the next words.
+      if (text === "") continue;
+      runs[runs.length - 1] = { ...last, text: last.text.trimEnd() };
+      runs.push({ ...run, text, lineBreakBefore: true });
+      pendingBreak = false;
+    } else if (last !== undefined && last.bold === run.bold && last.italic === run.italic && last.link === run.link) runs[runs.length - 1] = { ...last, text: last.text + run.text };
     else runs.push(run);
   }
   if (runs.length > 0) {
@@ -305,7 +322,8 @@ function textBoxes(deck: Deck, layouts: ReadonlyMap<string, { placeholders: read
   return deck.slides.flatMap((slide) =>
     (slide.regions as FilledRegion<SlideLayoutName>[]).flatMap((region) => {
       if (!region.body.every((block) => block.type === "paragraph")) return [];
-      const paragraphs = region.body.map((block) => inlineText(block).trim()).filter((p) => p !== "");
+      // A hard break is a line break in the prediction too ("\n" ends a line in pptx-ts/measure).
+      const paragraphs = region.body.map((block) => paragraphRuns(block).map((run) => (run.lineBreakBefore ? "\n" : "") + run.text).join("")).filter((p) => p !== "");
       const placeholder = layouts.get(slide.layout)?.placeholders.find((p) => p.name === region.name);
       if (paragraphs.length === 0 || placeholder === undefined) return [];
       const family = placeholder.family;

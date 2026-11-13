@@ -59,7 +59,7 @@ const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme |
     if ("colour" in p) return [{ text: p.text, options: { breakLine, charSpacing, color: fixedColour(theme, p.colour) } }];
     return p.runs.map((run, j) => ({
       text: run.text,
-      options: { breakLine: breakLine && j === p.runs.length - 1, charSpacing, bold: run.bold, italic: run.italic, ...(run.link === undefined ? {} : { hyperlink: { url: run.link } }) },
+      options: { breakLine: breakLine && j === p.runs.length - 1, softBreakBefore: run.lineBreakBefore, charSpacing, bold: run.bold, italic: run.italic, ...(run.link === undefined ? {} : { hyperlink: { url: run.link } }) },
     }));
   });
 

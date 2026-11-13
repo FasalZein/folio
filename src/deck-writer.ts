@@ -55,8 +55,12 @@ export type TextPlaceholder = {
   colour: ThemeColour;
 };
 
-/** A run of a paragraph: its text, its bold and italic, and the target of the link it is, if any. */
-export type TextRun = { readonly text: string; readonly bold: boolean; readonly italic: boolean; readonly link: string | undefined };
+/**
+ * A run of a paragraph: its text, its bold and italic, the target of the link
+ * it is, if any, and whether a line break (a hard break in the source) comes
+ * before it inside the same paragraph.
+ */
+export type TextRun = { readonly text: string; readonly bold: boolean; readonly italic: boolean; readonly link: string | undefined; readonly lineBreakBefore: boolean };
 
 /**
  * A slide paragraph: plain text in its placeholder's colour, text in a status
