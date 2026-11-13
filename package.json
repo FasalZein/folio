@@ -7,7 +7,8 @@
     "folio": "src/cli.ts"
   },
   "scripts": {
-    "verify": "tsc --noEmit && bun test"
+    "check:layer": "bun scripts/check-layer-rule.ts src/components src/render.ts",
+    "verify": "tsc --noEmit && bun run check:layer && bun test"
   },
   "dependencies": {
     "playwright": "1.65.0",
