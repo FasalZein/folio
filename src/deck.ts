@@ -1,4 +1,5 @@
 import type { RootContent } from "mdast";
+import { checkGrids } from "./components/grid";
 import { checkComponents, parseMarkdown, SourceCheckError, type ReferenceProblem } from "./components/named-block";
 import type { MarkdownBody } from "./components/definition";
 import type { DataFile } from "./data-file";
@@ -107,7 +108,7 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
       // D63: notes print at the end of a flow document; a slide region takes none.
       structure.push(...rejectNotes(node, markdown, file, "deck"));
       const checked = checkComponents(node, markdown, file, data);
-      components.problems.push(...checked.problems);
+      components.problems.push(...checked.problems, ...checkGrids(node, file));
       components.references.push(...checked.references);
       slide.regions.set(name, { name, line: lineOf(node), body: node.children });
       continue;

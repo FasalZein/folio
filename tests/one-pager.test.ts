@@ -105,6 +105,18 @@ describe("one-pager", () => {
     BUILD_TIMEOUT_MS,
   );
 
+  test(
+    "a grid of cards that does not fit the page fails the overflow check",
+    () => {
+      const source = fixtureSource("long-grid");
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toMatch(/^folio: build check "overflow" failed: page 1: paragraph at line \d+ \(inside component "card" at line \d+\) passes the bottom margin by \d+\.\d mm$/m);
+      expect(existsSync(join(workDir, "long-grid", "long-grid"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
   // A measured fixed page that fits but prints to more PDF pages (a forced
   // page break, say) still fails. No source makes that through the command
   // today, so this proves the page count check at its own seam with a real

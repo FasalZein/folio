@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
-import { parseSource } from "./components/named-block";
+import { checkGrids } from "./components/grid";
+import { parseSource, SourceCheckError } from "./components/named-block";
 import { fillContents } from "./contents";
 import { loadDataFile } from "./data-file";
 import { parseDeck } from "./deck";
@@ -65,6 +66,9 @@ async function renderBody(body: string, sourcePath: string, data: SourceData, st
     return { html: await renderDeck(deck, style, frontMatter), pptx: pptx.bytes };
   }
   const tree = parseSource(body, sourcePath, data, frontMatter.type);
+  // After the schema check: a span is checked against the grid's columns only once both are valid.
+  const grids = checkGrids(tree, sourcePath);
+  if (grids.length > 0) throw new SourceCheckError(grids, [], []);
   fillContents(tree);
   return { html: await renderDocument(tree, style, frontMatter), pptx: undefined };
 }
