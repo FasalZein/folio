@@ -1,6 +1,6 @@
 # folio: Markdown to designed documents and decks
 
-Status: approved by the owner, 13 Nov 2026. Decisions D52 to D62 were added the same day. D63 and D64 were added during the first build, also on 13 Nov 2026.
+Status: approved by the owner, 13 Nov 2026. Decisions D52 to D62 were added the same day. D63 and D64 were added during the first build, also on 13 Nov 2026. D65 to D71 (the look of diagrams and charts) were added at the start of the second stage, on the same day.
 Owner decisions were taken in a grilling session on 13 Nov 2026. Items marked **(architect)** were decided by the architect and are open to change at approval.
 
 Research behind this specification (local notes, not part of the repository):
@@ -8,7 +8,8 @@ Research behind this specification (local notes, not part of the repository):
 - `~/.pi/artifacts/doc-pipeline/research/01-pipelines-and-authoring.md` (tools, syntax, Chrome paged media)
 - `~/.pi/artifacts/doc-pipeline/research/02-prior-attempts.md` (17 earlier set-ups)
 - `~/.pi/artifacts/doc-pipeline/research/03-editable-pptx.md` (PowerPoint)
-- `~/.pi/artifacts/doc-pipeline/refs/INVENTORY.md` (49 visual references)
+- `~/.pi/artifacts/doc-pipeline/refs/INVENTORY.md` (49 visual references; replaced for diagrams and charts by D65)
+- `~/.pi/artifacts/folio/look-grill/owner-refs/` (the owner's five images) and `~/.pi/artifacts/doc-pipeline/refs-2/INVENTORY.md` (40 published diagrams and charts)
 - `/Users/tothemoon/LHX/docs/design/DESIGN.md` and the round 3 prototype (the Gulf look)
 
 Terms in **bold** on first use are defined in `GLOSSARY.md`.
@@ -171,17 +172,17 @@ Added after approval
 - **D29. Kit home.** A kit lives inside its company's own folder. **(architect)** folio keeps a small user-level register that maps a kit name to its path. A source may also give a path.
 - **D30. Kit intake.** The skill builds a kit from a website address, from existing documents or decks, or from a brand guide or token file. When sources disagree the agent asks the owner. The owner approves the kit on a sample page.
 - **D31. Fonts.** Styles and kits carry font files. The build fails when a font may not be embedded (the font's own embedding flag) or is missing. Style fonts are SIL OFL fonts from the Google Fonts repository.
-- **D32. Six styles in the first release.** Designed with the owner in prototype rounds: Gulf (decided: Hanken Grotesk, teal panels, sand cards, grey paper ground, one dark highlight card), "Black, white and one hot accent", and "Research data deck". Generated as the first test of the generator: "Deep green institutional", "Pastel tile grid", and "Editorial serif".
+- **D32. Six styles in the first release.** Designed with the owner in prototype rounds: Gulf (decided: Hanken Grotesk, teal panels, sand cards, grey paper ground, one dark highlight card; revised by D70), "Black, white and one hot accent", and "Research data deck". Generated as the first test of the generator: "Deep green institutional", "Pastel tile grid", and "Editorial serif".
 - **D33. Style generation.** A command takes a reference image or a few words. A helper agent (worker or design-builder) drafts the style file in its own session. folio builds a sample sheet (cover, text page, stats page, three slides), runs the checks, and the owner judges the sheet. Styles can be generated in batches from a folder of references.
 - **D34. Style mixing.** **(architect)** A new style can be made from two: colour and type roles from one, variants from the other. A style may also extend another and override a few values. The result is a named style that must pass the same checks. A document does not override style values inline.
 - **D35. Style search.** Each style has one index line (name, mood words, suited use) and a sample image. The command returns a short list for given mood words. Agents do not read style files or the whole index.
 
 ### Diagrams and charts
 
-- **D36. Grid-shaped diagrams are folio components** (step flow, process chain, who-runs-what, layers, risk matrix, side-by-side models, timelines, roadmap grid, nested circles). They render as HTML and as native PowerPoint shapes.
-- **D37. Graph-shaped diagrams come from Pele** (decision tree, org chart, sequence, state, swimlane, mindmap), rendered to static SVG at the column width and themed from roles. Pele is a dependency (MIT). Known rules: unique id prefix per diagram, rounded nodes over diamonds, `end` is a reserved class name.
-- **D38. Pele diagrams become native shapes in PowerPoint.** A converter turns the SVG into grouped native shapes, real text boxes and editable lines. Lines are not glued to boxes. Proved in the spike.
-- **D39. Charts.** **(architect)** In HTML, charts are drawn as SVG by a chart library themed from roles (ECharts is the first candidate, already used on Bun in the Bayland factsheet generator). In PowerPoint, charts are native chart objects with embedded data. The two match in data and role colours, not pixel for pixel.
+- **D36. Grid-shaped diagrams are folio components** (named grid diagrams by D67) (step flow, process chain, who-runs-what, layers, risk matrix, side-by-side models, timelines, roadmap grid, nested circles). They render as HTML and as native PowerPoint shapes.
+- **D37. Graph-shaped diagrams come from Pele** (changed by D66: Pele only places them; named flow diagrams by D67) (decision tree, org chart, sequence, state, swimlane, mindmap), rendered to static SVG at the column width and themed from roles. Pele is a dependency (MIT). Known rules: unique id prefix per diagram, rounded nodes over diamonds, `end` is a reserved class name.
+- **D38. Pele diagrams become native shapes in PowerPoint.** (Changed by D66.) A converter turns the SVG into grouped native shapes, real text boxes and editable lines. Lines are not glued to boxes. Proved in the spike.
+- **D39. Charts.** **(architect)** In HTML, charts are drawn as SVG by a chart library themed from roles (ECharts is the first candidate, already used on Bun in the Bayland factsheet generator). In PowerPoint, charts are native chart objects with embedded data. The two match in data and role colours, not pixel for pixel. D68 and D69 set the look.
 - **D40. Pictures stay pictures.** Photos, logos and icons are images in every output.
 
 ### PowerPoint
@@ -236,13 +237,25 @@ Added after approval
 - **D63. Footnotes are endnotes in the first release.** The owner decided this after ticket #21 showed that Chrome 158 cannot put a note at the bottom of the page where it is cited in a way the build can check (evidence: `docs/running-header-and-footnotes.md`). A source writes a note in the Markdown footnote form. The notes print at the end of the document, with a linked marker at each place of citation. This changes D9: the build step covers contents page numbers and running section titles, both proved (#20, #21), and no longer covers footnotes. Where D23 and D45 say footnotes, read endnotes. Page-bottom footnotes in a reserved band can come back later as a variant.
 - **D64. PowerPoint is the only target for the editable deck file.** The owner decided on 13 Nov 2026 that Keynote and Google Slides are not needed. folio does not test or promise how the PowerPoint file behaves there. This removes the Keynote and Google Slides part of the spike hand check (#6).
 
+### Added at the start of the second stage (13 Nov 2026): the look of diagrams and charts
+
+The owner judged the spike slides: the diagram is too small, its lines and text are too thin, and its boxes are plain; the chart looks like a default Excel chart, shows no values and no takeaway, and is plain next to the references. He also rejected the first reference set for diagrams and charts. D65 to D71 are his decisions from that session.
+
+- **D65. References for the look.** Five images from the owner lead on shape for the whole Gulf **sample sheet** (`~/.pi/artifacts/folio/look-grill/owner-refs/`). A second set of 40 published figures is the craft reference for flow diagrams and charts only (`~/.pi/artifacts/doc-pipeline/refs-2/INVENTORY.md`): one accent on grey nodes, labels on the lines and bars, pale lanes with no borders, one line weight. The first set of 49 no longer guides diagrams or charts.
+- **D66. folio draws every diagram.** Each diagram is drawn by folio in HTML and in PowerPoint from the same diagram data (D11). For a **flow diagram**, Pele only places the nodes and lines; folio does not use Pele's drawing. Nodes are the style's own card, pill and chip variants. A diagram is sized to fill its region. Lines take the style's line weight role. **(architect)** The build fails when diagram text is smaller than the style's smallest type role. This changes D37 and D38: the PowerPoint shapes come from the diagram data, not from a conversion of Pele's SVG drawing. Lines are still not glued to boxes.
+- **D67. Words.** A **grid diagram** is placed by folio's own grid (the list in D36). A **flow diagram** is placed by Pele (the list in D37). Where this specification says grid-shaped or graph-shaped, read grid diagram or flow diagram. The owner's word "graphs" covers diagrams and **charts**; folio text avoids it.
+- **D68. Chart look.** In PowerPoint a chart stays a native chart with embedded data (D39). It has no grid lines and no legend box. Values sit on the marks, and each series is labelled in place. The big total, the highlight and the **takeaway** are folio text beside the chart, not parts of the chart object. The HTML chart follows the same rules. A chart type that the owner rejects on the sample sheet becomes folio-drawn native shapes and loses Edit Data for that type.
+- **D69. A takeaway is required.** Every chart carries a takeaway sentence. Small multiples share one. A chart with no takeaway fails the schema check (D17).
+- **D70. Gulf, revised.** This replaces the Gulf description in D32. Gulf keeps Hanken Grotesk and the grey paper ground (#f3f4f5). Its shapes follow the owner's five images: large rounded cards in a bento grid, pill and bracket labels, big numbers in tiles, big tight titles with a grey or highlighted part. Gulf has one strong accent on a neutral ground: teal. The deep teal panel is the one dark card, pale teal is its tint, and the sand cards turn neutral. The radius values grow; the design round sets them and the owner judges them on the sample sheet. The sample sheet holds no image tiles.
+- **D71. Sample sheet gate.** The Gulf sample sheet is the first work of the second stage. It shows a decision tree, a timeline with pill bars, nested arcs, a bar chart with a takeaway, and a ranked bar list with a big total, beside the pages and slides of D33. No other diagram or chart ticket is built until the owner accepts the sheet. Risk 6 closes when he does.
+
 ## Testing Decisions
 
 A good folio test builds a real source and asserts on what comes out. It does not assert on internal structure, class names or intermediate HTML.
 
 - **T1. One main seam: the command.** Tests run the build on fixture sources and inspect the outputs: PDF page count and page size, embedded fonts, extracted text, bookmarks; PNG pages; PowerPoint package contents (theme, master, placeholders, native tables and charts, text per slide). The owner is asked to confirm this seam at approval.
 - **T2. Checker seam.** Fixture sources with one fault each (unknown component, wrong field, raw HTML, missing data key, missing font) must fail with the right file, line and reason.
-- **T3. Build checks on every build.** Schema; page size; fonts embedded; no clipped or overflowing content, measured per page after fonts load; no placeholder or empty values; contrast per role pair; greyscale separation for status and evidence colours; expected page count for fixed-page types.
+- **T3. Build checks on every build.** Schema; page size; fonts embedded; no clipped or overflowing content, measured per page after fonts load; no placeholder or empty values; contrast per role pair; greyscale separation for status and evidence colours; expected page count for fixed-page types; diagram text not under the style's smallest type role (D66). A chart with no takeaway fails the schema check (D69).
 - **T4. PowerPoint checks.** Package validity; text per slide equals the HTML text per slide; text fit from font metrics; a render of the PowerPoint compared with the Chrome render. Opening the file in PowerPoint by hand stays on the release checklist, because a chart can pass validation and still fail in PowerPoint.
 - **T5. Matrix.** Every component, every variant, in every designed style, is built and compared with a stored reference image. Generated styles are checked by their sample sheet and the build checks, not by stored images.
 - **T6. Layer rule.** A repository check fails on a raw colour, font family or size inside a component.
@@ -273,13 +286,13 @@ Risks, in order of weight:
 3. **Size of the first release.** About 95 catalogue items, each with two renderers, in six styles, with two kits and five proof documents. This is a long path before first use. The owner chose it.
 4. **Chrome gaps (D9).** The build step for running section titles, contents page numbers and footnotes is an untested idea. Outcome (13 Nov 2026): contents page numbers (#20) and running section titles (#21) are proved; each is checked against the final PDF and costs about 0.1 s per build. Page-bottom footnotes cannot be made reliable in Chrome 158, so D63 replaces them with endnotes.
 5. **Generated styles may look alike** until enough variants exist. The three designed styles set the first variants.
-6. **The look of diagrams and charts.** Added 13 Nov 2026. The owner judged the spike diagram: "the graphs are not looking good with just pele". D36, D37 and D39 say where diagrams and charts come from, not that their look is accepted. This needs the owner's decision before the diagram and chart tickets of the second stage are written.
+6. **The look of diagrams and charts.** Added 13 Nov 2026. The owner judged the spike diagram: "the graphs are not looking good with just pele". D36, D37 and D39 say where diagrams and charts come from, not that their look is accepted. This needs the owner's decision before the diagram and chart tickets of the second stage are written. Outcome (13 Nov 2026): the owner decided D65 to D71. The risk stays open until he accepts the Gulf sample sheet (D71).
 
 Not verified:
 
 - How Google Slides and Keynote treat embedded fonts and converted shapes. Not needed any more: the owner took both out of scope (D64).
 - Whether a PowerPoint render tool (LibreOffice) is installed on this Mac. It is needed for T4. Verified 13 Nov 2026: LibreOffice 26.2 is installed, and Microsoft PowerPoint can be driven by script for a real render.
-- The visual quality of each Pele diagram type. All 22 probed types render in under 6 ms each; none was judged by eye.
+- The visual quality of each Pele diagram type. All 22 probed types render in under 6 ms each; none was judged by eye. Not needed any more: folio draws every diagram (D66). Still not verified: how good Pele's placement is for each flow diagram type.
 - No study measures which component syntax agents get wrong least. D16 rests on parser maturity and plain-Markdown readability.
 
 Owner inputs needed during the build:

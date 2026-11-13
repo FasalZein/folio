@@ -60,6 +60,26 @@ _Avoid_: slide template, master
 The full set of roles, components, variants and slide layouts that folio ships.
 _Avoid_: library, design system
 
+**Diagram**:
+A drawing of parts and how they relate: steps, lanes, layers, a timeline, a tree. It shows structure, not plotted numbers.
+_Avoid_: graph, figure
+
+**Grid diagram**:
+A diagram whose parts sit in rows and columns that folio sets, such as a step flow, a timeline, a risk matrix, or nested circles.
+_Avoid_: grid-shaped diagram
+
+**Flow diagram**:
+A diagram of nodes joined by lines, such as a decision tree, an org chart, or a sequence. Its nodes look like the style's cards, pills and chips.
+_Avoid_: graph, graph-shaped diagram, flowchart
+
+**Chart**:
+Numbers plotted as marks: bars, lines, a donut. It is not a diagram.
+_Avoid_: graph, plot
+
+**Takeaway**:
+The one sentence that states what a chart shows. Every chart has one.
+_Avoid_: caption, insight
+
 **Evidence label**:
 An optional mark on a claim: Verified, Stated, Inferred, Unknown, or Contradicted.
 
