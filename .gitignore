@@ -1,3 +1,5 @@
 node_modules/
 tools/pptx-validator/bin/
 tools/pptx-validator/obj/
+reports/
+.stryker-tmp/
