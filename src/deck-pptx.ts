@@ -1,7 +1,9 @@
 import type { Nodes } from "mdast";
 import type { Deck, FilledRegion, Slide } from "./deck";
-import { FIXED_COLOUR_ROLES, type DeckTheme, type DeckWriter, type LayoutSpec, type TextPlaceholder, type ThemeFont } from "./deck-writer";
+import { readFileSync } from "node:fs";
+import { FIXED_COLOUR_ROLES, type DeckTheme, type DeckWriter, type EmbeddedFont, type LayoutSpec, type TextPlaceholder, type ThemeFont } from "./deck-writer";
 import { FolioError } from "./errors";
+import { embeddingForbidden } from "./font-file";
 import { createPptxTsWriter } from "./pptx-ts-writer";
 import { regionsOf, STAGE, type GridBox, type Region, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
 import type { Style } from "./style";
@@ -74,6 +76,37 @@ export function themeFromStyle(style: Style): DeckTheme {
     headingFont: r.title.family,
     bodyFont: r.body.family,
   };
+}
+
+/** The weight every slide region is drawn in: no region type role of a shipped style is bold. */
+const REGULAR_WEIGHT = 400;
+
+/** True when a style weight ("400", or a variable font's range "100 900") holds the weight. */
+function holdsWeight(weight: string, wanted: number): boolean {
+  const [low = NaN, high = low] = weight.split(/\s+/).map(Number);
+  return low <= wanted && wanted <= high;
+}
+
+/**
+ * D42, D31: the font files of the two theme fonts, one per face slot: the
+ * upright and the italic file that hold the regular weight (or the first file
+ * of the slot). A font whose embedding flag forbids embedding fails the build.
+ */
+function embeddedFonts(style: Style, theme: DeckTheme): EmbeddedFont[] {
+  const bySlot = new Map<string, Style["fonts"][number]>();
+  for (const file of style.fonts) {
+    if (file.family !== theme.headingFont && file.family !== theme.bodyFont) continue;
+    const key = `${file.family}\u0000${file.style}`;
+    const chosen = bySlot.get(key);
+    if (chosen === undefined || (!holdsWeight(chosen.weight, REGULAR_WEIGHT) && holdsWeight(file.weight, REGULAR_WEIGHT))) bySlot.set(key, file);
+  }
+  return [...bySlot.values()].map((file) => {
+    const forbidden = embeddingForbidden(file.fsType);
+    if (forbidden !== undefined) {
+      throw new PowerPointError(`font file ${file.path} may not be embedded in the PowerPoint file: its embedding flag (OS/2 fsType 0x${file.fsType.toString(16).padStart(4, "0")}) says ${forbidden} (D31)`);
+    }
+    return { family: file.family, slot: file.style === "italic" ? "italic" : "regular", data: new Uint8Array(readFileSync(file.path)) };
+  });
 }
 
 /** The theme font of a type role. A layout names a font only by reference, so the role's family must be that theme font. */
@@ -185,6 +218,7 @@ export async function renderDeckPptx(deck: Deck, style: Style, file: string, wri
   const theme = themeFromStyle(style);
   writer.setSlideSize(SLIDE_WIDTH_IN, STAGE.height / GRID_PER_INCH);
   writer.setTheme(theme);
+  for (const font of embeddedFonts(style, theme)) writer.embedFont(font);
   for (const layout of new Set(deck.slides.map((slide) => slide.layout))) writer.defineLayout(layoutSpec(layout, style, theme));
   const notices: string[] = [];
   for (const slide of deck.slides) {

@@ -1,6 +1,7 @@
 import PptxTs from "pptx-ts";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import type { DeckTheme, DeckWriter, LayoutSpec, SlideParagraph, TextPlaceholder, ThemeFont } from "./deck-writer";
+import type { DeckTheme, DeckWriter, EmbeddedFont, LayoutSpec, SlideParagraph, TextPlaceholder, ThemeFont } from "./deck-writer";
+import { toEot } from "./eot";
 import { FolioError } from "./errors";
 
 // The pptx-ts 5.0.0 adapter of the writer interface (D43): the only module that
@@ -53,7 +54,10 @@ const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme |
     return { text: p.text, options: { breakLine, color: fixedColour(theme, p.colour) } };
   });
 
-// Changes to the package after the write. pptx-ts has no option for either.
+// Changes to the package after the write. pptx-ts has no option for any of them.
+// D42: pptx-ts stores an embedded font as the bare font file; PowerPoint for
+// Mac and LibreOffice read it as EOT (src/eot.ts).
+const FONT_PART = /^ppt\/fonts\/[^/]+\.fntdata$/;
 const SLIDE_OR_LAYOUT_PART = /^ppt\/(slides\/slide|slideLayouts\/slideLayout)\d+\.xml$/;
 // D42: autofit off. pptx-ts leaves <a:bodyPr> empty for fit "none", so
 // PowerPoint would take the autofit setting from the master.
@@ -88,6 +92,7 @@ function patchPackage(bytes: Uint8Array): Uint8Array {
   removeDefaultLayout(pkg);
   for (const part of Object.keys(pkg)) {
     if (SLIDE_OR_LAYOUT_PART.test(part)) pkg[part] = strToU8(strFromU8(pkg[part]!).replace(EMPTY_BODY_PR, "$1<a:noAutofit/>$2"));
+    if (FONT_PART.test(part)) pkg[part] = toEot(pkg[part]!);
   }
   return zipSync(pkg);
 }
@@ -99,6 +104,8 @@ function patchPackage(bytes: Uint8Array): Uint8Array {
 export function createPptxTsWriter(): DeckWriter {
   const pptx = new PptxTs();
   let deckTheme: DeckTheme | undefined;
+  // pptx-ts embeds a font asynchronously; toBytes waits for every one.
+  const fonts: Promise<void>[] = [];
   return {
     setSlideSize(width, height) {
       pptx.defineLayout({ name: SLIDE_SIZE_NAME, width, height });
@@ -122,7 +129,13 @@ export function createPptxTsWriter(): DeckWriter {
       const slide = pptx.addSlide({ masterTitle: layout });
       for (const [name, paragraphRuns] of runs) slide.addText(paragraphRuns, { placeholder: name });
     },
+    embedFont(font: EmbeddedFont) {
+      fonts.push(pptx.embedFont({ data: font.data, typeface: font.family, style: font.slot }));
+    },
     // pptx-ts writeFile() throws on Bun by design; toBytes() is the Bun path.
-    toBytes: async () => patchPackage(await pptx.toBytes()),
+    async toBytes() {
+      await Promise.all(fonts);
+      return patchPackage(await pptx.toBytes());
+    },
   };
 }

@@ -35,6 +35,25 @@ function folio(...args: string[]) {
 
 type Package = Record<string, string>;
 
+// OpenType OS/2 table: fsType is the uint16 at byte 8; 0x0002 is "restricted licence embedding".
+const FS_TYPE_OFFSET = 8;
+const FS_TYPE_RESTRICTED = 0x0002;
+
+/** Sets the OS/2 fsType of a TrueType font file in place. */
+function setFsType(fontPath: string, fsType: number): void {
+  const data = readFileSync(fontPath);
+  const tableCount = data.readUInt16BE(4);
+  for (let i = 0; i < tableCount; i++) {
+    const record = 12 + 16 * i;
+    if (data.toString("latin1", record, record + 4) === "OS/2") {
+      data.writeUInt16BE(fsType, data.readUInt32BE(record + 8) + FS_TYPE_OFFSET);
+      writeFileSync(fontPath, data);
+      return;
+    }
+  }
+  throw new Error(`no OS/2 table in ${fontPath}`);
+}
+
 /** Builds a copy of a fixture in its own folder and returns the folder of its outputs and the stderr. */
 function buildCopy(sourcePath: string, folder: string, ...args: string[]): { out: string; stderr: string } {
   const dir = join(workDir, folder);
@@ -249,6 +268,48 @@ describe("PowerPoint output", () => {
         }
       }
     }
+  });
+
+  test("D42: the Gulf font files are embedded in the package as EOT data that holds the whole font file", () => {
+    const bytes = unzipSync(new Uint8Array(readFileSync(join(gulfOut, "source.pptx"))));
+    const presentation = strFromU8(bytes["ppt/presentation.xml"]!);
+    expect(presentation).toContain('embedTrueTypeFonts="1"');
+    const list = presentation.match(/<p:embeddedFontLst>([\s\S]*?)<\/p:embeddedFontLst>/)?.[1] ?? "";
+    expect([...list.matchAll(/<p:font typeface="([^"]*)"/g)].map(([, face]) => face)).toEqual(["Hanken Grotesk"]);
+    // Gulf has an upright and an italic file: the regular and italic slots.
+    const slots = [...list.matchAll(/<p:(regular|bold|italic|boldItalic) r:id="([^"]*)"\/>/g)].map(([, slot, id]) => [slot!, id!] as const);
+    expect(slots.map(([slot]) => slot).sort()).toEqual(["italic", "regular"]);
+    const rels = strFromU8(bytes["ppt/_rels/presentation.xml.rels"]!);
+    const fontsDir = join(import.meta.dir, "..", "styles", "gulf", "fonts");
+    const files = { regular: "HankenGrotesk[wght].ttf", italic: "HankenGrotesk-Italic[wght].ttf" } as Record<string, string>;
+    for (const [slot, id] of slots) {
+      const target = rels.match(new RegExp(`<Relationship Id="${id}"[^>]*Target="([^"]*)"`))![1]!;
+      const data = bytes[`ppt/${target}`]!;
+      const font = new Uint8Array(readFileSync(join(fontsDir, files[slot]!)));
+      // EOT (W3C submission, 2008): EOTSize, FontDataSize, Version 0x00020001, Flags 0 (no compression), then MagicNumber 0x504C at byte 34; the font data ends the record.
+      const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      expect(view.getUint32(0, true)).toBe(data.length);
+      expect(view.getUint32(4, true)).toBe(font.length);
+      expect(view.getUint32(8, true)).toBe(0x00020001);
+      expect(view.getUint32(12, true)).toBe(0);
+      expect(view.getUint16(34, true)).toBe(0x504c);
+      expect(Buffer.from(data.subarray(data.length - font.length)).equals(Buffer.from(font))).toBe(true);
+    }
+  });
+
+  test("D31: a style font whose embedding flag forbids embedding fails the deck build, naming the font file; nothing is written", () => {
+    const style = join(workDir, "styles", "restricted");
+    cpSync(harbourStyle, style, { recursive: true });
+    const fontPath = join(style, "fonts", "SpaceMono-Regular.ttf");
+    setFsType(fontPath, FS_TYPE_RESTRICTED);
+    const dir = join(workDir, "restricted");
+    mkdirSync(dir, { recursive: true });
+    const source = join(dir, "source.md");
+    copyFileSync(join(fixtures, "three-slides.md"), source);
+    const run = folio("build", source, "--style", style);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toBe(`folio: font file ${fontPath} may not be embedded in the PowerPoint file: its embedding flag (OS/2 fsType 0x0002) says restricted licence embedding (D31)\n`);
+    expect(existsSync(join(dir, "source"))).toBe(false);
   });
 
   test("two styles give two different themes and the same slide structure", () => {

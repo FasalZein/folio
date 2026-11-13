@@ -56,6 +56,9 @@ export type TextPlaceholder = {
 /** A slide paragraph: plain text in its placeholder's colour, or text in a status or evidence colour. */
 export type SlideParagraph = string | { readonly text: string; readonly colour: FixedColourRole };
 
+/** D42: a font file embedded in the package, in one face slot of its family. */
+export type EmbeddedFont = { readonly family: string; readonly slot: "regular" | "italic"; readonly data: Uint8Array };
+
 export type LayoutSpec = { name: string; background: ThemeColour; placeholders: readonly TextPlaceholder[] };
 
 export interface DeckWriter {
@@ -63,6 +66,8 @@ export interface DeckWriter {
   setSlideSize(width: number, height: number): void;
   setTheme(theme: DeckTheme): void;
   defineLayout(layout: LayoutSpec): void;
+  /** Embeds a whole font file, so the file shows the theme fonts on a machine that does not have them. */
+  embedFont(font: EmbeddedFont): void;
   /** Adds a slide on a defined layout. Keys are placeholder names; each value is the placeholder's paragraphs. */
   addSlide(layout: string, text: Readonly<Record<string, readonly SlideParagraph[]>>): void;
   toBytes(): Promise<Uint8Array>;
