@@ -1,7 +1,8 @@
 {
   "titles": {
     "table": "Late oven shifts per member bakery",
-    "chart": "Late oven shifts fell in every bakery"
+    "chart": "Late oven shifts fell in every bakery",
+    "diagram": "Which pilot requests go ahead"
   },
   "categoryHeader": "Bakery",
   "categories": [

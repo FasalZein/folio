@@ -7,11 +7,13 @@
     "render": "bun src/render.ts out/png out/ember.html out/grove.html out/tide.html",
     "check": "bun check/check.ts",
     "textfit": "bun src/textfit.ts",
+    "diagram-proof": "bun src/diagram-proof.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
     "fflate": "0.8.3",
+    "pele": "1.13.0",
     "pptx-ts": "5.0.0"
   },
   "devDependencies": {

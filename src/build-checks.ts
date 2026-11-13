@@ -1,13 +1,15 @@
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import type { DocumentType } from "./document-types";
 import { FolioError } from "./errors";
+import type { Overflow, PageLayout } from "./fixed-pages";
 import { embeddingForbidden, readFontFile } from "./font-file";
 import type { Style } from "./style";
 
 // T3: build checks run on every build, on the printed PDF, before any output
 // is written. This module holds the page size and fonts embedded checks. A
 // later check (overflow, placeholder values, contrast, greyscale, page count)
-// is one more entry in BUILD_CHECKS.
+// is one more entry in BUILD_CHECKS. The overflow and page count checks read
+// the fixed pages that src/fixed-pages.ts measured.
 
 /** One font that a PDF page uses, as pdf.js reads it. */
 type PdfFont = { name: string; embedded: boolean };
@@ -15,7 +17,8 @@ type PdfFont = { name: string; embedded: boolean };
 /** What the build checks read from a printed PDF. */
 export type PrintedPdf = { pages: { width: number; height: number }[]; fonts: PdfFont[] };
 
-type BuildCheck = { name: string; run(pdf: PrintedPdf, type: DocumentType, style: Style): string[] };
+/** A build check reads the printed PDF and, for fixed pages, the measured page layout. */
+type BuildCheck = { name: string; run(pdf: PrintedPdf, type: DocumentType, style: Style, layout: PageLayout): string[] };
 
 /** Fails a build. Its message holds one line per problem, each naming the failed build check. */
 export class BuildCheckError extends FolioError {
@@ -75,7 +78,42 @@ const fontsEmbedded: BuildCheck = {
   },
 };
 
-const BUILD_CHECKS: readonly BuildCheck[] = [pageSize, fontsEmbedded];
+const EDGE_WORDS: Record<Overflow["edge"], string> = {
+  top: "passes the top margin",
+  right: "passes the right margin",
+  bottom: "passes the bottom margin",
+  left: "passes the left margin",
+  clipped: "is clipped",
+};
+
+const mm = (n: number) => n.toFixed(1);
+
+// T3, D22: no content of a fixed page passes the page margins or is clipped.
+const overflow: BuildCheck = {
+  name: "overflow",
+  run(_pdf, _type, _style, layout) {
+    if (layout.model === "flow") return [];
+    return layout.pages.flatMap(({ overflow: o }, i) => {
+      if (o === undefined) return [];
+      const at = o.line === undefined ? "" : ` at line ${o.line}`;
+      const inside = o.inComponent === undefined ? "" : ` (inside component "${o.inComponent.name}"${o.inComponent.line === undefined ? "" : ` at line ${o.inComponent.line}`})`;
+      return [`page ${i + 1}: ${o.what}${at}${inside} ${EDGE_WORDS[o.edge]} by ${mm(o.byMm)} mm`];
+    });
+  },
+};
+
+// T3: a fixed-page document prints one PDF page per fixed page (one for a one-pager).
+const pageCount: BuildCheck = {
+  name: "page count",
+  run(pdf, type, _style, layout) {
+    if (layout.model === "flow") return [];
+    const expected = layout.pages.length;
+    if (pdf.pages.length === expected) return [];
+    return [`the PDF has ${pdf.pages.length} pages, expected exactly ${expected} for document type ${type.name} (fixed pages)`];
+  },
+};
+
+const BUILD_CHECKS: readonly BuildCheck[] = [pageSize, fontsEmbedded, overflow, pageCount];
 
 /** Reads the page sizes and the fonts of every page of a PDF. */
 async function readPdf(pdfBytes: Uint8Array): Promise<PrintedPdf> {
@@ -106,9 +144,13 @@ async function readPdf(pdfBytes: Uint8Array): Promise<PrintedPdf> {
   }
 }
 
-/** Runs every build check on a printed PDF; throws one BuildCheckError that lists every failed check. */
-export async function checkPdf(pdfBytes: Uint8Array, type: DocumentType, style: Style): Promise<void> {
+/**
+ * Runs every build check on a printed PDF and its measured page layout;
+ * throws one BuildCheckError that lists every failed check.
+ */
+export async function checkPdf(pdfBytes: Uint8Array, type: DocumentType, style: Style, layout: PageLayout): Promise<void> {
+  if ((layout.model === "fixed") !== (type.pageModel === "fixed")) throw new Error(`document type ${type.name} has the ${type.pageModel} page model, but the layout is ${layout.model}`);
   const pdf = await readPdf(pdfBytes);
-  const problems = BUILD_CHECKS.flatMap((check) => check.run(pdf, type, style).map((problem) => ({ check: check.name, problem })));
+  const problems = BUILD_CHECKS.flatMap((check) => check.run(pdf, type, style, layout).map((problem) => ({ check: check.name, problem })));
   if (problems.length > 0) throw new BuildCheckError(problems);
 }

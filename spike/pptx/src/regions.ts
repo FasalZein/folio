@@ -54,15 +54,18 @@ export const LAYOUTS: Record<LayoutName, readonly Region[]> = {
 // The text fit report (#3) covers only LAYOUTS above.
 // Not named "table": LibreOffice 26.2 draws a slide on a layout named "table" with a white
 // background instead of the layout's bg1 (finding 21).
-export const DATA_LAYOUT_NAMES = ["dataTable", "dataChart"] as const;
+// dataDiagram (folio #5): the Pele diagram slide; its frame holds the group of native shapes.
+export const DATA_LAYOUT_NAMES = ["dataTable", "dataChart", "dataDiagram"] as const;
 export type DataLayoutName = (typeof DATA_LAYOUT_NAMES)[number];
 
 export const DATA_LAYOUTS: Record<DataLayoutName, readonly TextRegion[]> = {
   dataTable: [{ name: "title", kind: "title", role: "title", x: 160, y: 96, w: 1600, h: 180 }],
   dataChart: [{ name: "title", kind: "title", role: "title", x: 160, y: 96, w: 1600, h: 180 }],
+  dataDiagram: [{ name: "title", kind: "title", role: "title", x: 160, y: 96, w: 1600, h: 180 }],
 };
 
 export const DATA_FRAMES: Record<DataLayoutName, Rect> = {
   dataTable: { x: 160, y: 320, w: 1600, h: 660 },
   dataChart: { x: 160, y: 320, w: 1600, h: 660 },
+  dataDiagram: { x: 160, y: 320, w: 1600, h: 660 },
 };

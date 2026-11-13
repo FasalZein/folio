@@ -1,7 +1,8 @@
 {
   "titles": {
     "table": "Gauge spread per bay in mm",
-    "chart": "Recalibration narrowed every bay"
+    "chart": "Recalibration narrowed every bay",
+    "diagram": "Pilot request decision"
   },
   "categoryHeader": "Bay",
   "categories": [

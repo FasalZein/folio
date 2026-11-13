@@ -8,6 +8,7 @@ import { COMPONENTS } from "./components/index";
 import type { FrontMatter } from "./front-matter";
 import { furnitureCss } from "./furniture";
 import { ROLE_NAMES, TYPE_FIELDS } from "./roles";
+import { markComponent, markSourceLines } from "./source-marks";
 import type { Style } from "./style";
 
 /** The component definition for a checked component node. */
@@ -24,9 +25,10 @@ const treeToHtml = unified()
   .use(remarkRehype, {
     handlers: {
       folioComponent: (state, node: ComponentNode) =>
-        definitionOf(node).renderers.html.render(node.content, (body) => state.all({ type: "root", children: body })),
+        markComponent(node, definitionOf(node).renderers.html.render(node.content, (body) => state.all({ type: "root", children: body }))),
     },
   })
+  .use(markSourceLines)
   .use(rehypeStringify);
 
 // Component styling lives with each component's HTML renderer (src/components/).

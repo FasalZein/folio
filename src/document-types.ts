@@ -27,15 +27,24 @@ export type DocumentType = { name: DocumentTypeName; pageModel: PageModel; pageS
 /**
  * The document types folio can build. This is the one place where a type sets
  * its page model and page furniture. The other D5 types are added by later
- * tickets (#15 one-pager, #16 deck).
+ * tickets (#16 deck).
  */
+// ISO 216 A4, portrait.
+const A4_PORTRAIT: PageSize = { name: "A4 portrait", widthMm: 210, heightMm: 297 };
+
 const BUILT_TYPES: { readonly [N in DocumentTypeName]?: DocumentType } = {
   report: {
     name: "report",
     pageModel: "flow",
-    // ISO 216 A4, portrait.
-    pageSize: { name: "A4 portrait", widthMm: 210, heightMm: 297 },
+    pageSize: A4_PORTRAIT,
     furniture: { "running-footer": "plain", "confidentiality-mark": "plain", "page-number": "plain" },
+  },
+  // One fixed A4 page (D22). A page number on a single page says nothing.
+  "one-pager": {
+    name: "one-pager",
+    pageModel: "fixed",
+    pageSize: A4_PORTRAIT,
+    furniture: { "running-footer": "plain", "confidentiality-mark": "plain" },
   },
 };
 
