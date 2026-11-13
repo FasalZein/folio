@@ -79,27 +79,7 @@
       "line-height": 1,
       "tracking": "-0.03em"
     },
-    "slide-display": {
-      "family": "Hanken Grotesk",
-      "size": "60pt",
-      "weight": 350,
-      "line-height": 1.05,
-      "tracking": "-0.02em"
-    },
-    "slide-title": {
-      "family": "Hanken Grotesk",
-      "size": "44pt",
-      "weight": 350,
-      "line-height": 1.1,
-      "tracking": "-0.015em"
-    },
-    "slide-body": {
-      "family": "Hanken Grotesk",
-      "size": "24pt",
-      "weight": 400,
-      "line-height": 1.35,
-      "tracking": "0"
-    },
+    "slide-type-scale": 1.5,
     "space-1": "0.25rem",
     "space-2": "0.5rem",
     "space-3": "0.75rem",
