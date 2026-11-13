@@ -1,8 +1,14 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 
-// The two facts a build check needs from a style font file (D31): its
-// PostScript name, to match it with a font in the PDF, and its embedding flag.
-export type FontFileFacts = { postScriptName: string | undefined; fsType: number };
+// D31: a style carries SIL OFL font files from the Google Fonts repository:
+// TrueType or OpenType (sfnt) files. folio reads three facts from each when
+// the style is loaded: its format, for the @font-face rule; its PostScript
+// name, to match it with a font in the PDF; and its embedding flag.
+export type FontFormat = "truetype" | "opentype";
+export type FontFileFacts = { format: FontFormat; postScriptName: string | undefined; fsType: number };
+
+/** A style font file that is not a usable TrueType or OpenType font; the message is the reason. */
+export class NotAFontError extends Error {}
 
 // OpenType OS/2 fsType bits (OpenType spec, OS/2 table).
 const FS_TYPE_RESTRICTED = 0x0002;
@@ -16,31 +22,71 @@ const PLATFORM_UNICODE = 0;
 const PLATFORM_MAC = 1;
 const PLATFORM_WINDOWS = 3;
 
-/** Reads the PostScript name (name table, ID 6) and the OS/2 fsType of a TrueType or OpenType font file. */
+// The first four bytes of a font file (OpenType spec, "Organization of an
+// OpenType font"; W3C WOFF and WOFF2).
+const SFNT_HEADER_BYTES = 12;
+const TABLE_RECORD_BYTES = 16;
+const OS2_FS_TYPE_OFFSET = 8;
+const NAME_HEADER_BYTES = 6;
+const NAME_RECORD_BYTES = 12;
+const ONE_FONT_PER_FILE = "a style carries TrueType (.ttf) or OpenType (.otf) font files (D31)";
+const SIGNATURES: Record<string, FontFormat | string> = {
+  "\x00\x01\x00\x00": "truetype",
+  true: "truetype",
+  OTTO: "opentype",
+  wOFF: `a WOFF web font file: ${ONE_FONT_PER_FILE}`,
+  wOF2: `a WOFF2 web font file: ${ONE_FONT_PER_FILE}`,
+  ttcf: `a font collection (.ttc): ${ONE_FONT_PER_FILE}, one font per file`,
+};
+
+type Table = { offset: number; length: number };
+
+/**
+ * Reads the format, the PostScript name (name table, ID 6) and the OS/2
+ * fsType of a TrueType or OpenType font file. Throws NotAFontError when the
+ * file is another kind of file or its tables run past its end.
+ */
 export function readFontFile(path: string): FontFileFacts {
+  if (!statSync(path).isFile()) throw new NotAFontError("a folder, not a font file");
   const data = readFileSync(path);
-  const tables = new Map<string, number>();
+  const signature = SIGNATURES[data.toString("latin1", 0, 4)];
+  if (signature !== "truetype" && signature !== "opentype") throw new NotAFontError(signature ?? "not a TrueType or OpenType font file");
+  if (data.length < SFNT_HEADER_BYTES) throw damaged("the file ends inside its header");
   const tableCount = data.readUInt16BE(4);
+  if (SFNT_HEADER_BYTES + TABLE_RECORD_BYTES * tableCount > data.length) throw damaged("its table directory runs past the end of the file");
+  const tables = new Map<string, Table>();
   for (let i = 0; i < tableCount; i++) {
-    const record = 12 + 16 * i;
-    tables.set(data.toString("latin1", record, record + 4), data.readUInt32BE(record + 8));
+    const record = SFNT_HEADER_BYTES + TABLE_RECORD_BYTES * i;
+    const tag = data.toString("latin1", record, record + 4);
+    const table = { offset: data.readUInt32BE(record + 8), length: data.readUInt32BE(record + 12) };
+    if (table.offset + table.length > data.length) throw damaged(`its table "${tag}" runs past the end of the file`);
+    tables.set(tag, table);
   }
   const os2 = tables.get("OS/2");
+  if (os2 !== undefined && os2.length < OS2_FS_TYPE_OFFSET + 2) throw damaged('its table "OS/2" is too short');
   // A font file with no OS/2 table carries no embedding restriction.
-  const fsType = os2 === undefined ? 0 : data.readUInt16BE(os2 + 8);
-  return { postScriptName: postScriptName(data, tables.get("name")), fsType };
+  const fsType = os2 === undefined ? 0 : data.readUInt16BE(os2.offset + OS2_FS_TYPE_OFFSET);
+  return { format: signature, postScriptName: postScriptName(data, tables.get("name")), fsType };
 }
 
-function postScriptName(data: Buffer, nameTable: number | undefined): string | undefined {
-  if (nameTable === undefined) return undefined;
-  const count = data.readUInt16BE(nameTable + 2);
-  const strings = nameTable + data.readUInt16BE(nameTable + 4);
+const damaged = (reason: string) => new NotAFontError(`a damaged font file: ${reason}`);
+
+function postScriptName(data: Buffer, table: Table | undefined): string | undefined {
+  if (table === undefined) return undefined;
+  const end = table.offset + table.length;
+  const tooShort = damaged('its table "name" is too short');
+  if (table.length < NAME_HEADER_BYTES) throw tooShort;
+  const count = data.readUInt16BE(table.offset + 2);
+  const strings = table.offset + data.readUInt16BE(table.offset + 4);
+  if (table.offset + NAME_HEADER_BYTES + NAME_RECORD_BYTES * count > end) throw tooShort;
   for (let i = 0; i < count; i++) {
-    const record = nameTable + 6 + 12 * i;
+    const record = table.offset + NAME_HEADER_BYTES + NAME_RECORD_BYTES * i;
     if (data.readUInt16BE(record + 6) !== POSTSCRIPT_NAME_ID) continue;
     const platform = data.readUInt16BE(record);
     const start = strings + data.readUInt16BE(record + 10);
-    const raw = data.subarray(start, start + data.readUInt16BE(record + 8));
+    const length = data.readUInt16BE(record + 8);
+    if (start + length > end) throw tooShort;
+    const raw = data.subarray(start, start + length);
     // Unicode and Windows names are UTF-16BE; a PostScript name is ASCII.
     if (platform === PLATFORM_UNICODE || platform === PLATFORM_WINDOWS) return Buffer.from(raw).swap16().toString("utf16le");
     if (platform === PLATFORM_MAC) return raw.toString("latin1");
