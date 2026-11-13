@@ -2,7 +2,9 @@ import type { Nodes, Paragraph, Root, RootContent } from "mdast";
 import remarkDirective from "remark-directive";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { checkFields, ComponentCheckError, type LocatedProblem, type SourceLocation } from "./check";
+import { FolioError } from "../errors";
+import { findRawHtml, formatRawHtml, type RawHtmlPlace } from "../raw-html";
+import { checkFields, formatProblem, type LocatedProblem, type SourceLocation } from "./check";
 import type { ComponentNode, MarkdownBody } from "./definition";
 import { fencedComponent } from "./fenced-block";
 import { componentOfForm, namesOfForm } from "./index";
@@ -12,16 +14,27 @@ import { componentOfForm, namesOfForm } from "./index";
 const parser = unified().use(remarkParse).use(remarkDirective);
 
 /**
- * Parses a document source and checks every named block and fenced component
- * block against its component's schema (D17). Returns the Markdown tree with each block replaced
- * by a checked component, or throws one ComponentCheckError with every problem.
+ * Parses a document source, rejects raw HTML (D15) and checks every named
+ * block and fenced component block against its component's schema (D17).
+ * Returns the Markdown tree with each block replaced by a checked component,
+ * or throws one SourceCheckError with every problem.
  */
 export function parseSource(markdown: string, file: string): Root {
   const tree = parser.parse(markdown);
+  // Before the replacement below: a checked component no longer exposes its body as children.
+  const rawHtml = findRawHtml(tree, file);
   const problems: LocatedProblem[] = [];
   replaceChildren(tree, markdown, file, problems);
-  if (problems.length > 0) throw new ComponentCheckError(problems);
+  if (problems.length > 0 || rawHtml.length > 0) throw new SourceCheckError(problems, rawHtml);
   return tree;
+}
+
+/** Fails a build. Its message holds one line per problem, in source order. */
+export class SourceCheckError extends FolioError {
+  constructor(problems: readonly LocatedProblem[], rawHtml: readonly RawHtmlPlace[]) {
+    const lines = [...problems.map((p) => ({ line: p.line, text: formatProblem(p) })), ...rawHtml.map((p) => ({ line: p.line, text: formatRawHtml(p) }))];
+    super(lines.sort((a, b) => a.line - b.line).map((l) => l.text).join("\n"));
+  }
 }
 
 function replaceChildren(node: Nodes, markdown: string, file: string, problems: LocatedProblem[]): void {
