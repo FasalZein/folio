@@ -84,6 +84,10 @@ function checkValue(rule: Field, value: unknown, path: FieldPath, data: DataFile
       // A YAML body reads 98 or true as a number or a yes/no value, not text.
       report(path, `${JSON.stringify(value)} is not text${typeof value === "number" || typeof value === "boolean" ? ` (write it in quotes: "${value}")` : ""}`);
       return undefined;
+    case "flag":
+      if (typeof value === "boolean") return value;
+      report(path, `${JSON.stringify(value)} is not true or false (write true or false, without quotes)`);
+      return undefined;
     case "list": {
       if (!Array.isArray(value)) {
         report(path, `${JSON.stringify(value)} is not a list (${expected(rule)})`);
@@ -118,6 +122,8 @@ function expected(rule: Field | ItemField): string {
       return `allowed: ${rule.values.join(", ")}`;
     case "text":
       return "text";
+    case "flag":
+      return "true or false";
     case "list":
       return `a list of items with the fields: ${Object.keys(rule.item).join(", ")}`;
   }

@@ -112,10 +112,10 @@ describe("folio describe", () => {
     }
   });
 
-  test("the stat row lists both of its variants, plain and ruled", () => {
+  test("the stat row lists its three variants, plain, ruled and tiles", () => {
     const run = folio("describe", "stat-row");
     expect(run.exitCode).toBe(0);
-    expect(run.stdout).toContain("variants: plain, ruled\n");
+    expect(run.stdout).toContain("variants: plain, ruled, tiles\n");
   });
 
   test(

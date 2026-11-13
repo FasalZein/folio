@@ -11,8 +11,11 @@ export type ChoiceField = { readonly kind: "choice"; readonly values: readonly [
 /** A field whose value is free text. A required text field cannot be empty. */
 export type TextField = { readonly kind: "text"; readonly required: boolean };
 
+/** A field whose value is true or false: a YAML yes/no value in a fenced body. */
+export type FlagField = { readonly kind: "flag"; readonly required: boolean };
+
 /** A field that can sit inside a list item. */
-export type ItemField = ChoiceField | TextField;
+export type ItemField = ChoiceField | TextField | FlagField;
 
 /**
  * A field whose value is a list of items, each with the same fields. A
@@ -30,7 +33,9 @@ type FieldValue<F extends Field> = F extends ChoiceField
   ? F["values"][number]
   : F extends TextField
     ? string
-    : F extends ListField
+    : F extends FlagField
+      ? boolean
+      : F extends ListField
       ? Array<FieldValues<F["item"]>>
       : never;
 
@@ -89,6 +94,12 @@ export type ComponentDefinition<S extends Schema, V extends string = string> = F
   schema: S;
   /** The variants the component allows. A style chooses one; a source does not (D26). */
   variants: readonly [V, ...V[]];
+  /**
+   * What each variant draws, when variants draw different fields of the same
+   * content (D10: the content is valid in every variant). `folio describe`
+   * prints one line per variant under the variants line.
+   */
+  variantHelp?: { readonly [K in NoInfer<V>]: string };
   renderers: { html: HtmlRenderer<S, V> };
 };
 

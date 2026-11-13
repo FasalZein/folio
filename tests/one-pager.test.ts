@@ -106,6 +106,25 @@ describe("one-pager", () => {
   );
 
   test(
+    "a one-pager with more stat row tiles than fit fails the overflow check and names a stat row",
+    () => {
+      const source = fixtureSource("long-tiles");
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      // Six rows of three lead tiles: the rows after the first few pass the bottom margin.
+      const rowLines = readFileSync(join(fixtures, "one-pager", "long-tiles.md"), "utf8")
+        .split("\n")
+        .flatMap((line, i) => (line === "```stat-row" ? [i + 1] : []));
+      expect(rowLines.length).toBe(6);
+      const failed = /^folio: build check "overflow" failed: page 1: component "stat-row" at line (\d+) passes the bottom margin by \d+\.\d mm$/m.exec(run.stderr);
+      expect(failed, run.stderr).not.toBeNull();
+      expect(rowLines.slice(1)).toContain(Number(failed?.[1]));
+      expect(existsSync(join(workDir, "long-tiles", "long-tiles"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "a grid of cards that does not fit the page fails the overflow check",
     () => {
       const source = fixtureSource("long-grid");
