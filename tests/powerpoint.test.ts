@@ -93,6 +93,9 @@ function themeValues(themeXml: string) {
   return { slots, heading: font("majorFont"), body: font("minorFont") };
 }
 
+/** The type role of each region of the cover and statement layouts (the slide grid in the specification). */
+const REGION_ROLES: Record<string, string> = { title: "display", subtitle: "body", statement: "title", body: "body" };
+
 type StyleFile = { roles: Record<string, string | { family: string }> };
 const readStyle = (path: string) => JSON.parse(readFileSync(path, "utf8")) as StyleFile;
 
@@ -206,6 +209,44 @@ describe("PowerPoint output", () => {
         expect({ part, faces: faces.filter((face) => !face.startsWith("+")) }).toEqual({ part, faces: [] });
         // Text uses the theme fonts by reference.
         expect(faces.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  test("D42, D73: every text body has autofit off and zero insets; each run has its role size times the slide type scale and line spacing in points", () => {
+    for (const [pkg, stylePath] of [[gulfPkg, gulfStyle], [harbourPkg, join(harbourStyle, "style.json")]] as const) {
+      const style = readStyle(stylePath);
+      const typeRole = (name: string) => style.roles[name] as unknown as { size: string; "line-height": number };
+      const bodyPt = Number(typeRole("body").size.replace(/pt$/, ""));
+      const scale = style.roles["slide-type-scale"] as unknown as number;
+      // A role size is in pt or in rem; rem is the print body size.
+      const sizePt = (role: string) => {
+        const size = typeRole(role).size;
+        return (size.endsWith("rem") ? Number(size.slice(0, -3)) * bodyPt : Number(size.replace(/pt$/, ""))) * scale;
+      };
+      for (const part of [...partsMatching(pkg, LAYOUT_PART), ...partsMatching(pkg, SLIDE_PART)]) {
+        const bodies = [...pkg[part]!.matchAll(/<p:txBody>([\s\S]*?)<\/p:txBody>/g)].map(([, body]) => body!);
+        expect(bodies.length).toBeGreaterThan(0);
+        for (const body of bodies) {
+          const bodyPr = body.match(/<a:bodyPr\b([^>]*)>([\s\S]*?)<\/a:bodyPr>/);
+          expect({ part, bodyPr: bodyPr?.[2] }).toEqual({ part, bodyPr: "<a:noAutofit/>" });
+          for (const inset of ["lIns", "tIns", "rIns", "bIns"]) expect({ part, inset, value: bodyPr![1]!.match(new RegExp(`${inset}="(\\d+)"`))?.[1] }).toEqual({ part, inset, value: "0" });
+        }
+      }
+      for (const slide of slideParts(pkg)) {
+        for (const [, sp] of pkg[slide]!.matchAll(/<p:sp>([\s\S]*?)<\/p:sp>/g)) {
+          const region = sp!.match(/<p:cNvPr id="\d+" name="([^"]*)"/)![1]!;
+          const role = REGION_ROLES[region]!;
+          for (const [, p] of sp!.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)) {
+            if (!p!.includes("<a:t>")) continue;
+            // sz and spcPts are hundredths of a point.
+            const spacing = Number(p!.match(/<a:lnSpc><a:spcPts val="(\d+)"\/><\/a:lnSpc>/)?.[1]) / 100;
+            const sizes = [...p!.matchAll(/<a:rPr\b[^>]*\bsz="(\d+)"/g)].map(([, sz]) => Number(sz) / 100);
+            expect(sizes.length).toBeGreaterThan(0);
+            for (const size of sizes) expect(size).toBeCloseTo(sizePt(role), 1);
+            expect(spacing).toBeCloseTo(sizePt(role) * typeRole(role)["line-height"], 1);
+          }
+        }
       }
     }
   });
