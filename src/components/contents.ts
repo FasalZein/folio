@@ -92,6 +92,8 @@ export const contents = defineComponent({
 .contents-link { display: flex; align-items: baseline; gap: var(--space-2); color: var(--ink); text-decoration: none; }
 .contents-leader { flex: 1 1 auto; border-bottom: var(--line-weight) dotted var(--muted); }
 .contents-page { font-variant-numeric: tabular-nums lining-nums; }
+/* A browser window has no pages, so the HTML file shows only the linked entries: no leader, no page number. */
+@media screen { .contents-leader, .contents-page { display: none; } }
 `,
     },
   },
