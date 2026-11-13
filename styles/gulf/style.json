@@ -15,7 +15,9 @@
     }
   ],
   "variants": {
-    "stat-row": "plain"
+    "stat-row": "plain",
+    "label": "bracket",
+    "mark": "grey-part"
   },
   "roles": {
     "paper": "#f3f4f5",

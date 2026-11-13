@@ -17,6 +17,7 @@ export class UnknownComponentError extends FolioError {
 const FORM_TEXT: Record<ComponentForm, string> = {
   "named-block": "named block: :::name{field=\"value\"} Markdown text :::",
   fenced: "fenced block: a code fence tagged with the name, holding a YAML data body",
+  inline: "inline: :name[words], placed as the purpose says; no {attributes}",
 };
 
 /** One line per component: "name (form): purpose". */
@@ -31,8 +32,8 @@ export function describeComponent(name: string): string {
   return [
     `${definition.name}: ${definition.purpose}`,
     `form: ${FORM_TEXT[definition.form]}`,
-    "fields:",
-    ...fieldLines(definition.schema, "  "),
+    // An inline component (#29) has no fields: its words are its content.
+    ...(Object.keys(definition.schema).length === 0 ? ["fields: none"] : ["fields:", ...fieldLines(definition.schema, "  ")]),
     ...(definition.form === "fenced" && hasTextField(definition.schema) ? [`data: ${REFERENCE_HELP}`] : []),
     `variants: ${definition.variants.join(", ")}`,
     "example:",
@@ -75,6 +76,8 @@ function exampleSource(definition: ComponentDefinition<Schema>): string {
       const fence = ":".repeat(inner + 1);
       return `${fence}${definition.name}{${attributes}}\n${body}\n${fence}`;
     }
+    case "inline":
+      return definition.example.body;
     case "fenced":
       return `\`\`\`${definition.name}\n${stringify(definition.example.fields)}\`\`\``;
   }

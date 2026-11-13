@@ -6,7 +6,7 @@ import type { DataFile } from "./data-file";
 import { rejectNotes } from "./notes";
 import { findRawHtml } from "./raw-html";
 import { findAddressProblems } from "./source-addresses";
-import { isSlideLayoutName, regionsOf, SLIDE_LAYOUT_NAMES, type RegionName, type SlideLayoutName } from "./slide-layouts";
+import { isSlideLayoutName, regionsOf, SLIDE_LAYOUT_NAMES, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
 
 // D19: a deck is its own file; each slide names a layout. The source forms
 // are ones the parser already reads (D16), so none can be taken for prose and
@@ -26,6 +26,12 @@ import { isSlideLayoutName, regionsOf, SLIDE_LAYOUT_NAMES, type RegionName, type
 /** The leaf directive that starts a slide, and its one attribute. */
 const SLIDE = "slide";
 const LAYOUT_ATTRIBUTE = "layout";
+/**
+ * Ticket #29: a slide title region is a region set in the display or title
+ * role (the cover's title, the statement). Its paragraphs are the slide title,
+ * so a label may stand above them and a mark may stand in them.
+ */
+const TITLE_ROLES: ReadonlySet<TypeRoleName> = new Set(["display", "title"]);
 /** The named block that holds a slide's speaker notes. */
 const NOTES = "notes";
 
@@ -107,7 +113,8 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
       checkNoAttributes(node, `region "${name}"`, (reason) => reportOnSlide(slide, lineOf(node), reason));
       // D63: notes print at the end of a flow document; a slide region takes none.
       structure.push(...rejectNotes(node, markdown, file, "deck"));
-      const checked = checkComponents(node, markdown, file, data);
+      const titleRegion = TITLE_ROLES.has(regionsOf(slide.layout).find(([region]) => region === name)?.[1].role ?? "body");
+      const checked = checkComponents(node, markdown, file, data, { titleRegion });
       components.problems.push(...checked.problems, ...checkGrids(node, file));
       components.references.push(...checked.references);
       slide.regions.set(name, { name, line: lineOf(node), body: node.children });

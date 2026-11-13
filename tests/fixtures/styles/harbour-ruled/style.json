@@ -90,6 +90,8 @@
     "page-margin-left": "20mm"
   },
   "variants": {
-    "stat-row": "ruled"
+    "stat-row": "ruled",
+    "label": "bracket",
+    "mark": "grey-part"
   }
 }

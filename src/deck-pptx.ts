@@ -117,6 +117,8 @@ function layoutSpec(layout: SlideLayoutName, style: Style, theme: DeckTheme): La
 function inlineText(node: Nodes): string {
   if (node.type === "text" || node.type === "inlineCode") return node.value;
   if (node.type === "break") return " ";
+  // An inline component (a mark, #29) holds its words in its body; until #43 styles it, they are plain words.
+  if (node.type === "folioComponent") return node.content.body.map(inlineText).join("");
   return "children" in node ? node.children.map(inlineText).join("") : "";
 }
 
