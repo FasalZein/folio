@@ -1,6 +1,8 @@
 import { chromium, type Page } from "playwright";
 import { COVER_CLASS } from "./components/cover";
+import { DIAGRAM_ATTRIBUTE, DIAGRAM_LABEL_CLASS } from "./diagram";
 import { loadDocument } from "./offline-page";
+import { ROLES } from "./roles";
 import type { DocumentType } from "./document-types";
 import { COMPONENT_ATTRIBUTE, REGION_ATTRIBUTE, SLIDE_ATTRIBUTE, SOURCE_LINE_ATTRIBUTE } from "./source-marks";
 import type { Style } from "./style";
@@ -40,9 +42,24 @@ export type FixedPage = {
 /** What an author calls one fixed page: a page, or a slide of a deck. */
 export type FixedPageUnit = "page" | "slide";
 
+/**
+ * D66: the smallest text of one drawn diagram, when it is smaller than the
+ * style's smallest type role: the component, its source line, the words, and
+ * both sizes in CSS pixels.
+ */
+export type SmallDiagramText = { file: string; component: string; line: number | undefined; text: string; sizePx: number; smallestRole: string; smallestPx: number };
+
+/**
+ * T3, D22: one diagram text that does not fit its place: a text box that
+ * runs past the diagram's content box, or a grid label wider than the grid
+ * cells it labels. The reason is the rest of the sentence after the text.
+ */
+export type DiagramMisfit = { file: string; component: string; line: number | undefined; text: string; reason: string };
+
 /** What the build checks know about the page layout: flow pages are not measured. */
 /** A flow document is not measured, except its fixed full pages (D22): the cover (#31). */
-export type PageLayout = { model: "flow"; pages: FixedPage[] } | { model: "fixed"; unit: FixedPageUnit; pages: FixedPage[] };
+/** Every document's diagrams are measured for their text size (D66); absent when it has none. */
+export type PageLayout = ({ model: "flow"; pages: FixedPage[] } | { model: "fixed"; unit: FixedPageUnit; pages: FixedPage[] }) & { diagramText?: SmallDiagramText[]; diagramFit?: DiagramMisfit[] };
 
 /**
  * The fixed pages of a document: every element that matches pageRoots holds
@@ -119,13 +136,14 @@ const BLOCK_NAMES: Record<string, string> = {
 
 /**
  * The layout of a fixed-page document, measured page by page in the layout
- * that print uses. A flow document is not measured (D22: Chrome breaks its
+ * that print uses, and the text size of every diagram (D66). file is the
+ * source path, for the diagram text problems. A flow document is not measured (D22: Chrome breaks its
  * pages).
  */
-export async function measureLayout(html: string, type: DocumentType, style: Style): Promise<PageLayout> {
+export async function measureLayout(html: string, type: DocumentType, style: Style, file: string): Promise<PageLayout> {
   const flow = type.pageModel === "flow";
-  // A flow document with no cover has nothing to measure: no Chrome launch.
-  if (flow && !html.includes(`class="${COVER_CLASS}"`)) return { model: "flow", pages: [] };
+  // A flow document with no cover and no diagram has nothing to measure: no Chrome launch.
+  if (flow && !html.includes(`class="${COVER_CLASS}"`) && !html.includes(`${DIAGRAM_ATTRIBUTE}=`)) return { model: "flow", pages: [] };
   const r = style.roles;
   const { widthMm, heightMm } = type.pageSize;
   const deck = type.name === "deck";
@@ -141,13 +159,131 @@ export async function measureLayout(html: string, type: DocumentType, style: Sty
     // Print lays the page out at the content area's width; the screen at the
     // viewport's. A scrollbar would take width from the layout.
     await page.addStyleTag({ content: `html { width: ${width}; scrollbar-width: none; }` });
+    // A diagram places its node names when its width changes (src/diagram.ts
+    // PLACE_NAMES, on resize); the new html width fires no resize event, so
+    // send one: the names are then placed at the printed width, as in the PDF.
+    // Stryker disable next-line all: the evaluate function runs in Chrome, which lacks Stryker's mutant switch.
+    await page.evaluate(() => (globalThis as unknown as EventTarget).dispatchEvent(new Event("resize")));
     const pages = await measureFixedPages(page, { pageRoots: flow ? COVER_ROOTS : deck ? SLIDE_ROOTS : ONE_PAGE_ROOT, width, height });
+    const diagramText = (await measureDiagramText(page)).map((small) => ({ ...small, file }));
+    const diagramFit = (await measureDiagramFit(page)).map((misfit) => ({ ...misfit, file }));
     checkRequests();
-    if (flow) return { model: "flow", pages };
-    return { model: "fixed", unit: deck ? "slide" : "page", pages };
+    if (flow) return { model: "flow", pages, diagramText, diagramFit };
+    return { model: "fixed", unit: deck ? "slide" : "page", pages, diagramText, diagramFit };
   } finally {
     await browser.close();
   }
+}
+
+const TYPE_ROLES = Object.entries(ROLES)
+  .filter(([, kind]) => kind === "type")
+  .map(([role]) => role);
+
+/**
+ * D66: the smallest text of each diagram on a loaded Chrome page, for each
+ * diagram whose text is smaller than the smallest type role. The role sizes
+ * are read in the diagram's place, so a deck reads its slide sizes (D73).
+ * Call it after measureFixedPages, which waits for the fonts.
+ */
+async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "file">[]> {
+  // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
+  return page.evaluate(
+    ({ diagramAttribute, componentAttribute, lineAttribute, typeRoles }) => {
+      type El = { nodeType: number; textContent: string | null; parentElement: El | null; childNodes: Iterable<El>; style: { cssText: string }; getAttribute(name: string): string | null; closest(selector: string): El | null; appendChild(child: El): void; remove(): void; querySelectorAll(selector: string): Iterable<El> };
+      const { document, getComputedStyle } = globalThis as unknown as { document: { querySelectorAll(selector: string): Iterable<El>; createElement(tag: "span"): El }; getComputedStyle(el: El): { fontSize: string } };
+      // Sub-pixel rounding of a computed size is not a smaller size.
+      const TOLERANCE_PX = 0.01;
+      const TEXT_NODE = 3;
+      const found: Omit<SmallDiagramText, "file">[] = [];
+      for (const diagram of document.querySelectorAll(`[${diagramAttribute}]`)) {
+        const sizes = typeRoles.map((role) => {
+          const probe = document.createElement("span");
+          probe.style.cssText = `font-size: var(--${role}-size);`;
+          diagram.appendChild(probe);
+          const px = parseFloat(getComputedStyle(probe).fontSize);
+          probe.remove();
+          return { role, px };
+        });
+        const smallest = sizes.reduce((a, b) => (b.px < a.px ? b : a));
+        let worst: { text: string; px: number } | undefined;
+        // The diagram's script (src/diagram.ts) is not text on the page.
+        for (const el of [diagram, ...diagram.querySelectorAll("*:not(script)")]) {
+          for (const node of el.childNodes) {
+            const text = node.nodeType === TEXT_NODE ? (node.textContent ?? "").trim() : "";
+            if (text === "") continue;
+            const px = parseFloat(getComputedStyle(el).fontSize);
+            if (worst === undefined || px < worst.px) worst = { text, px };
+          }
+        }
+        if (worst === undefined || worst.px >= smallest.px - TOLERANCE_PX) continue;
+        const component = diagram.closest(`[${componentAttribute}]`);
+        const line = Number(component?.getAttribute(lineAttribute));
+        found.push({ component: component?.getAttribute(componentAttribute) ?? "diagram", line: Number.isInteger(line) && line > 0 ? line : undefined, text: worst.text, sizePx: worst.px, smallestRole: smallest.role, smallestPx: smallest.px });
+      }
+      return found;
+    },
+    { diagramAttribute: DIAGRAM_ATTRIBUTE, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, typeRoles: TYPE_ROLES },
+  );
+  // Stryker restore all
+}
+
+/**
+ * T3, D22, D66: the diagram texts that do not fit their place, measured in
+ * the layout that print uses (the page is as wide as its printed column).
+ * A text box past the diagram's content box would make Chrome shrink the
+ * whole printed page to fit, under every type role, and still cut the text;
+ * a grid label wider than its cells runs into the next label. Vertical fit
+ * in a deck region is the overflow check's. Call it after measureFixedPages,
+ * which waits for the fonts (and so for the diagram's name placement).
+ */
+async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file">[]> {
+  // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
+  return page.evaluate(
+    ({ diagramAttribute, componentAttribute, lineAttribute, labelClass }) => {
+      type Rect = { left: number; right: number; width: number };
+      type El = { nodeType: number; textContent: string | null; childNodes: Iterable<El>; classList: { contains(name: string): boolean }; getAttribute(name: string): string | null; closest(selector: string): El | null; querySelectorAll(selector: string): Iterable<El>; getBoundingClientRect(): Rect };
+      const { document, getComputedStyle } = globalThis as unknown as {
+        document: { querySelectorAll(selector: string): Iterable<El>; createRange(): { selectNodeContents(node: El): void; getBoundingClientRect(): Rect } };
+        getComputedStyle(el: El): { paddingLeft: string; paddingRight: string };
+      };
+      // Sub-pixel rounding is not a misfit.
+      const TOLERANCE_PX = 0.5;
+      const TEXT_NODE = 3;
+      const range = document.createRange();
+      const found: Omit<DiagramMisfit, "file">[] = [];
+      for (const diagram of document.querySelectorAll(`[${diagramAttribute}]`)) {
+        const component = diagram.closest(`[${componentAttribute}]`);
+        const line = Number(component?.getAttribute(lineAttribute));
+        const where = { component: component?.getAttribute(componentAttribute) ?? "diagram", line: Number.isInteger(line) && line > 0 ? line : undefined };
+        const box = diagram.getBoundingClientRect();
+        const style = getComputedStyle(diagram);
+        const start = box.left + parseFloat(style.paddingLeft);
+        const end = box.right - parseFloat(style.paddingRight);
+        // Labels that are too wide repeat along the grid: one problem names the first and the count.
+        const wideLabels: { text: string; width: number; cell: number }[] = [];
+        // The diagram's script (src/diagram.ts) is not text on the page.
+        for (const el of diagram.querySelectorAll("*:not(script)")) {
+          for (const node of el.childNodes) {
+            const text = node.nodeType === TEXT_NODE ? (node.textContent ?? "").trim() : "";
+            if (text === "") continue;
+            range.selectNodeContents(node);
+            const ink = range.getBoundingClientRect();
+            const past = Math.max(start - ink.left, ink.right - end);
+            if (past > TOLERANCE_PX) found.push({ ...where, text, reason: `runs ${past.toFixed(1)} px past the diagram's edge; give it a shorter text or the diagram more room` });
+            else if (el.classList.contains(labelClass) && ink.width > el.getBoundingClientRect().width + TOLERANCE_PX) wideLabels.push({ text, width: ink.width, cell: el.getBoundingClientRect().width });
+          }
+        }
+        const first = wideLabels[0];
+        if (first !== undefined) {
+          const more = wideLabels.length > 1 ? ` (and ${wideLabels.length - 1} more labels)` : "";
+          found.push({ ...where, text: first.text, reason: `is ${first.width.toFixed(1)} px wide, wider than its ${first.cell.toFixed(1)} px on the grid${more}; give the diagram fewer columns or more room` });
+        }
+      }
+      return found;
+    },
+    { diagramAttribute: DIAGRAM_ATTRIBUTE, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, labelClass: DIAGRAM_LABEL_CLASS },
+  );
+  // Stryker restore all
 }
 
 /**

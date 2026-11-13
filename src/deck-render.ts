@@ -13,13 +13,18 @@ import type { Style } from "./style";
 // Speaker notes are left out: they are plain data for the PowerPoint renderer.
 // Deck page furniture: none yet (ticket #16).
 
-/** A grid box as CSS: shares of the slide, so the box follows the page size. */
-function boxStyle(box: GridBox): string {
+/**
+ * A grid box as CSS: shares of the slide, so the box follows the page size.
+ * --region-height is the box height as a length: a diagram scales its text
+ * to fill the region (D66, src/diagram.ts), and CSS has no share of a
+ * height that a font size can use.
+ */
+function boxStyle(box: GridBox, slideHeightMm: number): string {
   const share = (n: number, of: number) => `${((n / of) * 100).toFixed(4)}%`;
-  return `left: ${share(box.x, STAGE.width)}; top: ${share(box.y, STAGE.height)}; width: ${share(box.width, STAGE.width)}; height: ${share(box.height, STAGE.height)};`;
+  return `left: ${share(box.x, STAGE.width)}; top: ${share(box.y, STAGE.height)}; width: ${share(box.width, STAGE.width)}; height: ${share(box.height, STAGE.height)}; --region-height: ${((box.height / STAGE.height) * slideHeightMm).toFixed(4)}mm;`;
 }
 
-async function slideElement(slide: Slide): Promise<Element> {
+async function slideElement(slide: Slide, slideHeightMm: number): Promise<Element> {
   const roles = new Map<string, Region>(regionsOf(slide.layout));
   const regions: Element[] = [];
   for (const region of slide.regions) {
@@ -30,7 +35,7 @@ async function slideElement(slide: Slide): Promise<Element> {
     regions.push({
       type: "element",
       tagName: "div",
-      properties: { className: ["region", `region-${definition.role}`], dataRegion: region.name, dataSourceLine: region.line, style: boxStyle(definition.box) },
+      properties: { className: ["region", `region-${definition.role}`], dataRegion: region.name, dataSourceLine: region.line, style: boxStyle(definition.box, slideHeightMm) },
       children: html.children.filter((child): child is Element => child.type === "element"),
     });
   }
@@ -93,7 +98,7 @@ body { padding: var(--space-6) 0; }
 
 /** Turns a checked deck into a complete HTML page in the given style: one page per slide. */
 export async function renderDeck(deck: Deck, style: Style, frontMatter: FrontMatter): Promise<string> {
-  const tree: HastRoot = { type: "root", children: await Promise.all(deck.slides.map(slideElement)) };
+  const tree: HastRoot = { type: "root", children: await Promise.all(deck.slides.map((slide) => slideElement(slide, frontMatter.type.pageSize.heightMm))) };
   return `<!doctype html>
 <html>
 <head>

@@ -53,6 +53,10 @@ function fieldLines(fields: { readonly [field: string]: Field }, indent: string)
         return [head];
       case "flag":
         return [`${head}, true or false`];
+      case "month":
+        return [`${head}, written YYYY-MM`];
+      case "text-list":
+        return [`${head}, one line of text per entry`];
       case "list":
         return [`${head}, each item has:`, ...fieldLines(field.item, `${indent}  `)];
     }
