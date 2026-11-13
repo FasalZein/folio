@@ -15,7 +15,7 @@ export const STAGE = { width: 1920, height: 1080 } as const;
 /** A box on the slide grid, in grid units from the top left corner. */
 export type GridBox = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 
-/** The roles whose value is a type (src/roles.ts). */
+/** The roles whose value is a type (src/roles.ts). On a slide each is scaled by the slide type scale (D73). */
 export type TypeRoleName = Extract<RoleName, "display" | "title" | "heading" | "body" | "label" | "number">;
 
 /**
