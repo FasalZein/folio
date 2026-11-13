@@ -155,7 +155,7 @@ describe("one-pager", () => {
       // The page text is in a host font, so the fonts embedded check fails too; this test reads only the page count line.
       const onePager = builtDocumentType("one-pager");
       if (onePager === undefined) throw new Error("one-pager is a built document type");
-      await expect(checkPdf(new Uint8Array(pdf), onePager, loadStyle("gulf"), { model: "fixed", unit: "page", pages: [{ line: undefined, overflow: undefined }] })).rejects.toThrow(
+      await expect(checkPdf(new Uint8Array(pdf), onePager, loadStyle("gulf"), { model: "fixed", unit: "page", pages: [{ line: undefined, overflow: undefined }] }, [])).rejects.toThrow(
         /^build check "page count" failed: the PDF has 2 pages, expected exactly 1 for document type one-pager \(fixed pages\)$/m,
       );
     },
