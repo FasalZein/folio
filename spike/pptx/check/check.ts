@@ -3,18 +3,24 @@
 // .pptx and asserts on the package XML. Expected values come from the style files, the
 // content files, the region definition (src/regions.ts) and the role tables below, never
 // from the library output.
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { unzipSync, strFromU8 } from "fflate";
 import { DOMParser, type Element, type Document } from "@xmldom/xmldom";
-import { LAYOUTS, LAYOUT_NAMES, STAGE, type Region } from "../src/regions";
+import { DATA_FRAMES, DATA_LAYOUTS, DATA_LAYOUT_NAMES, LAYOUTS, LAYOUT_NAMES, STAGE, type Rect, type Region } from "../src/regions";
 
 const NS = {
   a: "http://schemas.openxmlformats.org/drawingml/2006/main",
   p: "http://schemas.openxmlformats.org/presentationml/2006/main",
   rel: "http://schemas.openxmlformats.org/package/2006/relationships",
+  c: "http://schemas.openxmlformats.org/drawingml/2006/chart",
+  r: "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+  ss: "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
 };
+// The four content layouts and the two data slide layouts (folio #4), by name.
+const ALL_LAYOUTS: Record<string, readonly Region[]> = { ...LAYOUTS, ...DATA_LAYOUTS };
+const ALL_LAYOUT_NAMES = [...LAYOUT_NAMES, ...DATA_LAYOUT_NAMES];
 
 // The contract: which colour role fills which theme slot (folio #1).
 const SLOT_ROLE = {
@@ -37,7 +43,9 @@ const EMU_PER_POINT = 12700;
 const LINE_HEIGHT_RATIO = 1.2;
 // Embedded OpenType header: Version at byte 8, MagicNumber 0x504C at byte 34 (little-endian).
 const EOT_VERSION = 0x00020001, EOT_MAGIC = 0x504c;
+// Content slides (from content/<style>.json, also in the HTML), then the table and chart slides.
 const SLIDE_COUNT = 4;
+const DATA_SLIDE_LAYOUTS = ["dataTable", "dataChart"] as const;
 
 // Office 2013+ default theme palette (dk1/lt1 are sysClr windowText/window).
 const OFFICE_DEFAULT: Record<string, string> = {
@@ -70,6 +78,8 @@ const relTargets = (pkg: Pkg, relsPart: string, typeSuffix: string): string[] =>
     .filter((r) => r.getAttribute("Type")!.endsWith(`/${typeSuffix}`))
     .map((r) => r.getAttribute("Target")!);
 const resolve = (fromDir: string, target: string) => {
+  // An absolute target is a part name from the package root (pptx-ts writes chart targets this way).
+  if (target.startsWith("/")) return target.slice(1);
   const parts = fromDir.split("/");
   for (const seg of target.split("/")) seg === ".." ? parts.pop() : parts.push(seg);
   return parts.join("/");
@@ -159,7 +169,7 @@ function checkTheme(pkg: Pkg, style: any): string {
 }
 
 /** Returns a geometry signature per layout, to compare across styles. */
-function checkDeck(name: string, pptxPath: string, style: any, content: any): string {
+function checkDeck(name: string, pptxPath: string, style: any, content: any, data: any): string {
   console.log(`\n# ${name}.pptx`);
   const pkg: Pkg = unzipSync(new Uint8Array(readFileSync(pptxPath)));
   checkTheme(pkg, style);
@@ -185,7 +195,8 @@ function checkDeck(name: string, pptxPath: string, style: any, content: any): st
 
   // Theme reference rule (D44 b): layout and slide parts name no literal colour and no font family.
   const literalColours: string[] = [], literalFonts: string[] = [];
-  for (const part of [...layoutParts, ...slideParts]) {
+  const chartParts = partsMatching(pkg, /^ppt\/charts\/chart\d+\.xml$/);
+  for (const part of [...layoutParts, ...slideParts, ...chartParts]) {
     const doc = xml(pkg, part);
     for (const tag of ["srgbClr", "sysClr", "scrgbClr", "hslClr", "prstClr"]) for (const el of all(doc, NS.a, tag)) literalColours.push(`${part}:${tag}=${el.getAttribute("val")}`);
     for (const tag of ["latin", "ea", "cs", "sym"]) for (const el of all(doc, NS.a, tag)) {
@@ -193,8 +204,8 @@ function checkDeck(name: string, pptxPath: string, style: any, content: any): st
       if (!face.startsWith("+")) literalFonts.push(`${part}:${tag}=${face}`);
     }
   }
-  expect(literalColours.length === 0, `layout and slide parts hold no literal colour ${literalColours.slice(0, 5).join(" ")}`);
-  expect(literalFonts.length === 0, `layout and slide parts hold no literal font name, only theme refs ${literalFonts.slice(0, 5).join(" ")}`);
+  expect(literalColours.length === 0, `layout, slide and chart parts (${chartParts.length} chart) hold no literal colour ${literalColours.slice(0, 5).join(" ")}`);
+  expect(literalFonts.length === 0, `layout, slide and chart parts hold no literal font name, only theme refs ${literalFonts.slice(0, 5).join(" ")}`);
 
   // Layouts: each named layout of the region definition, with one placeholder per region.
   const layoutByName = new Map<string, string>();
@@ -203,7 +214,7 @@ function checkDeck(name: string, pptxPath: string, style: any, content: any): st
   const masterLayouts = all(xml(pkg, relsOf(masters[0]!)), NS.rel, "Relationship")
     .filter((r) => masterLayoutIds.has(r.getAttribute("Id"))).map((r) => resolve("ppt/slideMasters", r.getAttribute("Target")!));
   const signature: string[] = [];
-  for (const layout of LAYOUT_NAMES) {
+  for (const layout of ALL_LAYOUT_NAMES) {
     const part = layoutByName.get(layout);
     expect(!!part && masterLayouts.includes(part), `layout "${layout}" exists and the master lists it (${part})`);
     if (!part) continue;
@@ -211,7 +222,7 @@ function checkDeck(name: string, pptxPath: string, style: any, content: any): st
     const bgClr = first(first(doc, NS.p, "bg") ?? doc, NS.a, "schemeClr")?.getAttribute("val");
     expect(bgClr === ROLE_SCHEME.paper, `${layout}: background is theme colour ${bgClr}, want ${ROLE_SCHEME.paper} (paper)`);
     const phs = placeholders(doc);
-    const regions = LAYOUTS[layout];
+    const regions = ALL_LAYOUTS[layout]!;
     expect(phs.length === regions.length, `${layout}: ${phs.length} placeholders for ${regions.length} regions`);
     const idxs = expectedIdx(regions);
     for (const [i, r] of regions.entries()) {
@@ -245,8 +256,9 @@ function checkDeck(name: string, pptxPath: string, style: any, content: any): st
   }
 
   // Slides: the content's slides in order, all text in placeholders of the slide's layout.
-  expect(slideParts.length === SLIDE_COUNT && content.slides.length === SLIDE_COUNT, `${slideParts.length} slides, content has ${content.slides.length}, want ${SLIDE_COUNT}`);
-  for (const [i, part] of slideParts.entries()) {
+  const wantSlides = SLIDE_COUNT + DATA_SLIDE_LAYOUTS.length;
+  expect(slideParts.length === wantSlides && content.slides.length === SLIDE_COUNT, `${slideParts.length} slides (content has ${content.slides.length}, plus table and chart), want ${wantSlides}`);
+  for (const [i, part] of slideParts.slice(0, SLIDE_COUNT).entries()) {
     const want = content.slides[i];
     const layoutPart = resolve(dirOf(part), relTargets(pkg, relsOf(part), "slideLayout")[0]!);
     const layoutName = one(xml(pkg, layoutPart), NS.p, "cSld").getAttribute("name");
@@ -274,7 +286,149 @@ function checkDeck(name: string, pptxPath: string, style: any, content: any): st
       }
     }
   }
+  checkDataSlides(pkg, slideParts.slice(SLIDE_COUNT), style, data, emuPerPx);
   return signature.join("\n");
+}
+
+// ---- Data slides (folio #4): native table and native bar chart with an embedded workbook.
+
+/** Resolves a scheme colour on a slide or chart to its hex value: colour map of the master, then the theme slot. */
+function schemeResolver(pkg: Pkg): (val: string | null | undefined) => string {
+  const clrMap = one(xml(pkg, "ppt/slideMasters/slideMaster1.xml"), NS.p, "clrMap");
+  const scheme = one(xml(pkg, "ppt/theme/theme1.xml"), NS.a, "clrScheme");
+  return (val) => {
+    if (!val) return "(none)";
+    const slot = clrMap.getAttribute(val) || val;
+    const slotEl = first(scheme, NS.a, slot);
+    return (slotEl && first(slotEl, NS.a, "srgbClr")?.getAttribute("val")?.toUpperCase()) ?? `(unresolved ${val})`;
+  };
+}
+/** The scheme colour of the first a:solidFill directly under el (not inside nested borders or runs). */
+const directFill = (el: Element | undefined) => {
+  const fill = el && Array.from(el.childNodes).find((n): n is Element => (n as Element).localName === "solidFill");
+  return fill && first(fill, NS.a, "schemeClr")?.getAttribute("val");
+};
+const frameOf = (el: Element) => {
+  const off = first(el, NS.a, "off"), ext = first(el, NS.a, "ext");
+  return `${off?.getAttribute("x")},${off?.getAttribute("y")},${ext?.getAttribute("cx")},${ext?.getAttribute("cy")}`;
+};
+const emuFrame = (r: Rect, emuPerPx: number) => [r.x, r.y, r.w, r.h].map((v) => Math.round(v * emuPerPx)).join(",");
+
+/** Cell values of one sheet of an .xlsx, by reference (A1 ...): shared strings resolved, numbers as text. */
+function workbookCells(xlsx: Pkg, sheetName: string): Map<string, string> {
+  const wb = xml(xlsx, "xl/workbook.xml");
+  const sheet = all(wb, NS.ss, "sheet").find((s) => s.getAttribute("name") === sheetName);
+  const rid = sheet?.getAttributeNS(NS.r, "id");
+  const target = all(xml(xlsx, "xl/_rels/workbook.xml.rels"), NS.rel, "Relationship").find((r) => r.getAttribute("Id") === rid)?.getAttribute("Target");
+  if (!target) throw new Error(`workbook has no sheet "${sheetName}"`);
+  const strings = xlsx["xl/sharedStrings.xml"] ? all(xml(xlsx, "xl/sharedStrings.xml"), NS.ss, "si").map((si) => all(si, NS.ss, "t").map((t) => t.textContent ?? "").join("")) : [];
+  const cells = new Map<string, string>();
+  for (const c of all(xml(xlsx, resolve("xl", target)), NS.ss, "c")) {
+    const v = first(c, NS.ss, "v")?.textContent ?? first(c, NS.ss, "t")?.textContent ?? "";
+    cells.set(c.getAttribute("r")!, c.getAttribute("t") === "s" ? strings[Number(v)]! : v);
+  }
+  return cells;
+}
+/** Expands a one-row or one-column reference like Sheet1!$B$2:$B$5 into its sheet name and cell names. */
+function expandRef(f: string): { sheet: string; cells: string[] } {
+  const m = /^(.+)!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$/.exec(f.trim());
+  if (!m) throw new Error(`cannot read reference ${f}`);
+  const col = (s: string) => [...s].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  const name = (c: number) => { let s = ""; for (; c > 0; c = Math.floor((c - 1) / 26)) s = String.fromCharCode(65 + ((c - 1) % 26)) + s; return s; };
+  const [c1, r1] = [col(m[2]!), Number(m[3])];
+  const [c2, r2] = m[4] ? [col(m[4]), Number(m[5])] : [c1, r1];
+  const cells: string[] = [];
+  for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) cells.push(`${name(c)}${r}`);
+  return { sheet: m[1]!.replace(/^'|'$/g, ""), cells };
+}
+const cacheValues = (el: Element | undefined) => (el ? all(el, NS.c, "pt").map((p) => first(p, NS.c, "v")?.textContent ?? "") : []);
+
+/** The table slide and the chart slide: text and numbers equal the data file, colours resolve to the style's roles. */
+function checkDataSlides(pkg: Pkg, parts: string[], style: any, data: any, emuPerPx: number) {
+  const hex = schemeResolver(pkg);
+  const role = (r: string) => style.colours[r].toUpperCase();
+  const [tablePart, chartSlidePart] = parts;
+  for (const [i, part] of parts.entries()) {
+    const layoutPart = resolve(dirOf(part), relTargets(pkg, relsOf(part), "slideLayout")[0]!);
+    const layoutName = one(xml(pkg, layoutPart), NS.p, "cSld").getAttribute("name");
+    const title = placeholders(xml(pkg, part)).find((p) => p.type === "title")?.text;
+    const wantTitle = i === 0 ? data.titles.table : data.titles.chart;
+    expect(layoutName === DATA_SLIDE_LAYOUTS[i] && title === wantTitle, `${part}: layout "${layoutName}" (want ${DATA_SLIDE_LAYOUTS[i]}), title from the data file`);
+  }
+
+  // Table: a:tbl of real cells; header row = category header and series names, one row per category.
+  const tdoc = xml(pkg, tablePart!);
+  const frames = all(tdoc, NS.p, "graphicFrame").filter((g) => first(g, NS.a, "tbl"));
+  expect(frames.length === 1, `table slide holds ${frames.length} graphic frame with a:tbl, want 1`);
+  if (frames.length !== 1) return;
+  expect(frameOf(frames[0]!) === emuFrame(DATA_FRAMES.dataTable, emuPerPx), `table frame ${frameOf(frames[0]!)} = region ${emuFrame(DATA_FRAMES.dataTable, emuPerPx)}`);
+  const rows = all(frames[0]!, NS.a, "tr").map((tr) => all(tr, NS.a, "tc"));
+  const wantRows = [[data.categoryHeader, ...data.series.map((s: any) => s.name)], ...data.categories.map((c: string, i: number) => [c, ...data.series.map((s: any) => String(s.values[i]))])];
+  const gotText = rows.map((r) => r.map((tc) => all(tc, NS.a, "t").map((t) => t.textContent ?? "").join("")));
+  expect(JSON.stringify(gotText) === JSON.stringify(wantRows), `table cells (${rows.length} rows by ${rows[0]?.length} columns) hold the data file text ${JSON.stringify(gotText)}`);
+  const t = style.table;
+  const cellProblems: string[] = [];
+  for (const [r, row] of rows.entries()) for (const [c, tc] of row.entries()) {
+    const header = r === 0;
+    const rpr = first(tc, NS.a, "rPr");
+    const textHex = hex(rpr && first(rpr, NS.a, "schemeClr")?.getAttribute("val"));
+    const face = rpr && first(rpr, NS.a, "latin")?.getAttribute("typeface");
+    const tcPr = first(tc, NS.a, "tcPr");
+    const ruleHex = hex(directFill(first(tcPr!, NS.a, "lnB")));
+    const wantText = role(header ? t.headerText : t.text), wantFace = FONT_REF[header ? t.headerFont : t.font];
+    if (textHex !== wantText) cellProblems.push(`r${r}c${c} text ${textHex} want ${wantText}`);
+    if (face !== wantFace) cellProblems.push(`r${r}c${c} font ${face} want ${wantFace}`);
+    if (ruleHex !== role(t.rule)) cellProblems.push(`r${r}c${c} rule ${ruleHex} want ${role(t.rule)}`);
+    if (header && hex(directFill(tcPr)) !== role(t.headerFill)) cellProblems.push(`r${r}c${c} fill ${hex(directFill(tcPr))} want ${role(t.headerFill)}`);
+  }
+  const headerFill = hex(directFill(first(rows[0]![0]!, NS.a, "tcPr")));
+  expect(cellProblems.length === 0, `table header fill ${headerFill} = ${t.headerFill}, header text ${t.headerText}, body text ${t.text}, rules ${t.rule}, fonts ${FONT_REF[t.headerFont]}/${FONT_REF[t.font]}, all through theme slots ${cellProblems.slice(0, 4).join("; ")}`);
+
+  // Chart: a c:chart graphic frame whose chart part names an embedded workbook.
+  const cdoc = xml(pkg, chartSlidePart!);
+  const chartRef = first(cdoc, NS.c, "chart");
+  const chartFrame = all(cdoc, NS.p, "graphicFrame").find((g) => first(g, NS.c, "chart"));
+  expect(!!chartRef && !!chartFrame && frameOf(chartFrame) === emuFrame(DATA_FRAMES.dataChart, emuPerPx), `chart slide holds a c:chart graphic frame on the region ${chartFrame && frameOf(chartFrame)}`);
+  if (!chartRef) return;
+  const chartRid = chartRef.getAttributeNS(NS.r, "id");
+  const chartTarget = all(xml(pkg, relsOf(chartSlidePart!)), NS.rel, "Relationship").find((r) => r.getAttribute("Id") === chartRid)?.getAttribute("Target");
+  const chartPart = chartTarget && resolve(dirOf(chartSlidePart!), chartTarget);
+  expect(!!chartPart && !!pkg[chartPart], `chart part ${chartPart} exists`);
+  if (!chartPart || !pkg[chartPart]) return;
+  const chart = xml(pkg, chartPart);
+  const extRid = first(chart, NS.c, "externalData")?.getAttributeNS(NS.r, "id");
+  const wbRel = all(xml(pkg, relsOf(chartPart)), NS.rel, "Relationship").find((r) => r.getAttribute("Id") === extRid);
+  const wbPart = wbRel && resolve(dirOf(chartPart), wbRel.getAttribute("Target")!);
+  const embedded = !!wbRel && wbRel.getAttribute("Type")!.endsWith("/package") && wbRel.getAttribute("TargetMode") !== "External" && !!wbPart && !!pkg[wbPart];
+  expect(embedded && wbPart!.endsWith(".xlsx"), `chart c:externalData points at an embedded workbook ${wbPart}`);
+  if (!embedded) return;
+  const xlsx: Pkg = unzipSync(pkg[wbPart!]!);
+  expect(!!first(chart, NS.c, "barChart") && first(chart, NS.c, "barDir")?.getAttribute("val") === "col", `chart is a native column bar chart (c:barChart, barDir col)`);
+  const sers = all(chart, NS.c, "ser");
+  expect(sers.length === data.series.length, `chart has ${sers.length} series, data file has ${data.series.length}`);
+  const c = style.chart;
+  for (const [i, ser] of sers.entries()) {
+    const want = data.series[i];
+    const tx = first(ser, NS.c, "tx"), cat = first(ser, NS.c, "cat"), val = first(ser, NS.c, "val");
+    const cache = { name: cacheValues(tx), cats: cacheValues(cat), vals: cacheValues(val).map(Number) };
+    expect(cache.name[0] === want?.name && JSON.stringify(cache.cats) === JSON.stringify(data.categories) && JSON.stringify(cache.vals) === JSON.stringify(want?.values),
+      `series ${i + 1} chart cache: name "${cache.name[0]}", categories and values ${JSON.stringify(cache.vals)} = data file`);
+    // The workbook cells the series formulas point at hold the same name, categories and values.
+    const fromBook = (el: Element | undefined) => { const ref = expandRef(first(el!, NS.c, "f")!.textContent!); const cells = workbookCells(xlsx, ref.sheet); return ref.cells.map((r) => cells.get(r) ?? "(empty)"); };
+    const book = { name: fromBook(tx), cats: fromBook(cat), vals: fromBook(val).map(Number) };
+    expect(book.name[0] === want?.name && JSON.stringify(book.cats) === JSON.stringify(data.categories) && JSON.stringify(book.vals) === JSON.stringify(want?.values),
+      `series ${i + 1} embedded workbook cells at ${first(val!, NS.c, "f")?.textContent}: ${JSON.stringify(book.vals)} = data file`);
+    const spPr = Array.from(ser.childNodes).find((n): n is Element => (n as Element).localName === "spPr");
+    const scheme = directFill(spPr);
+    expect(hex(scheme) === role(c.series[i]), `series ${i + 1} colour ${scheme} -> ${hex(scheme)} = role ${c.series[i]} ${role(c.series[i])}`);
+  }
+  // Every chart text (axis labels, legend, data labels) uses the chart text role and the theme font reference.
+  const textProblems: string[] = [];
+  for (const rpr of all(chart, NS.a, "defRPr")) {
+    const clr = hex(directFill(rpr)), face = first(rpr, NS.a, "latin")?.getAttribute("typeface");
+    if (clr !== role(c.text) || face !== FONT_REF[c.font]) textProblems.push(`${clr} ${face}`);
+  }
+  expect(textProblems.length === 0, `chart text: colour role ${c.text}, font ${FONT_REF[c.font]} ${textProblems.slice(0, 3).join("; ")}`);
 }
 
 function checkHtml(name: string, htmlPath: string, style: any, content: any) {
@@ -314,10 +468,11 @@ for (const n of styleNames) {
   const stylePath = join("styles", `${n}.json`);
   const style = await Bun.file(stylePath).json();
   const content = await Bun.file(join("content", `${n}.json`)).json();
+  const data = await Bun.file(join("data", `${n}.json`)).json();
   styles.push(style);
   console.log(`\n# ${stylePath}`);
   checkStyleFile(stylePath, style);
-  signatures.push(checkDeck(n, join(outDir, `${n}.pptx`), style, content));
+  signatures.push(checkDeck(n, join(outDir, `${n}.pptx`), style, content, data));
   themes.push(strFromU8(unzipSync(new Uint8Array(readFileSync(join(outDir, `${n}.pptx`))))["ppt/theme/theme1.xml"]!));
   checkHtml(n, join(outDir, `${n}.html`), style, content);
 
@@ -340,6 +495,10 @@ expect(distinct((s) => s.colours.paper) && distinct((s) => s.colours.accent), `s
 expect(distinct((s) => s.fonts.heading) && distinct((s) => s.fonts.body), `styles differ in heading and body font`);
 expect(distinct((s) => s.radius), `styles differ in radius (${styles.map((s) => s.radius).join(", ")} px)`);
 expect(new Set(themes).size === themes.length, `each style yields a different theme1.xml`);
+// folio #4 criterion 2 holds in styles whose table header and chart series values differ.
+const roleHex = (s: any, r: string) => s.colours[r];
+expect(distinct((s) => roleHex(s, s.table.headerFill)) && distinct((s) => s.chart.series.map((r: string) => roleHex(s, r))),
+  `styles differ in table header fill (${styles.map((s) => roleHex(s, s.table.headerFill)).join(", ")}) and chart series colours`);
 expect(new Set(signatures).size === 1, `placeholder types, idx and frames are identical in every style's layouts`);
 const fontNames = styles.flatMap((s) => [s.fonts.heading, s.fonts.body]);
 for (const f of readdirSync("src").filter((f) => f.endsWith(".ts"))) {
@@ -348,6 +507,28 @@ for (const f of readdirSync("src").filter((f) => f.endsWith(".ts"))) {
   const fonts = fontNames.filter((n) => src.includes(n));
   const sizes = src.match(/\b(size|fontSize|sizePt|font-size)\s*:\s*\d/g) ?? [];
   expect(hex.length === 0 && fonts.length === 0 && sizes.length === 0, `src/${f} names no colour, font or size literal ${[...hex, ...fonts, ...sizes].join(" ")}`);
+}
+
+// folio #4 criterion 3: a data file edit alone changes the table, the chart cache and the workbook.
+// A temp copy of the inputs gets changed numbers; the same build command builds it.
+console.log("\n# changed data file, no code change");
+{
+  const name = styleNames[0]!;
+  const copy = mkdtempSync(join(tmpdir(), "folio-spike-data-"));
+  for (const dir of ["styles", "content", "data", "fonts"]) cpSync(dir, join(copy, dir), { recursive: true });
+  const original = await Bun.file(join("data", `${name}.json`)).json();
+  const changed = structuredClone(original);
+  // Two edits in different series and categories, so a swap or an offset cannot pass.
+  changed.series[0].values[0] += 13;
+  changed.series.at(-1).values[changed.categories.length - 1] += 7;
+  writeFileSync(join(copy, "data", `${name}.json`), JSON.stringify(changed, null, 2));
+  expect(JSON.stringify(changed) !== JSON.stringify(original), `data/${name}.json copy changed: series 1 value 1 ${original.series[0].values[0]} -> ${changed.series[0].values[0]}, last series last value ${original.series.at(-1).values.at(-1)} -> ${changed.series.at(-1).values.at(-1)}`);
+  const out = join(copy, "out");
+  const rebuild = Bun.spawnSync(["bun", join(process.cwd(), "src", "build.ts"), "--out", out, name], { cwd: copy, stdout: "ignore", stderr: "inherit" });
+  expect(rebuild.exitCode === 0, `the same build command on the changed copy exits 0 (${copy})`);
+  const style = await Bun.file(join("styles", `${name}.json`)).json();
+  const content = await Bun.file(join("content", `${name}.json`)).json();
+  if (rebuild.exitCode === 0) checkDeck(`${name} (changed data)`, join(out, `${name}.pptx`), style, content, changed);
 }
 
 console.log(`\n${failures === 0 ? "PASS" : `FAIL (${failures})`}  output in ${outDir}`);

@@ -1,0 +1,33 @@
+{
+  "titles": {
+    "table": "Gauge spread per bay in mm",
+    "chart": "Recalibration narrowed every bay"
+  },
+  "categoryHeader": "Bay",
+  "categories": [
+    "North Bay",
+    "Seal Bay",
+    "Long Bay",
+    "Fox Bay"
+  ],
+  "series": [
+    {
+      "name": "Before",
+      "values": [
+        84,
+        61,
+        97,
+        52
+      ]
+    },
+    {
+      "name": "After",
+      "values": [
+        12,
+        9,
+        15,
+        8
+      ]
+    }
+  ]
+}

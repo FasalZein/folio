@@ -1,0 +1,33 @@
+{
+  "titles": {
+    "table": "Shrubs in fruit or flower per season",
+    "chart": "Something feeds the birds in every season"
+  },
+  "categoryHeader": "Season",
+  "categories": [
+    "Spring",
+    "Summer",
+    "Autumn",
+    "Winter"
+  ],
+  "series": [
+    {
+      "name": "In flower",
+      "values": [
+        9,
+        7,
+        3,
+        2
+      ]
+    },
+    {
+      "name": "In fruit",
+      "values": [
+        1,
+        4,
+        8,
+        5
+      ]
+    }
+  ]
+}
