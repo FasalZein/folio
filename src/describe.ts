@@ -69,7 +69,11 @@ function exampleSource(definition: ComponentDefinition<Schema>): string {
         .filter(([, value]) => value !== undefined)
         .map(([field, value]) => `${field}=${quote(String(value))}`)
         .join(" ");
-      return `:::${definition.name}{${attributes}}\n${body}\n:::`;
+      // A block is closed only by its own closing line (#47), so a block that
+      // holds named blocks is written with one colon more than they have.
+      const inner = Math.max(2, ...body.split("\n").map((line) => /^:+/.exec(line)?.[0].length ?? 0));
+      const fence = ":".repeat(inner + 1);
+      return `${fence}${definition.name}{${attributes}}\n${body}\n${fence}`;
     }
     case "fenced":
       return `\`\`\`${definition.name}\n${stringify(definition.example.fields)}\`\`\``;
