@@ -4,7 +4,7 @@
 // anchor in the document. Each problem is one file:line: line in the same run
 // as the other source checks, and a failed check writes no output folder.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -68,6 +68,39 @@ describe("images in a source", () => {
     expect(reported[2]).toContain("pictures/shutter.png");
     expect(existsSync(join(workDir, "images", "images"))).toBe(false);
   });
+});
+
+describe("a network image at the command seam", () => {
+  test(
+    "a source with a network image exits non-zero and the listener records no request",
+    async () => {
+      const received: string[] = [];
+      // Port 0: the system picks a free port.
+      const listener = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch(request) {
+          received.push(request.url);
+          return new Response("not an image");
+        },
+      });
+      try {
+        const source = fixtureSource("network-image");
+        writeFileSync(source, readFileSync(source, "utf8").replace("{port}", String(listener.port)));
+        // An async run: a blocking run would stop the listener in this process from answering.
+        const run = Bun.spawn(["bun", cli, "build", source], { stdout: "pipe", stderr: "pipe" });
+        const [exitCode, stderr] = await Promise.all([run.exited, new Response(run.stderr).text()]);
+
+        expect(exitCode).not.toBe(0);
+        expect(stderr).toContain(`http://127.0.0.1:${listener.port}/pixel.png`);
+        expect(received).toEqual([]);
+        expect(existsSync(join(workDir, "network-image", "network-image"))).toBe(false);
+      } finally {
+        listener.stop(true);
+      }
+    },
+    BUILD_TIMEOUT_MS,
+  );
 });
 
 describe("link addresses in a source", () => {
