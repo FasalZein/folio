@@ -1,6 +1,6 @@
 # Running header and footnotes (ticket #21)
 
-This note records how folio prints the running header with the current section title, a gap in Chrome (D9), what it costs in build time, and why footnotes at the page bottom are not built yet.
+This note records how folio prints the running header with the current section title, a gap in Chrome (D9), what it costs in build time, why footnotes at the page bottom are not built, and the endnote form that replaces them (D63).
 
 ## What Chrome 158 does not do
 
@@ -55,17 +55,24 @@ Measured on the 6-page fixture `tests/fixtures/running-header/handbook.md` on 20
 - The check reads text above the `page-margin-top` role. Body text never sits there in a flow page.
 - The "did not settle" failure has no test: no fixture is known that makes it happen.
 
-## Footnotes: not built
+## Footnotes at the page bottom: not built
 
-Footnotes are not built in this ticket. No method was found that can be checked against the final PDF and fail the build safely within the time of the ticket. Evidence:
+Footnotes at the page bottom were not built in ticket #21. No method was found that can be checked against the final PDF and fail the build safely within the time of the ticket. Evidence:
 
 - `float: footnote` has no effect in Chrome 158 (table above).
 - Margin boxes can show per-page text through the counter style method above, but a margin box has the fixed height of the page margin. A long footnote, or two footnotes on one page, does not fit, and the body area cannot be made shorter on one page only: `@page :nth(n)` has no effect, and a named page forces a page break.
 - An absolutely placed element can sit on a chosen page, but it does not take space from the body text, so it covers body text. In a probe, an element placed at `top: (n - 1) x page body height` landed on page n - 1, about 58 pt above the body bottom, so the page offset is not a simple multiple of the page height.
 
-Options for the owner:
+## Decision: endnotes (D63)
 
-1. Counter style footnotes in the bottom margin box: the same method as the header, with a taller bottom page margin on every page of a document that has footnotes. Reliable to check, but the space is reserved on every page, and a footnote longer than the reserved space fails the build.
-2. A spacer in the flow: after a first print, insert each page's footnotes as a block before the first body block of the next page, then check positions in the PDF. This needs every page to end at a block boundary, so long paragraphs would not split across pages.
-3. Footnotes as endnotes (notes at the end of the section or document), which Chrome prints with no extra step.
-4. A PDF library that writes the footnote text into the printed PDF after Chrome has left space for it. This is a new dependency.
+The owner decided on 13 Nov 2026 that footnotes are endnotes in the first release (D63). Page-bottom footnotes in a reserved band can come back later as a variant. Ticket #22 builds the endnote form:
+
+- The source writes a note in the Markdown footnote form: a marker in the text (`[^label]`) and the note on its own line elsewhere (`[^label]: text`). The parser reads both with the GFM footnote extension alone (`micromark-extension-gfm-footnote` and `mdast-util-gfm-footnote`), not the whole of GFM.
+- The build numbers the markers in the order they are cited, whatever labels the author wrote. A note cited twice keeps one number. Each marker prints as a superscript number that links to its note.
+- The notes print in one numbered list after the last body text, under the plain heading "Notes". The heading is not a section: it is not in the contents list and does not change the running header. A page that holds only notes shows the title of the last section in its header.
+- A note with several paragraphs prints as several paragraphs under one number. Indent each paragraph after the first by 4 spaces in the source.
+- A marker inside a named block (a callout) works as one in running text. A marker in a fenced data body is plain text.
+- The source checks fail the build, with file and line, on a marker with no note, on a note that no marker cites, and on a second note with the same label.
+- Notes are for flow documents (`report`). In a deck or a one-pager, a marker or a note fails the build with a located error.
+- The notes list has no link back to the marker: the parser's back-link is an arrow glyph (↩) that a style font need not have, and a glyph that no style font has fails the fonts embedded check.
+- The look of the notes list and the markers names roles only (D14).
