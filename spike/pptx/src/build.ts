@@ -1,12 +1,14 @@
-// One command: per style, write <out>/<style>.pptx and <out>/<style>.html with the same four slides.
+// One command: per style, write <out>/<style>.pptx and <out>/<style>.html with the same four content slides.
+// The .pptx also gets a table slide and a chart slide from data/<style>.json (folio #4).
 // Usage: bun src/build.ts [--out dir] [style ...]   (default: every styles/*.json, out dir "out")
 import { readdirSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { lineHeightPx, loadStyle, type ColourRole, type Style } from "./style";
 import { loadContent, type DeckContent } from "./content";
-import { LAYOUTS, LAYOUT_NAMES, STAGE, type Rect } from "./regions";
-import type { Box, DeckTheme, DeckWriter, PlaceholderSpec, ThemeColour } from "./writer";
+import { loadData, type DeckData } from "./data";
+import { DATA_FRAMES, DATA_LAYOUTS, DATA_LAYOUT_NAMES, LAYOUTS, LAYOUT_NAMES, STAGE, type Rect, type Region } from "./regions";
+import type { BarChartSpec, Box, DeckTheme, DeckWriter, PlaceholderSpec, TableSpec, ThemeColour } from "./writer";
 import { createPptxTsWriter } from "./pptx-ts-writer";
 import { buildHtml } from "./html";
 import { bandedPng } from "./image";
@@ -68,13 +70,52 @@ export function imagesFor(style: Style): Record<string, Uint8Array> {
   return out;
 }
 
-export function buildDeck(style: Style, content: DeckContent, writer: DeckWriter): DeckWriter {
+/** The table slide's table: header row from the data file, one row per category. */
+export function tableFor(style: Style, data: DeckData): TableSpec {
+  const t = style.table;
+  return {
+    kind: "table",
+    box: toInches(DATA_FRAMES.dataTable),
+    header: [data.categoryHeader, ...data.series.map((s) => s.name)],
+    rows: data.categories.map((c, i) => [c, ...data.series.map((s) => String(s.values[i]))]),
+    align: ["left", ...data.series.map(() => "right" as const)],
+    sizePt: pxToPt(t.size),
+    headerFill: ROLE_SCHEME[t.headerFill],
+    headerText: ROLE_SCHEME[t.headerText],
+    headerFont: t.headerFont,
+    text: ROLE_SCHEME[t.text],
+    font: t.font,
+    rule: ROLE_SCHEME[t.rule],
+  };
+}
+
+/** The chart slide's bar chart: series colours from the style's chart series roles, in order. */
+export function chartFor(style: Style, data: DeckData): BarChartSpec {
+  const c = style.chart;
+  if (data.series.length > c.series.length) throw new Error(`style ${style.name} names ${c.series.length} chart series colours, data has ${data.series.length} series`);
+  return {
+    kind: "barChart",
+    box: toInches(DATA_FRAMES.dataChart),
+    categories: data.categories,
+    series: data.series.map((s, i) => ({ name: s.name, values: s.values, colour: ROLE_SCHEME[c.series[i]!] })),
+    sizePt: pxToPt(c.size),
+    text: ROLE_SCHEME[c.text],
+    font: c.font,
+    rule: ROLE_SCHEME[c.rule],
+  };
+}
+
+export function buildDeck(style: Style, content: DeckContent, data: DeckData, writer: DeckWriter): DeckWriter {
   writer.setSlideSize(STAGE.w / PX_PER_INCH, STAGE.h / PX_PER_INCH);
   writer.setTheme(themeFromStyle(style));
-  for (const name of LAYOUT_NAMES) {
+  const layouts: [string, readonly Region[]][] = [
+    ...LAYOUT_NAMES.map((n) => [n, LAYOUTS[n]] as [string, readonly Region[]]),
+    ...DATA_LAYOUT_NAMES.map((n) => [n, DATA_LAYOUTS[n]] as [string, readonly Region[]]),
+  ];
+  for (const [name, regions] of layouts) {
     // Title placeholder idx 0; the other placeholders count up from 1 in region order.
     let next = 1;
-    const placeholders: PlaceholderSpec[] = LAYOUTS[name].map((r): PlaceholderSpec => {
+    const placeholders: PlaceholderSpec[] = regions.map((r): PlaceholderSpec => {
       const idx = r.kind === "title" ? 0 : next++;
       if (r.kind === "picture") return { name: r.name, kind: "picture", idx, box: toInches(r), radius: style.radius / PX_PER_INCH };
       const t = style.text[r.role];
@@ -87,15 +128,19 @@ export function buildDeck(style: Style, content: DeckContent, writer: DeckWriter
     const pictures = Object.fromEntries(LAYOUTS[slide.layout].filter((r) => r.kind === "picture").map((r) => [r.name, images[r.name]!]));
     writer.addSlide(slide.layout, slide.text, pictures);
   }
+  // The data slides come after the content slides: the table, then the chart (folio #4).
+  writer.addSlide("dataTable", { title: data.titles.table }, {}, [tableFor(style, data)]);
+  writer.addSlide("dataChart", { title: data.titles.chart }, {}, [chartFor(style, data)]);
   return writer;
 }
 
 export async function buildStyle(name: string, outDir: string): Promise<{ pptx: string; html: string }> {
   const style = await loadStyle(join("styles", `${name}.json`));
   const content = await loadContent(join("content", `${name}.json`));
+  const data = await loadData(join("data", `${name}.json`));
   const pptx = join(outDir, `${name}.pptx`);
   const html = join(outDir, `${name}.html`);
-  const writer = buildDeck(style, content, createPptxTsWriter());
+  const writer = buildDeck(style, content, data, createPptxTsWriter());
   // Embed both theme fonts (all spike fonts are SIL OFL, which allows embedding; D42).
   for (const role of ["heading", "body"] as const) {
     await writer.embedFont(style.fonts[role], new Uint8Array(await Bun.file(style.fontFiles[role]).arrayBuffer()));

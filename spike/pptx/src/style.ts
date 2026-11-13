@@ -18,6 +18,28 @@ export interface TextStyle {
   colour: ColourRole;
 }
 
+/** Native table (folio #4): colour roles for the header row, body text and rules. */
+export interface TableStyle {
+  headerFill: ColourRole;
+  headerText: ColourRole;
+  headerFont: FontRole;
+  text: ColourRole;
+  font: FontRole;
+  rule: ColourRole;
+  /** Cell text size in stage pixels. */
+  size: number;
+}
+
+/** Native bar chart (folio #4): one colour role per series, in order, plus text and rules. */
+export interface ChartStyle {
+  series: ColourRole[];
+  text: ColourRole;
+  font: FontRole;
+  rule: ColourRole;
+  /** Axis and legend text size in stage pixels. */
+  size: number;
+}
+
 export interface Style {
   name: string;
   colours: Record<ColourRole, Hex>;
@@ -28,6 +50,8 @@ export interface Style {
   /** Corner radius in stage pixels. */
   radius: number;
   text: Record<TextRole, TextStyle>;
+  table: TableStyle;
+  chart: ChartStyle;
 }
 
 // Line height as a multiple of the font size, the same in both renderers (D42: line spacing
@@ -57,5 +81,11 @@ export async function loadStyle(path: string): Promise<Style> {
     const s = raw.text?.[t];
     if (!s || (s.font !== "heading" && s.font !== "body") || !(s.size > 0) || !COLOUR_ROLES.includes(s.colour)) fail(`text.${t} needs font (heading|body), size > 0 and a colour role`);
   }
+  const isRole = (v: unknown) => COLOUR_ROLES.includes(v as ColourRole);
+  const isFont = (v: unknown) => v === "heading" || v === "body";
+  const tb = raw.table;
+  if (!tb || ![tb.headerFill, tb.headerText, tb.text, tb.rule].every(isRole) || ![tb.headerFont, tb.font].every(isFont) || !(tb.size > 0)) fail("table needs colour roles headerFill, headerText, text, rule, font roles headerFont, font, and size > 0");
+  const ch = raw.chart;
+  if (!ch || !Array.isArray(ch.series) || ch.series.length === 0 || ![...ch.series, ch.text, ch.rule].every(isRole) || !isFont(ch.font) || !(ch.size > 0)) fail("chart needs a non-empty series list of colour roles, colour roles text and rule, a font role and size > 0");
   return raw;
 }

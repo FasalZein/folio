@@ -1,4 +1,4 @@
-# PowerPoint spike (folio #1, #2, #3)
+# PowerPoint spike (folio #1, #2, #3, #4)
 
 This spike writes a deck as a PowerPoint file and as HTML on Bun, from one style, one content file and one slide grid. The theme and one slide master come from the role values of the style (D41). The PowerPoint code writes through a thin writer interface (D43). This is spike code, not the product.
 
@@ -8,6 +8,7 @@ This spike writes a deck as a PowerPoint file and as HTML on Bun, from one style
 - Theme: pptx-ts writes all twelve colour slots and the heading and body fonts into `ppt/theme/theme1.xml` from its `theme` option. No change to the package XML after the write is needed.
 - Master: the file holds one slide master with four slide layouts (`cover`, `twoColumns`, `fact`, `imageRight`; #2 replaced the `statement` layout of #1). All slide text and the picture sit in placeholders that the slide's layout defines (same `type` and `idx`).
 - LibreOffice 26.2.1.2 opens both files and shows the style's paper colour, ink colour, heading font and body font.
+- Table and chart (#4): each .pptx has two more slides after the four content slides: a native table (`a:tbl`) and a native column bar chart with an embedded workbook. Both take their numbers from the deck's data file (`data/<style>.json`) and their colours and fonts from the style, as theme references only. No package patch was needed for them.
 
 ## How to run
 
@@ -26,18 +27,21 @@ LibreOffice render (as used for the proof images): `soffice -env:UserInstallatio
 
 ## Files
 
-- `src/regions.ts`: the slide grid (D13). A 1920 by 1080 stage and the named regions of the four slide layouts: `cover`, `twoColumns`, `fact`, `imageRight`. A region names a text role (title, subtitle, body, number, caption) or a picture. It names no colour, font or size. Both renderers read this file.
+- `src/regions.ts`: the slide grid (D13). A 1920 by 1080 stage and the named regions of the four slide layouts: `cover`, `twoColumns`, `fact`, `imageRight`. A region names a text role (title, subtitle, body, number, caption) or a picture. It names no colour, font or size. Both renderers read this file. Since #4 also `DATA_LAYOUTS` (`dataTable`, `dataChart`: one title region each) and `DATA_FRAMES` (the box of the table and of the chart on those slides).
+- Style files (#4): `table` names the colour roles of the header fill, header text, body text and rules, the header and body font roles, and the cell text size. `chart` names one colour role per series in order, the text and rule roles, a font role and the axis and legend text size.
 - `styles/ember.json`, `styles/tide.json`, `styles/grove.json`: three invented styles. Each has ten colour roles, two font roles with their font files, one corner radius, and a font role, size (stage pixels) and colour role per text role. They differ in paper colour (light warm, light cool, dark), fonts and radius (24, 0 and 120 px).
+- `data/<style>.json`: the data file of each deck (#4): the titles of the table and chart slides, the category header, the categories and the series with one number per category. The table and the chart show the same data. A number edit here changes the table, the chart cache and the embedded workbook; no code change.
+- `src/data.ts`: loads and checks a data file (one finite number per category in every series).
 - `content/<style>.json`: the four slides per style. Each has one long title (cover, two columns) and one long paragraph (two columns, left).
 - `fonts/<family>/`: the six font files (SIL OFL, from github.com/google/fonts `ofl/`, one regular weight each) with their `OFL.txt`. ember: DM Serif Display + Lato. tide: Bebas Neue + Crimson Text. grove: Abril Fatface + Space Mono.
-- `src/writer.ts`: the writer interface (`DeckWriter`). It takes colours only as scheme colours (`tx1`, `bg1`, `accent1` ...) and fonts only as `heading` or `body`, so a literal value cannot be passed.
+- `src/writer.ts`: the writer interface (`DeckWriter`). It takes colours only as scheme colours (`tx1`, `bg1`, `accent1` ...) and fonts only as `heading` or `body`, so a literal value cannot be passed. Since #4 `addSlide` also takes data objects: `TableSpec` (header row, body rows, alignment per column) and `BarChartSpec` (categories, series with values and a scheme colour each).
 - `src/pptx-ts-writer.ts`: the pptx-ts adapter, the only file that imports pptx-ts.
 - `src/build.ts`: the one build command. Maps roles to theme slots and scheme colours, converts regions to placeholders (144 stage pixels per inch, so 1 stage pixel is 0.5 pt on a 13.333 by 7.5 in slide), writes the .pptx and the HTML.
 - `src/content.ts`: loads a content file and checks that every text region of each slide's layout has text.
 - `src/html.ts`: the HTML renderer. One `<section class="slide">` of 1920 by 1080 px per slide, one absolute box per region, fonts loaded from the font files with `@font-face`.
 - `src/render.ts`: Chrome render through Playwright 1.65.0 (the pipeline's version), one PNG per slide section.
 - `src/image.ts`: generates the plain banded PNG for the picture region from the style's panel and accent values. Both renderers use the same bytes.
-- `check/check.ts`: the check for #1 (theme), #2 (criteria 1 to 4 and the theme reference rule) and the #3 file rules (line spacing, autofit, embedded fonts).
+- `check/check.ts`: the check for #1 (theme), #2 (criteria 1 to 4 and the theme reference rule), the #3 file rules (line spacing, autofit, embedded fonts) and #4 (table, chart, embedded workbook, data file edit).
 - `src/textfit.ts`: the text fit report (#3). Builds every style into a temp folder, counts lines per text box in Chrome, predicts PowerPoint's count from the font files, renders the .pptx with LibreOffice when installed, and writes `report.md` plus one side by side image per slide. The report states its method and limits. `--out <dir>` changes the output folder. It imports `pptx-ts/measure` for font metrics only; all writing still goes through the writer interface (D43).
 - `src/eot.ts`: wraps a TrueType file in an uncompressed EOT header (finding 15).
 
@@ -49,6 +53,8 @@ LibreOffice render (as used for the proof images): `soffice -env:UserInstallatio
 4. The three files differ only by style data: placeholder types, idx and frames are identical across styles, each theme differs, the styles differ in colour, fonts and radius, and no `src/*.ts` file holds a hex colour literal, a style font name or a numeric size literal. Each style's font file holds the family name the style names, and its `OFL.txt` sits next to it.
 5. Chrome renders 4 PNGs per style, each 1920 by 1080 (read from the PNG header).
 6. (#3) Every text placeholder, in the layout and on the slide, has `a:lnSpc/a:spcPts` = 1.2 times the role size in points and `a:noAutofit`. The HTML gives each role `line-height` = 1.2 times its size in pixels. `presentation.xml` lists both style fonts as embedded fonts, and both `ppt/fonts/*.fntdata` parts are EOT.
+7. (#4, every style; expected values from `styles/<style>.json` and `data/<style>.json`) Slide 5 uses layout `dataTable` and holds one `a:tbl` on its frame; its cell text equals the data file (header row, then one row per category). The header fill, header text, body text, rules and fonts resolve through the master colour map and the theme slots to the style's role values. Slide 6 uses layout `dataChart` and holds a `c:chart`; the chart part is a column `c:barChart`; its `c:externalData` points at an embedded .xlsx. Per series: the chart cache (name, categories, values) equals the data file, the workbook cells that the series formulas name hold the same values, and the series colour resolves to the style's series role. All chart text has the chart text role and the theme font reference. Layout, slide and chart parts hold no literal colour or font name. The styles differ in header fill and series colours.
+8. (#4 criterion 3) The check copies `styles`, `content`, `data` and `fonts` to a temp folder, changes two numbers in the first style's data file, runs the same build command there and repeats the deck checks with the changed data: table, chart cache and workbook follow.
 
 ## Role to theme slot map
 
@@ -87,8 +93,15 @@ Slides and layouts point at the theme through the master's default colour map: i
 17. **Vertical text position.** In the side by side images LibreOffice draws the text a few pixels lower than Chrome under the same exact line height (visible on the tide cover title). Line counts are the same. Where each renderer puts the first baseline inside an exact line height is not yet measured.
 18. **Reading LibreOffice lines from its PDF.** `pdftotext -bbox-layout` gives one box per text line. A glyph box can start above the region top (tall ascenders, tight line spacing), so the report places each line by its vertical centre. A first version that used the box top counted one line too few in every body and caption box.
 
+19. **Table and chart take theme references without patches (#4, D44).** pptx-ts accepts scheme colour names wherever it takes a colour for tables and charts, also in `chartColors`. It writes `a:schemeClr` for the cell fill, the run colour and the cell borders, for each chart series fill (`c:ser/c:spPr`), for the axis lines and gridlines and for the axis, legend and data label text. It writes `+mj-lt` / `+mn-lt` as given for cell runs and chart text. So the chart part holds no literal colour: a chart part can reference the theme, and its colours resolve through the slide master's colour map and the theme, as slide colours do. Not verified: that PowerPoint restyles the chart on a theme change (#6). Trap: every chart colour or font that the caller does not set, pptx-ts writes as a literal (`000000`, `888888`, `Arial`), also for the data labels when they are hidden. The adapter sets all of them; the check scans the chart parts for literals.
+20. **Embedded workbook (#4).** pptx-ts writes the chart data as `ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx` (one sheet, shared strings, an Excel table part) and links it from `c:externalData` (`c:autoUpdate val="0"`). The series formulas name its cells (`Sheet1!$B$1`, `Sheet1!$A$2:$A$5`, `Sheet1!$B$2:$B$5` ...), and each series also carries a cache of the same values. The workbook holds its own `xl/theme/theme1.xml` with Office values; it only styles the sheet that Edit Data opens, not the slide. The slide links the chart with an absolute target (`/ppt/charts/chart1.xml`), which OPC allows; the check resolves both forms.
+21. **LibreOffice and a layout named "table" (#4).** A slide on a layout whose `p:cSld name` is `table` renders with a white background in LibreOffice 26.2, not the layout's `bg1`. The same layout XML named `dataTable` renders the paper colour. The cause inside LibreOffice is not known. The spike names its data layouts `dataTable` and `dataChart`. The catalogue (D45) has a slide layout called "table": check that name in LibreOffice and PowerPoint before using it as a layout name.
+22. **Table shape (#4).** The table has no table style (`<a:tblPr/>`), so no Office table style colours apply. Body cells have no fill, so the slide's paper colour shows through. Row height is the frame height divided by the row count (`a:tr h`).
+23. **Data slide titles hold one line (#4).** The title region of `dataTable` and `dataChart` is 180 stage pixels high: one line at the title size of every style. The first tide titles wrapped to two lines and ran into the table and the chart in the LibreOffice render; they were shortened in `data/tide.json`. The text fit report covers only the four content layouts (27 text boxes), so no check catches a long data slide title.
+24. **HTML side (#4).** The HTML still has the four content slides only. The table and chart slides exist only in the .pptx; an HTML chart (D39) is a later ticket.
+
 ## Not checked
 
-- Opening the files in Microsoft PowerPoint was not done (#1, #2, #3). The PowerPoint line count in the #3 report is a prediction from font metrics, not a PowerPoint render. LibreOffice renders were done and saved outside the repository.
-- A theme change in PowerPoint (D44 b) was not done by hand; the owner tests it in #6. The check proves only that layout and slide parts reference the theme.
+- Microsoft PowerPoint is installed on this Mac, but the spike does not drive it. Opening the files in PowerPoint was not done (#1, #2, #3, #4): no Edit Data on the chart, no theme change on the table or chart by hand. The PowerPoint line count in the #3 report is a prediction from font metrics, not a PowerPoint render. LibreOffice renders were done and saved outside the repository.
+- A theme change in PowerPoint (D44 b) was not done by hand; the owner tests it in #6. The check proves only that layout, slide and chart parts reference the theme.
 - Open XML SDK validation was not run.

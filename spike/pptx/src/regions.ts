@@ -48,3 +48,21 @@ export const LAYOUTS: Record<LayoutName, readonly Region[]> = {
     { name: "image", kind: "picture", x: 1040, y: 120, w: 760, h: 840 },
   ],
 };
+
+// Data slides (folio #4): a slide layout with a title region, plus one frame on the slide for a
+// native table or chart. The frame is not a placeholder; the object sits on the slide at that box.
+// The text fit report (#3) covers only LAYOUTS above.
+// Not named "table": LibreOffice 26.2 draws a slide on a layout named "table" with a white
+// background instead of the layout's bg1 (finding 21).
+export const DATA_LAYOUT_NAMES = ["dataTable", "dataChart"] as const;
+export type DataLayoutName = (typeof DATA_LAYOUT_NAMES)[number];
+
+export const DATA_LAYOUTS: Record<DataLayoutName, readonly TextRegion[]> = {
+  dataTable: [{ name: "title", kind: "title", role: "title", x: 160, y: 96, w: 1600, h: 180 }],
+  dataChart: [{ name: "title", kind: "title", role: "title", x: 160, y: 96, w: 1600, h: 180 }],
+};
+
+export const DATA_FRAMES: Record<DataLayoutName, Rect> = {
+  dataTable: { x: 160, y: 320, w: 1600, h: 660 },
+  dataChart: { x: 160, y: 320, w: 1600, h: 660 },
+};

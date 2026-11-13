@@ -1,0 +1,33 @@
+{
+  "titles": {
+    "table": "Late oven shifts per member bakery",
+    "chart": "Late oven shifts fell in every bakery"
+  },
+  "categoryHeader": "Bakery",
+  "categories": [
+    "Mill Street",
+    "Harbour Row",
+    "Old Town",
+    "Riverside"
+  ],
+  "series": [
+    {
+      "name": "First winter",
+      "values": [
+        42,
+        35,
+        28,
+        31
+      ]
+    },
+    {
+      "name": "Second winter",
+      "values": [
+        21,
+        19,
+        15,
+        16
+      ]
+    }
+  ]
+}

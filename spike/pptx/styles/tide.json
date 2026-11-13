@@ -47,5 +47,24 @@
       "size": 52,
       "colour": "ink"
     }
+  },
+  "table": {
+    "headerFill": "panelText",
+    "headerText": "panel",
+    "headerFont": "heading",
+    "text": "ink",
+    "font": "body",
+    "rule": "line",
+    "size": 40
+  },
+  "chart": {
+    "series": [
+      "accent",
+      "negative"
+    ],
+    "text": "ink",
+    "font": "body",
+    "rule": "line",
+    "size": 32
   }
 }
