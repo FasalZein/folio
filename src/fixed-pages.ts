@@ -159,6 +159,11 @@ export async function measureLayout(html: string, type: DocumentType, style: Sty
     // Print lays the page out at the content area's width; the screen at the
     // viewport's. A scrollbar would take width from the layout.
     await page.addStyleTag({ content: `html { width: ${width}; scrollbar-width: none; }` });
+    // A diagram places its node names when its width changes (src/diagram.ts
+    // PLACE_NAMES, on resize); the new html width fires no resize event, so
+    // send one: the names are then placed at the printed width, as in the PDF.
+    // Stryker disable next-line all: the evaluate function runs in Chrome, which lacks Stryker's mutant switch.
+    await page.evaluate(() => (globalThis as unknown as EventTarget).dispatchEvent(new Event("resize")));
     const pages = await measureFixedPages(page, { pageRoots: flow ? COVER_ROOTS : deck ? SLIDE_ROOTS : ONE_PAGE_ROOT, width, height });
     const diagramText = (await measureDiagramText(page)).map((small) => ({ ...small, file }));
     const diagramFit = (await measureDiagramFit(page)).map((misfit) => ({ ...misfit, file }));

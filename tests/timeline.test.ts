@@ -138,6 +138,8 @@ describe("timeline", () => {
     { name: "bad-month", marker: "start: 2027-13", field: "phases[0].start", reason: '"2027-13" is not a month (a month written YYYY-MM, such as "2027-01")' },
     // An item line is plain text (D79): a data key there names its own reason, not an internal value.
     { name: "item-data-key", marker: "items: [!data", field: "phases[0].items[0]", reason: "takes no data key (an item line is plain text; write the words in the line)" },
+    // YAML reads true as a yes/no value: the reason gives the quotes hint of a text field.
+    { name: "item-yes-no", marker: "items: [true]", field: "phases[0].items[0]", reason: 'true is not a line of text (write it in quotes: "true")' },
     { name: "two-current", marker: "current: true", field: "phases[1].current", reason: 'only one phase can be current, and phases[0] ("Hire 12 nurses") is current already', after: "- name: Evening slots" },
   ] as const;
 
@@ -192,6 +194,9 @@ describe("timeline", () => {
   const fitErrors = [
     { name: "long-name-one-pager", text: "Agree the evening rota", reason: "runs [\\d.]+ px past the diagram's edge; give it a shorter text or the diagram more room" },
     { name: "long-name-report", text: "Agree the evening rota", reason: "runs [\\d.]+ px past the diagram's edge; give it a shorter text or the diagram more room" },
+    // The name fits in its pill at a wide screen, but at the printed column it fits on neither side (the placement must be measured at the printed width).
+    { name: "wide-name-one-pager", text: "Long name", reason: "runs [\\d.]+ px past the diagram's edge; give it a shorter text or the diagram more room" },
+    { name: "wide-name-report", text: "Long name", reason: "runs [\\d.]+ px past the diagram's edge; give it a shorter text or the diagram more room" },
     { name: "five-years", text: "Q1 2027", reason: "is [\\d.]+ px wide, wider than its [\\d.]+ px on the grid \\(and \\d+ more labels\\); give the diagram fewer columns or more room" },
   ] as const;
   for (const error of fitErrors) {
@@ -208,6 +213,32 @@ describe("timeline", () => {
       BUILD_TIMEOUT_MS,
     );
   }
+
+  test(
+    "a report with 40 phases builds: the names of last-month pills sit before their pills, inside the card, at the printed width",
+    async () => {
+      const source = fixtureSource("many-phases-report");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const text = await pdfText(join(workDir, "many-phases-report", "many-phases-report.pdf"));
+      for (const words of ["Phase 12", "Phase 24", "Phase 36"]) expect(text).toContain(words);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  // #56: a current phase's name placed outside its short pill is ink on the card, a pair that passes the contrast check.
+  test(
+    "a short current phase whose name sits outside its pill passes the contrast check",
+    async () => {
+      const source = fixtureSource("current-name-outside");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      expect(await pdfText(join(workDir, "current-name-outside", "current-name-outside.pdf"))).toContain("Agree the evening rota");
+    },
+    BUILD_TIMEOUT_MS,
+  );
 
   test("folio describe documents the timeline: its phase fields, the month form and the items", () => {
     const run = folio("describe", "timeline");
