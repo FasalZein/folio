@@ -90,7 +90,8 @@ describe("label and title highlight", () => {
     async () => {
       const source = fixtureSource("deck");
       const run = folio("build", source);
-      expect(run.stderr).toBe("");
+      // The PowerPoint file holds each label as plain text and says so (src/deck-pptx.ts); nothing else is on stderr.
+      expect(run.stderr.split("\n").filter((line) => line !== "" && !line.endsWith("the PowerPoint file holds this label as plain text"))).toEqual([]);
       expect(run.exitCode).toBe(0);
       const text = await pdfText(source);
       expectOnceInOrder(text, ["Annual review 2026", "Shorter waits at every clinic, with more visits seen", "Network board report", "Visits", "Where the 48,200 visits came from", "Chronic care"]);

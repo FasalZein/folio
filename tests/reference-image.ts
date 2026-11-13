@@ -116,11 +116,18 @@ function encodePng(width: number, height: number, rgba: Buffer): Buffer {
   return Buffer.concat([signature, chunk("IHDR", ihdr), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
 }
 
+/**
+ * A deck build prints a notice for each region block that its PowerPoint file
+ * holds only as plain text (src/deck-pptx.ts); a page image build allows those
+ * lines and no other stderr.
+ */
+const PLAIN_TEXT_NOTICE = /^folio: .+:\d+: slide \d+: region "[^"]+": the PowerPoint file holds this [\w-]+ as plain text$/;
+
 /** Builds a source file with `folio build` and returns its page images in page order. */
 export function buildSource(source: string, options: { style?: string } = {}): string[] {
   const args = options.style === undefined ? [] : ["--style", options.style];
   const run = Bun.spawnSync(["bun", cli, "build", source, ...args], { stdout: "pipe", stderr: "pipe" });
-  expect(run.stderr.toString()).toBe("");
+  expect(run.stderr.toString().split("\n").filter((line) => line !== "" && !PLAIN_TEXT_NOTICE.test(line))).toEqual([]);
   expect(run.exitCode).toBe(0);
   const out = source.replace(/\.md$/, "");
   return readdirSync(out)

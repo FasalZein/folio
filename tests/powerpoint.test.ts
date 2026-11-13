@@ -250,6 +250,28 @@ describe("PowerPoint output", () => {
     expect(existsSync(join(dir, "source"))).toBe(false);
   });
 
+  // Ticket #29: the label and the mark are written as plain words until #43
+  // styles them. A marked title stays whole; a label is kept, with a notice.
+  test(
+    "a slide title with a mark holds the whole title once, and a label is kept as plain text with a notice",
+    () => {
+      const labelsDeck = join(import.meta.dir, "fixtures", "labels", "deck.md");
+      const { out, stderr } = buildCopy(labelsDeck, "labels");
+      const pkg = readPackage(join(out, "source.pptx"));
+      const titles = slideParts(pkg).map((part) => placeholders(pkg[part]!).find((p) => p.type === "title")?.text ?? []);
+      expect(titles).toEqual([
+        ["Annual review 2026", "Shorter waits at every clinic, with more visits seen"],
+        ["Visits", "Where the 48,200 visits came from"],
+      ]);
+      const lines = readFileSync(labelsDeck, "utf8").split("\n");
+      for (const label of [":label[Annual review 2026]", ":label[Visits]"]) {
+        const line = lines.findIndex((l) => l.includes(label)) + 1;
+        expect(stderr).toMatch(new RegExp(`source\\.md:${line}: slide \\d: region "[a-z]+": the PowerPoint file holds this label as plain text`));
+      }
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
   test(
     "a report source writes no PowerPoint file",
     () => {
