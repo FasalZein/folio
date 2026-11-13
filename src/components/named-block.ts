@@ -181,13 +181,17 @@ function findOpenBlocks(node: Nodes, nodeIsChecked: boolean, walk: Walk): void {
   }
 }
 
-/** True when outer is closed by the line that inner, its open last block, needed. */
+/**
+ * True when outer is closed by the line that inner, its open last block,
+ * needed: that line has enough colons to close inner. A line with fewer
+ * colons than inner's opening line was written for outer.
+ */
 function tookClosingLine(outer: ContainerDirective, inner: ContainerDirective, markdown: string): boolean {
   return (
     outer.children.at(-1) === inner &&
     isClosed(outer, markdown) &&
     !isClosed(inner, markdown) &&
-    closingFence(inner, markdown).length >= closingFence(outer, markdown).length
+    lastLineFence(outer, markdown).length >= closingFence(inner, markdown).length
   );
 }
 
@@ -202,16 +206,22 @@ function closingFence(node: ContainerDirective, markdown: string): string {
  * line is a fence of at least as many colons as its opening line, and that
  * line starts after its last child ends (a closing line that a nested block
  * took does not close it). The end of the file never closes a named block.
- * The fence is read from the block's start column on: in a block quote or a
- * list item, each line of the block starts with the quote mark or the indent.
  */
 function isClosed(node: ContainerDirective, markdown: string): boolean {
   const lastLine = sourceText(node, markdown).split("\n").at(-1) ?? "";
   const lastLineStart = (node.position?.end.offset ?? 0) - lastLine.length;
   const lastChildEnd = node.children.at(-1)?.position?.end.offset ?? 0;
-  // The first line's text starts at the block, so only a later line has a prefix to drop.
-  const fenceText = (lastLineStart > (node.position?.start.offset ?? 0) ? lastLine.slice((node.position?.start.column ?? 1) - 1) : lastLine).trim();
-  return lastChildEnd <= lastLineStart && /^:+$/.test(fenceText) && fenceText.length >= closingFence(node, markdown).length;
+  const fence = lastLineFence(node, markdown);
+  return lastChildEnd <= lastLineStart && /^:+$/.test(fence) && fence.length >= closingFence(node, markdown).length;
+}
+
+/**
+ * The block's last source line without its container prefix. In a block
+ * quote or a list item the line starts with quote marks, spaces or tabs, and
+ * they need not line up with the opening line (">:::" closes "> :::name").
+ */
+function lastLineFence(node: ContainerDirective, markdown: string): string {
+  return (sourceText(node, markdown).split("\n").at(-1) ?? "").replace(/^[ \t>]*/, "").trim();
 }
 
 function sourceText(node: RootContent, markdown: string): string {

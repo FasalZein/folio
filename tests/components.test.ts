@@ -189,6 +189,42 @@ describe("callout named block", () => {
     expect(run.stderr).toContain(`${source}:${line}: component "callout": has no closing ::: line`);
   });
 
+  // A closing line may start left of the opening colons, after a tab, or
+  // right after the quote mark; each of these is a valid closing line.
+  for (const name of ["indented-open", "tab-list", "quote-nospace-close"]) {
+    test(
+      `a closed callout whose closing line starts differently from its opening line builds (${name})`,
+      async () => {
+        const source = fixtureSource(name);
+
+        const run = folio("build", source);
+        expect(run.stderr).toBe("");
+        expect(run.exitCode).toBe(0);
+
+        const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(workDir, name, `${name}.pdf`))));
+        const { text } = await extractText(pdf, { mergePages: true });
+        expect(text).toContain("lantern is lit at dusk.");
+        expect(text).toContain("A closing paragraph.");
+        expect(text).not.toContain(":::");
+      },
+      BUILD_TIMEOUT_MS,
+    );
+  }
+
+  // The :::: line has too few colons to close the five-colon inner callout:
+  // the author wrote it for the outer one, so the inner callout is the open one.
+  test("an inner callout with more colons than the closing line fails on the inner callout's line", () => {
+    const source = fixtureSource("inner-more-colons");
+    const inner = lineOf("inner-more-colons", ":::::callout");
+    const outer = lineOf("inner-more-colons", "::::callout{");
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${inner}: component "callout": has no closing ::::: line`);
+    expect(run.stderr).not.toContain(`${source}:${outer}:`);
+  });
+
   // The parser gives the one ::: line to the first, open callout and ends the
   // second callout there; the author left the first one open.
   for (const name of ["unclosed-then-closed", "deck-unclosed-then-closed"]) {
