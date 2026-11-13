@@ -1,0 +1,150 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleName, type TypeField } from "./roles";
+
+// D26: a style is data only. A style file is JSON with exactly these keys.
+const STYLE_KEYS = ["name", "fonts", "roles"] as const;
+const FONT_KEYS = ["family", "file", "weight", "style"] as const;
+const STYLE_FILE = "style.json";
+export const DEFAULT_STYLE = "gulf";
+const SHIPPED_STYLES = join(import.meta.dir, "..", "styles");
+
+export type TypeValue = { family: string; size: string; weight: number; "line-height": number; tracking: string };
+export type RoleValues = { [R in RoleName]: (typeof ROLES)[R] extends "type" ? TypeValue : (typeof ROLES)[R] extends "count" ? number : string };
+
+export type FontFile = { family: string; path: string; weight: string; style: "normal" | "italic" };
+
+export type Style = { name: string; fonts: FontFile[]; roles: RoleValues };
+
+export class StyleError extends Error {}
+
+// Value shapes. They also keep CSS out of a style file: a value can only be a
+// colour, a length, a number or a plain font family name.
+const COLOUR = /^#[0-9a-fA-F]{6}$/;
+const LENGTH = /^(0|-?(\d+(\.\d+)?|\.\d+)(px|pt|mm|cm|in|rem|em))$/;
+const FAMILY = /^[A-Za-z0-9 ]+$/;
+const FONT_WEIGHT = /^\d{1,4}( \d{1,4})?$/;
+const MAX_FONT_WEIGHT = 1000;
+
+type Json = Record<string, unknown>;
+
+function isObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Resolves a style name (a folder in styles/) or a path to a style file or its folder. */
+function styleFilePath(ref: string): string {
+  const isPath = ref.includes("/") || ref.includes("\\") || ref.endsWith(".json");
+  const path = isPath ? resolve(ref) : join(SHIPPED_STYLES, ref, STYLE_FILE);
+  const file = existsSync(path) && statSync(path).isDirectory() ? join(path, STYLE_FILE) : path;
+  if (!existsSync(file)) throw new StyleError(`style not found: ${ref}`);
+  return file;
+}
+
+function checkKeys(where: string, value: Json, expected: readonly string[], what: string): void {
+  const missing = expected.filter((key) => !(key in value));
+  if (missing.length > 0) {
+    throw new StyleError(`${where}: missing ${what}${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}`);
+  }
+  const unknown = Object.keys(value).filter((key) => !expected.includes(key));
+  if (unknown.length > 0) {
+    throw new StyleError(`${where}: unknown key${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}`);
+  }
+}
+
+function fail(where: string, key: string, expected: string, value: unknown): never {
+  throw new StyleError(`${where}: ${key} must be ${expected}, got ${JSON.stringify(value)}`);
+}
+
+function str(where: string, key: string, value: unknown, shape: RegExp, expected: string): string {
+  if (typeof value !== "string" || !shape.test(value)) fail(where, key, expected, value);
+  return value;
+}
+
+function num(where: string, key: string, value: unknown, ok: (n: number) => boolean, expected: string): number {
+  if (typeof value !== "number" || !ok(value)) fail(where, key, expected, value);
+  return value;
+}
+
+function typeValue(where: string, role: string, value: unknown): TypeValue {
+  if (!isObject(value)) fail(where, role, "an object", value);
+  checkKeys(where, value, TYPE_FIELDS, `field in ${role}`);
+  const field = (name: TypeField) => `${role}.${name}`;
+  return {
+    family: str(where, field("family"), value.family, FAMILY, "a font family name"),
+    size: str(where, field("size"), value.size, LENGTH, "a length"),
+    weight: num(where, field("weight"), value.weight, (n) => Number.isInteger(n) && n >= 1 && n <= MAX_FONT_WEIGHT, "a font weight from 1 to 1000"),
+    "line-height": num(where, field("line-height"), value["line-height"], (n) => n > 0, "a positive number"),
+    tracking: str(where, field("tracking"), value.tracking, LENGTH, "a length"),
+  };
+}
+
+function roleValues(where: string, roles: Json): RoleValues {
+  checkKeys(where, roles, ROLE_NAMES, "role");
+  const values: Record<string, unknown> = {};
+  for (const role of ROLE_NAMES) {
+    const value = roles[role];
+    switch (ROLES[role]) {
+      case "colour":
+        values[role] = str(where, role, value, COLOUR, "a colour like #1a2b3c");
+        break;
+      case "length":
+        values[role] = str(where, role, value, LENGTH, "a length");
+        break;
+      case "count":
+        values[role] = num(where, role, value, (n) => Number.isInteger(n) && n > 0, "a positive whole number");
+        break;
+      case "type":
+        values[role] = typeValue(where, role, value);
+        break;
+    }
+  }
+  // Every role was checked against its kind above.
+  return values as RoleValues;
+}
+
+function fontFiles(where: string, styleDir: string, fonts: unknown): FontFile[] {
+  if (!Array.isArray(fonts) || fonts.length === 0) fail(where, "fonts", "a list of font files", fonts);
+  return fonts.map((font, n) => {
+    const at = `fonts[${n}]`;
+    if (!isObject(font)) fail(where, at, "an object", font);
+    checkKeys(`${where}: ${at}`, font, FONT_KEYS, "key");
+    if (typeof font.file !== "string") fail(where, `${at}.file`, "a path", font.file);
+    const path = resolve(styleDir, font.file);
+    if (!existsSync(path)) throw new StyleError(`${where}: font file not found: ${font.file}`);
+    if (font.style !== "normal" && font.style !== "italic") fail(where, `${at}.style`, '"normal" or "italic"', font.style);
+    return {
+      family: str(where, `${at}.family`, font.family, FAMILY, "a font family name"),
+      path,
+      weight: str(where, `${at}.weight`, String(font.weight), FONT_WEIGHT, "a font weight or a range like 100 900"),
+      style: font.style,
+    };
+  });
+}
+
+/** Loads and checks a style file. Every failure names the style file and the role or key. */
+export function loadStyle(ref: string): Style {
+  const file = styleFilePath(ref);
+  let data: unknown;
+  try {
+    data = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new StyleError(`style file ${file}: not valid JSON: ${(error as Error).message}`);
+  }
+  const where = `style file ${file}`;
+  if (!isObject(data)) fail(where, "the file", "a JSON object", data);
+  checkKeys(where, data, STYLE_KEYS, "key");
+  if (typeof data.name !== "string" || data.name === "") fail(where, "name", "a non-empty string", data.name);
+  if (!isObject(data.roles)) fail(where, "roles", "an object", data.roles);
+
+  const roles = roleValues(where, data.roles);
+  const fonts = fontFiles(where, dirname(file), data.fonts);
+  // D31: the build fails when a font is missing.
+  for (const role of ROLE_NAMES) {
+    const value = roles[role];
+    if (typeof value === "object" && !fonts.some((font) => font.family === value.family)) {
+      throw new StyleError(`${where}: no font file for family "${value.family}" in role ${role}`);
+    }
+  }
+  return { name: data.name, fonts, roles };
+}

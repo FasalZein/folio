@@ -1,0 +1,27 @@
+import { defineComponent } from "./definition";
+
+// Ticket #11 proves the named block form, not the look: a small fixed set of
+// types and plain styling from roles. Designed variants come later (D48).
+export const callout = defineComponent({
+  name: "callout",
+  schema: {
+    type: { kind: "choice", values: ["note", "warning"], required: true },
+  },
+  variants: ["plain"],
+  renderers: {
+    html: {
+      render: (content, markdown) => ({
+        type: "element",
+        tagName: "aside",
+        properties: { className: ["callout", `callout-${content.fields.type}`] },
+        children: markdown(content.body),
+      }),
+      css: `
+.callout { margin: 0 0 var(--space-3); padding: var(--space-3) var(--space-4); background: var(--card); border-left: var(--line-weight) solid var(--line); border-radius: var(--radius-card); break-inside: avoid; }
+.callout > :last-child { margin-bottom: 0; }
+.callout-note { border-left-color: var(--status-neutral); }
+.callout-warning { border-left-color: var(--status-caution); }
+`,
+    },
+  },
+});
