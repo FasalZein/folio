@@ -1,4 +1,4 @@
-import { DIAGRAM_CSS, renderDiagramHtml, type DiagramLabel, type DiagramLine, type DiagramNode, type GridDiagram } from "../diagram";
+import { DIAGRAM_CSS, renderDiagramHtml, type DiagramLabel, type DiagramNode, type GridDiagram } from "../diagram";
 import { defineComponent, type FieldProblem, type FieldValues } from "./definition";
 
 // Ticket #32: the timeline, the first grid diagram (D36, D67). Phases sit as
@@ -44,8 +44,9 @@ function checkPhases(fields: TimelineFields): FieldProblem[] {
 /**
  * The diagram data of a timeline (D66, D79): one month column from the start
  * of the quarter of the first start to the end of the quarter of the last end,
- * a quarter label and a grid line at each quarter, and one pill per phase in
- * its own row. The labels add the year when the phases cross a year.
+ * a quarter label at each quarter, and one pill per phase in its own row. The
+ * labels add the year when the phases cross a year. The approved timeline
+ * slide (D74) draws no grid lines, so the timeline has none.
  */
 export function timelineDiagram(fields: TimelineFields): GridDiagram {
   const starts = fields.phases.map((phase) => monthIndex(phase.start));
@@ -64,7 +65,6 @@ export function timelineDiagram(fields: TimelineFields): GridDiagram {
       text: { text: crossesYear ? `${quarter} ${Math.floor(month / MONTHS_PER_YEAR)}` : quarter, role: "label", colour: "muted" },
     };
   });
-  const lines: DiagramLine[] = [...quarters.map((month) => month - first + 1), columns + 1].map((column) => ({ column, fromRow: 1, toRow: rows, colour: "ink" }));
   const nodes: DiagramNode[] = fields.phases.map((phase, i) => ({
     shape: "pill",
     cell: { column: starts[i]! - first + 1, columnSpan: ends[i]! - starts[i]! + 1, row: i + 2 },
@@ -72,7 +72,7 @@ export function timelineDiagram(fields: TimelineFields): GridDiagram {
     text: { text: phase.name, role: "body", colour: phase.current === true ? "panel-ink" : "ink" },
     notes: (phase.items ?? []).map((item) => ({ text: item, role: "label", colour: "muted" })),
   }));
-  return { columns, rows, headRows: 1, lines, labels, nodes };
+  return { columns, rows, headRows: 1, lines: [], labels, nodes };
 }
 
 export const timeline = defineComponent({

@@ -7,7 +7,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
-import { decodePng } from "./reference-image";
+import { decodePng, expectReferenceImages } from "./reference-image";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "timeline");
@@ -55,6 +55,8 @@ const ITEMS = ["Post the roles", "Interview"];
 const QUARTERS = ["Q1", "Q2", "Q3", "Q4"];
 
 const PX_PER_MM = 150 / 25.4;
+/** How far a pixel may be from the paper colour per channel and still count as paper. */
+const PAPER_TOLERANCE = 2;
 const MM_PER_A4_WIDTH = 210;
 
 /** An sRGB colour "#rrggbb" as three numbers. */
@@ -89,6 +91,8 @@ describe("timeline", () => {
       const right = (MM_PER_A4_WIDTH - mm("page-margin-right")) * PX_PER_MM;
 
       // The timeline's band: the pixel rows that hold a pill (tile or panel colour).
+      // In them, every pixel that is not paper is the timeline's card or its contents.
+      // The card is white, 12 levels from the Gulf paper per channel, so the paper match is tight.
       const paper = rgbOf(roles.paper!);
       const pills = [rgbOf(roles.tile!), rgbOf(roles.panel!)];
       const pixel = (x: number, y: number) => [0, 1, 2].map((c) => image.rgba[(y * image.width + x) * 4 + c]!);
@@ -101,7 +105,7 @@ describe("timeline", () => {
         if (!row) continue;
         bandRows++;
         for (let x = 0; x < image.width; x++) {
-          if (near(pixel(x, y), paper, 16)) continue;
+          if (near(pixel(x, y), paper, PAPER_TOLERANCE)) continue;
           minX = Math.min(minX, x);
           maxX = Math.max(maxX, x);
         }
@@ -159,6 +163,10 @@ describe("timeline", () => {
     },
     BUILD_TIMEOUT_MS,
   );
+
+  // T5: the look of styles/gulf/DESIGN.md "Diagram rules" and the approved timeline slide (D74), on a page and in a slide region.
+  test("the five-phase timeline on an A4 page in Gulf equals its stored reference image", () => expectReferenceImages("timeline/five-phases", "timeline-five-phases-gulf"), BUILD_TIMEOUT_MS);
+  test("the deck timeline in Gulf equals its stored reference image", () => expectReferenceImages("timeline/deck", "timeline-deck-gulf"), BUILD_TIMEOUT_MS);
 
   test("folio describe documents the timeline: its phase fields, the month form and the items", () => {
     const run = folio("describe", "timeline");

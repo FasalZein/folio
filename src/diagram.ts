@@ -7,8 +7,9 @@ import type { TypeRoleName } from "./slide-layouts";
 // PowerPoint later, D11) draws from this data and from nothing else, so the
 // renderers cannot disagree on what a diagram holds. Ticket #32 (the
 // timeline) is the first grid diagram (D67); later diagrams (#33, #34) extend
-// the data. The HTML drawing below is plain (D48): it proves the data and
-// the checks; the designed look follows styles/gulf/DESIGN.md, "Diagram rules".
+// the data. The HTML drawing below follows styles/gulf/DESIGN.md, "Diagram
+// rules", and the approved timeline slide (D74): one card, labels on top,
+// full pills, no grid lines drawn.
 
 /** The colour roles a diagram names. */
 export type ColourRole = Extract<RoleName, "paper" | "ink" | "muted" | "card" | "tile" | "panel" | "panel-ink">;
@@ -64,35 +65,51 @@ export function diagramTexts(diagram: GridDiagram): DiagramText[] {
 export const DIAGRAM_ATTRIBUTE = "data-diagram";
 
 /**
- * The share of a row's height that the node text size may take. A row holds
- * the text line (line height 1.5) and the pill's padding, so the text is at
- * most half the row.
+ * The height of one body row of a grid diagram in a deck region: the region
+ * less the card's padding, the head rows (label text, one line each) and the
+ * row gaps, shared equally by the other rows (DESIGN.md: "Rows share the
+ * height equally").
  */
-const NODE_TEXT_SHARE = 0.5;
+const REGION_ROW_HEIGHT = "((var(--region-height) - 2 * var(--space-6) - var(--diagram-head-rows) * var(--label-size) * var(--label-line-height) - (var(--diagram-rows) - 1) * var(--space-3)) / (var(--diagram-rows) - var(--diagram-head-rows)))";
 
 /**
- * The plain HTML drawing of a grid diagram, in roles only (D14). In a deck
- * region the diagram takes the region's whole height (src/deck-render.ts sets
- * --region-height on each region); node text is the body role, or smaller
- * when the rows are too short for it. On a page the diagram takes the column
- * width and the height of its rows. The diagram text check fails the build
- * when the text falls under the smallest type role (D66).
+ * The floor of a pill's text size in a region that is too short, as a share
+ * of the label role. Chrome ignores a negative font size, and text at 0 px
+ * leaves the PDF, so the text keeps a size that the diagram text check
+ * reports, and the text parity check still finds it.
+ */
+const TOO_SMALL_TEXT_SHARE = 0.5;
+
+/**
+ * The HTML drawing of a grid diagram, in roles only (D14), after DESIGN.md
+ * "Diagram rules" and the approved timeline slide: the diagram is one white
+ * card (card, radius-card); head-row labels sit at the start of their column;
+ * nodes are full pills (radius-chip) centred in their rows, the name on one
+ * line as on the approved slide. A name longer than its pill runs past the
+ * pill's end; how such a name is drawn is not designed yet.
+ *
+ * In a deck region the card takes the region's whole height
+ * (src/deck-render.ts sets --region-height on each region) and the rows share
+ * it. A pill's text is its role size, or smaller when the row is too short for
+ * the text line and the pill's padding; the diagram text check then fails the
+ * build when the text falls under the smallest type role (D66). On a page the
+ * card takes the column width and the height of its rows.
  */
 export const DIAGRAM_CSS = `
-.diagram { position: relative; display: grid; grid-template-columns: repeat(var(--diagram-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--diagram-head-rows), auto); grid-auto-rows: minmax(0, 1fr); row-gap: var(--space-2); margin: 0 0 var(--space-5); break-inside: avoid; }
-[data-region] > .diagram { height: 100%; margin: 0; }
-.diagram-line { width: 0; border-left: var(--line-weight) solid var(--diagram-line-colour); }
+.diagram { position: relative; box-sizing: border-box; display: grid; grid-template-columns: repeat(var(--diagram-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--diagram-head-rows), auto); grid-auto-rows: auto; row-gap: var(--space-3); align-items: center; margin: 0 0 var(--space-5); padding: var(--space-6); background: var(--card); border-radius: var(--radius-card); break-inside: avoid; }
+[data-region] > .diagram { height: 100%; margin: 0; grid-auto-rows: minmax(0, 1fr); }
+.diagram-line { align-self: stretch; width: 0; border-left: var(--line-weight) solid var(--diagram-line-colour); }
 .diagram-line-end { justify-self: end; }
 .diagram p { font-size: var(--diagram-text-size); }
-.diagram-label { align-self: end; margin: 0; padding-left: var(--space-2); white-space: nowrap; }
+.diagram-label { align-self: end; margin: 0; white-space: nowrap; }
 .diagram-node { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-.diagram-pill { margin: 0; padding: 0 var(--space-3); border-radius: var(--radius-chip); white-space: nowrap; overflow: visible; }
-[data-region] > .diagram .diagram-pill { font-size: min(var(--diagram-text-size), calc(var(--region-height) / (var(--diagram-rows)) * ${NODE_TEXT_SHARE})); }
-.diagram-note { margin: var(--space-1) 0 0; padding: 0 var(--space-3); }
+.diagram .diagram-pill { --pill-text-size: var(--diagram-text-size); margin: 0; padding: var(--space-4) var(--space-6); border-radius: var(--radius-chip); font-size: var(--pill-text-size); white-space: nowrap; }
+[data-region] > .diagram .diagram-pill { --pill-text-size: max(calc(var(--label-size) * ${TOO_SMALL_TEXT_SHARE}), min(var(--diagram-text-size), calc((${REGION_ROW_HEIGHT} - 2 * var(--space-4)) / var(--diagram-line-height)))); }
+.diagram-note { margin: var(--space-1) 0 0; padding: 0 var(--space-6); }
 `;
 
 // The size goes through --diagram-text-size, so the class rules below can scale node text in a region.
-const textStyle = (text: DiagramText) => `font-family: var(--${text.role}-family); --diagram-text-size: var(--${text.role}-size); font-weight: var(--${text.role}-weight); line-height: var(--${text.role}-line-height); letter-spacing: var(--${text.role}-tracking); color: var(--${text.colour});`;
+const textStyle = (text: DiagramText) => `font-family: var(--${text.role}-family); --diagram-text-size: var(--${text.role}-size); font-weight: var(--${text.role}-weight); --diagram-line-height: var(--${text.role}-line-height); line-height: var(--diagram-line-height); letter-spacing: var(--${text.role}-tracking); color: var(--${text.colour});`;
 const place = (cell: Cell) => `grid-column: ${cell.column} / span ${cell.columnSpan}; grid-row: ${cell.row};`;
 
 const element = (className: string, style: string, children: ElementContent[]): Element => ({ type: "element", tagName: "div", properties: { className: [className], style }, children });
