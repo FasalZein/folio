@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
 import { build, SourceNotFoundError } from "./build";
+import { ComponentCheckError } from "./components/check";
 import { DEFAULT_STYLE, StyleError } from "./style";
 
 const USAGE = "usage: folio build <source.md> [--style <name or path>]";
@@ -24,8 +25,9 @@ async function main(argv: string[]): Promise<number> {
     console.log(pdfPath);
     return 0;
   } catch (error) {
-    if (error instanceof SourceNotFoundError || error instanceof StyleError) {
-      console.error(`folio: ${error.message}`);
+    if (error instanceof SourceNotFoundError || error instanceof StyleError || error instanceof ComponentCheckError) {
+      // One line per problem; a component check can report several.
+      for (const line of error.message.split("\n")) console.error(`folio: ${line}`);
       return 1;
     }
     throw error;
