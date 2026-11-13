@@ -6,8 +6,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { getDocumentProxy } from "unpdf";
+import { checkTextParity } from "../src/build-checks";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "deck");
@@ -310,6 +311,20 @@ describe("PowerPoint output", () => {
     expect(run.exitCode).toBe(1);
     expect(run.stderr).toBe(`folio: font file ${fontPath} may not be embedded in the PowerPoint file: its embedding flag (OS/2 fsType 0x0002) says restricted licence embedding (D31)\n`);
     expect(existsSync(join(dir, "source"))).toBe(false);
+  });
+
+  // T4: the build runs the text parity check on the package it writes, so no
+  // source reaches a package whose text differs from its PDF. This test calls
+  // the check directly on a changed copy of a built package for that reason.
+  test("T4: the text parity check passes on a built deck and names the one slide whose PowerPoint text was changed", async () => {
+    // pdf.js takes over the bytes it reads, so each check reads the file again.
+    const pdf = () => new Uint8Array(readFileSync(join(gulfOut, "source.pdf")));
+    const pptx = new Uint8Array(readFileSync(join(gulfOut, "source.pptx")));
+    expect(await checkTextParity(pdf(), pptx)).toEqual([]);
+    const parts = unzipSync(pptx);
+    parts["ppt/slides/slide2.xml"] = strToU8(strFromU8(parts["ppt/slides/slide2.xml"]!).replace("every night", "most nights"));
+    const problems = await checkTextParity(pdf(), zipSync(parts));
+    expect(problems).toEqual(['slide 2: the PowerPoint text differs from the PDF text: the PDF has "every", "night" and the PowerPoint file has "most", "nights" instead']);
   });
 
   test("two styles give two different themes and the same slide structure", () => {

@@ -1,3 +1,4 @@
+import { strFromU8, unzipSync } from "fflate";
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import type { DocumentType } from "./document-types";
 import { FolioError } from "./errors";
@@ -15,7 +16,7 @@ import type { Style } from "./style";
 type PdfFont = { name: string; embedded: boolean };
 
 /** What the build checks read from a printed PDF. */
-export type PrintedPdf = { pages: { width: number; height: number }[]; fonts: PdfFont[] };
+export type PrintedPdf = { pages: { width: number; height: number; text: string }[]; fonts: PdfFont[] };
 
 /** A build check reads the printed PDF and, for fixed pages, the measured page layout. */
 type BuildCheck = { name: string; run(pdf: PrintedPdf, type: DocumentType, style: Style, layout: PageLayout): string[] };
@@ -118,6 +119,56 @@ const pageCount: BuildCheck = {
 
 const BUILD_CHECKS: readonly BuildCheck[] = [pageSize, fontsEmbedded, overflow, pageCount];
 
+const SLIDE_PART = /^ppt\/slides\/slide(\d+)\.xml$/;
+const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const words = (text: string) => text.split(/\s+/).filter((word) => word !== "");
+
+/** The text of each slide of a PowerPoint package, in slide order: the text of every run. Speaker notes are separate parts and are left out. */
+function slideTexts(pptx: Uint8Array): string[] {
+  const parts = unzipSync(pptx, { filter: (file) => SLIDE_PART.test(file.name) });
+  return Object.keys(parts)
+    .sort((a, b) => Number(SLIDE_PART.exec(a)![1]) - Number(SLIDE_PART.exec(b)![1]))
+    .map((part) => [...strFromU8(parts[part]!).matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(([, t]) => t!.replace(/&(\w+);/g, (entity, name: string) => XML_ENTITIES[name] ?? entity)).join(" "));
+}
+
+/** The words of a that b does not have, counted: a word twice in a and once in b is listed once. */
+function missingWords(a: readonly string[], b: readonly string[]): string[] {
+  const left = new Map<string, number>();
+  for (const word of b) left.set(word, (left.get(word) ?? 0) + 1);
+  return a.filter((word) => {
+    const n = left.get(word) ?? 0;
+    left.set(word, n - 1);
+    return n <= 0;
+  });
+}
+
+const quoted = (list: readonly string[]) => (list.length === 0 ? "nothing" : list.map((word) => `"${word}"`).join(", "));
+
+/**
+ * T4: the text of each slide in the PowerPoint file equals the text of its
+ * page in the PDF. The two renderers order the regions of a slide in their
+ * own way and break lines in their own places, so a slide's words are compared
+ * as a set, counted: a changed, missing or extra word is found, a change of
+ * word order inside a slide is not.
+ */
+function textParity(pdfPages: readonly string[], pptxSlides: readonly string[]): string[] {
+  if (pdfPages.length !== pptxSlides.length) return [`the PowerPoint file has ${pptxSlides.length} slides and the PDF ${pdfPages.length} pages`];
+  return pptxSlides.flatMap((slide, i) => {
+    const pdfWords = words(pdfPages[i]!);
+    const pptxWords = words(slide);
+    const onlyPdf = missingWords(pdfWords, pptxWords);
+    const onlyPptx = missingWords(pptxWords, pdfWords);
+    if (onlyPdf.length === 0 && onlyPptx.length === 0) return [];
+    return [`slide ${i + 1}: the PowerPoint text differs from the PDF text: the PDF has ${quoted(onlyPdf)} and the PowerPoint file has ${quoted(onlyPptx)} instead`];
+  });
+}
+
+/** T4: the text parity problems of a PowerPoint file against the PDF of the same deck, one per slide that differs. */
+export async function checkTextParity(pdfBytes: Uint8Array, pptxBytes: Uint8Array): Promise<string[]> {
+  const pdf = await readPdf(pdfBytes);
+  return textParity(pdf.pages.map((page) => page.text), slideTexts(pptxBytes));
+}
+
 /** Reads the page sizes and the fonts of every page of a PDF. */
 async function readPdf(pdfBytes: Uint8Array): Promise<PrintedPdf> {
   const { OPS } = await getResolvedPDFJS();
@@ -129,7 +180,10 @@ async function readPdf(pdfBytes: Uint8Array): Promise<PrintedPdf> {
     for (let n = 1; n <= pdf.numPages; n++) {
       const page = await pdf.getPage(n);
       const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = page.view;
-      pages.push({ width: x1 - x0, height: y1 - y0 });
+      // A text item ends a line or holds its own spaces; a line end is a space between words.
+      const content = await page.getTextContent();
+      const text = content.items.map((item) => ("str" in item ? item.str + (item.hasEOL ? " " : "") : "")).join("");
+      pages.push({ width: x1 - x0, height: y1 - y0, text });
       const ops = await page.getOperatorList();
       ops.fnArray.forEach((fn, i) => {
         if (fn !== OPS.setFont) return;
@@ -148,12 +202,16 @@ async function readPdf(pdfBytes: Uint8Array): Promise<PrintedPdf> {
 }
 
 /**
- * Runs every build check on a printed PDF and its measured page layout;
- * throws one BuildCheckError that lists every failed check.
+ * Runs every build check on a printed PDF and its measured page layout, and
+ * for a deck the PowerPoint checks on its PowerPoint file (T4); throws one
+ * BuildCheckError that lists every failed check.
  */
-export async function checkPdf(pdfBytes: Uint8Array, type: DocumentType, style: Style, layout: PageLayout): Promise<void> {
+export async function checkPdf(pdfBytes: Uint8Array, type: DocumentType, style: Style, layout: PageLayout, pptx?: Uint8Array): Promise<void> {
   if ((layout.model === "fixed") !== (type.pageModel === "fixed")) throw new Error(`document type ${type.name} has the ${type.pageModel} page model, but the layout is ${layout.model}`);
   const pdf = await readPdf(pdfBytes);
   const problems = BUILD_CHECKS.flatMap((check) => check.run(pdf, type, style, layout).map((problem) => ({ check: check.name, problem })));
+  if (pptx !== undefined) {
+    problems.push(...textParity(pdf.pages.map((page) => page.text), slideTexts(pptx)).map((problem) => ({ check: "text parity", problem })));
+  }
   if (problems.length > 0) throw new BuildCheckError(problems);
 }
