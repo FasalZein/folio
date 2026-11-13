@@ -1,6 +1,6 @@
 # folio: Markdown to designed documents and decks
 
-Status: approved by the owner, 13 Nov 2026.
+Status: approved by the owner, 13 Nov 2026. Decisions D52 to D60 were added the same day after a second pass for gaps.
 Owner decisions were taken in a grilling session on 13 Nov 2026. Items marked **(architect)** were decided by the architect and are open to change at approval.
 
 Research behind this specification (local notes, not part of the repository):
@@ -115,6 +115,15 @@ Retirement
 49. As the owner, I want press-cli and branded-docs retired after the proof set passes, so that one tool remains.
 50. As an agent, I want a short guide for converting a press document, so that old documents can be rebuilt when needed.
 
+Added after approval
+
+51. As the owner, I want a deck to be dark, light or accent coloured per slide inside one style, so that section and statement slides stand out.
+52. As the owner, I want a joint document to carry a partner's logo beside the lead brand, so that co-branded documents need no new kit.
+53. As the owner, I want one source to build several editions with different kits and numbers, so that I write the content once.
+54. As the owner, I want each build to record which folio, style and kit versions made it, so that I know why a rebuild looks different.
+55. As the owner, I want the agent to ask me for type, style and kit once per project, so that later documents in that project need no questions.
+56. As a reader using a screen reader, I want images to carry a description, so that the PDF is usable without sight.
+
 ## Implementation Decisions
 
 ### Scope and names
@@ -207,6 +216,18 @@ Retirement
 ### Retirement
 
 - **D51.** When the proof set passes: the press-cli skill and the branded-docs skill are removed from the agent skill folders, the press-cli repository is archived, and their notes point to folio. Approval of this specification is the owner's approval for those edits at that time.
+
+### Added after approval (round 8, 13 Nov 2026)
+
+- **D52. Tones.** Every style defines three tones: light, dark and accent. Each tone gives a value to every colour role. A source picks a base tone. Any slide or fixed full page can switch tone. Flow pages keep the base tone.
+- **D53. Partners.** A source has one lead kit, which sets colours, fonts and voice. Other kits can be named as partners. A partner lends only its logo and name, placed by the cover and the footer.
+- **D54. Editions.** A source can list named editions. Each edition names a kit, a data file and optional partners. One command builds every edition or one named edition. The content is written once.
+- **D55. Build record.** Each build writes a record beside the outputs: the folio version, the style and kit with their versions, the data file, and the time. A later build with newer versions says what changed since the record. Kept outputs are never rewritten by folio. There is no hard lock and folio does not keep old versions of components.
+- **D56. Ask once per project.** A folder of sources can hold one project file with the default document type, style, tone, kit and data file. When it exists the agent uses it. When it does not, the agent proposes a type, three styles with sample images, and a kit, asks the owner once, and saves the answer in the project file.
+- **D57. Icons. (architect)** One open-licence icon set ships with folio. Components name icons from it. A kit can add its own icons.
+- **D58. Images. (architect)** A source points at image files by path. A missing image fails the build. Every image needs a short description, which is also written into the PDF and the PowerPoint as alternative text.
+- **D59. Output place. (architect)** Built files go in an output folder beside the source, named after the source and the edition.
+- **D60. Install check. (architect)** The skill installs like the owner's other skills. Its first step checks that the folio command, Chrome and the fonts are present and says how to fix what is missing.
 
 ## Testing Decisions
 

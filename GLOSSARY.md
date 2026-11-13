@@ -21,6 +21,16 @@ _Avoid_: template
 **Page model**:
 How pages are composed. Fixed: the author places content on each page. Flow: content runs on and the engine breaks pages.
 
+**Edition**:
+One named build of a source with its own brand kit, data file and partners. The content is the same in every edition.
+_Avoid_: variant (a variant is a shape of a component), version
+
+**Project file**:
+One settings file in a folder of sources that holds the default document type, style, tone, brand kit and data file.
+
+**Build record**:
+A note written beside the outputs that says which folio, style and brand kit versions made them.
+
 **Output**:
 One built form of a source: PDF, self-contained HTML, page images, or editable PowerPoint.
 
@@ -62,6 +72,14 @@ _Avoid_: theme, template, skin
 **Brand kit**:
 One company's brand: colour and font role values, logo files, and voice rules. It sits on top of a style.
 _Avoid_: brand pack, theme, house style
+
+**Tone**:
+One of three colour settings inside a style: light, dark, or accent. A slide or a fixed full page can switch tone.
+_Avoid_: mode, dark theme
+
+**Partner**:
+A second company on a source. It lends only its logo and name; the lead brand kit sets everything else.
+_Avoid_: co-brand kit, second kit
 
 **Voice**:
 The copy rules and standard texts of a brand kit.
