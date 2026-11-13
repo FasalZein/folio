@@ -11,6 +11,7 @@
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
+        "playwright": "1.65.0",
         "typescript": "5.9.3",
       },
     },
@@ -27,6 +28,10 @@
     "fflate": ["fflate@0.8.3", "", {}, "sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA=="],
 
     "opentype.js": ["opentype.js@2.0.0", "", { "bin": { "ot": "bin/ot" } }, "sha512-kCyjv6xdDY1W/jLWZ/L3QhhTlKUqDZMQ5+Jdlw12b3dXkKNpYBqqlMMj0YDQPShWFTMwgZI1hG14kN3XUDSg/A=="],
+
+    "playwright": ["playwright@1.65.0", "", { "dependencies": { "playwright-core": "1.65.0" }, "bin": { "playwright": "cli.js" } }, "sha512-F3AMWcR44qMBt4kq+6Kb6mX7bjGXshktKFOPULd7reED6ZJWevjbNRqysP7q+AATE9kdPEZBibex1BYsvpVoeA=="],
+
+    "playwright-core": ["playwright-core@1.65.0", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-vNSKgH6YqtN7cdT/L334zo0a+YwkrpicyrHJlWWPIm/Q+Nn2SWInil01oT0mbu96U4GgoRtCYQD9CzJQgju+lA=="],
 
     "pptx-ts": ["pptx-ts@5.0.0", "", { "dependencies": { "@xmldom/xmldom": "^0.9.12", "fflate": "^0.8.3", "opentype.js": "^2.0.0" }, "peerDependencies": { "mathml2omml": "^0.5.0", "temml": "^0.13.3 || ^0.14.0" }, "optionalPeers": ["mathml2omml", "temml"] }, "sha512-0NYRRV8LMN/7vnHWGqAIUvMYtxzNr8z5A0khR4By4+491E5K9GkFEjCO1u1HMXty7IQzSnqgT8kP23cGLz3TSg=="],
 

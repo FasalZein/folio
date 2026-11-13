@@ -1,33 +1,55 @@
-// A style, held as data (GLOSSARY: Style). Spike subset of the D27 roles:
-// colour roles plus the heading and body type roles.
+// A style, held as data (GLOSSARY: Style; D26). Spike subset of the D27 roles:
+// colour roles, the heading and body font roles with their font files, one corner
+// radius, and a size and colour per text role.
+import { dirname, join } from "node:path";
+import type { TextRole } from "./regions";
+
 export type Hex = string;
+
+export const COLOUR_ROLES = ["paper", "ink", "muted", "line", "panel", "panelText", "accent", "positive", "negative", "warning"] as const;
+export type ColourRole = (typeof COLOUR_ROLES)[number];
+export type FontRole = "heading" | "body";
+export const TEXT_ROLES = ["title", "subtitle", "body", "number", "caption"] as const satisfies readonly TextRole[];
+
+export interface TextStyle {
+  font: FontRole;
+  /** Font size in stage pixels (1920 by 1080 stage). */
+  size: number;
+  colour: ColourRole;
+}
 
 export interface Style {
   name: string;
-  colours: {
-    paper: Hex;
-    ink: Hex;
-    muted: Hex;
-    line: Hex;
-    panel: Hex;
-    panelText: Hex;
-    accent: Hex;
-    positive: Hex;
-    negative: Hex;
-    warning: Hex;
-  };
-  fonts: { heading: string; body: string };
+  colours: Record<ColourRole, Hex>;
+  /** Family names. Each must match the family name inside its font file. */
+  fonts: Record<FontRole, string>;
+  /** Font file paths, relative to the style file. */
+  fontFiles: Record<FontRole, string>;
+  /** Corner radius in stage pixels. */
+  radius: number;
+  text: Record<TextRole, TextStyle>;
 }
 
-const COLOUR_ROLES = ["paper", "ink", "muted", "line", "panel", "panelText", "accent", "positive", "negative", "warning"] as const;
 const HEX = /^[0-9A-F]{6}$/;
 
+/** Loads a style and resolves its font file paths to absolute paths. */
 export async function loadStyle(path: string): Promise<Style> {
   const raw = (await Bun.file(path).json()) as Style;
+  const fail = (msg: string): never => { throw new Error(`${path}: ${msg}`); };
   for (const role of COLOUR_ROLES) {
     const v = raw.colours?.[role];
-    if (typeof v !== "string" || !HEX.test(v)) throw new Error(`${path}: colour role "${role}" must be 6 upper-case hex digits, got ${JSON.stringify(v)}`);
+    if (typeof v !== "string" || !HEX.test(v)) fail(`colour role "${role}" must be 6 upper-case hex digits, got ${JSON.stringify(v)}`);
   }
-  if (!raw.fonts?.heading || !raw.fonts?.body) throw new Error(`${path}: fonts.heading and fonts.body are required`);
+  for (const f of ["heading", "body"] as const) {
+    if (!raw.fonts?.[f]) fail(`fonts.${f} is required`);
+    if (!raw.fontFiles?.[f]) fail(`fontFiles.${f} is required`);
+    raw.fontFiles[f] = join(dirname(path), raw.fontFiles[f]);
+    if (!(await Bun.file(raw.fontFiles[f]).exists())) fail(`font file ${raw.fontFiles[f]} is missing`);
+  }
+  if (typeof raw.radius !== "number" || raw.radius < 0) fail("radius must be a number >= 0");
+  for (const t of TEXT_ROLES) {
+    const s = raw.text?.[t];
+    if (!s || (s.font !== "heading" && s.font !== "body") || !(s.size > 0) || !COLOUR_ROLES.includes(s.colour)) fail(`text.${t} needs font (heading|body), size > 0 and a colour role`);
+  }
   return raw;
 }

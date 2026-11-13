@@ -1,0 +1,33 @@
+{
+  "slides": [
+    {
+      "layout": "cover",
+      "text": {
+        "title": "Planting a hedgerow that feeds birds through every month of a cold year",
+        "subtitle": "Grove test deck, invented content for the folio layout spike"
+      }
+    },
+    {
+      "layout": "twoColumns",
+      "text": {
+        "title": "Choosing shrubs so that something is always in fruit or in flower",
+        "left": "The volunteers listed every native shrub that grows well on the clay of the north field, then sorted the list by the month in which each one flowers and fruits. They planted in groups of five so that no stretch of the hedge is ever bare, and they left the ivy on the old fence posts because it flowers late and fruits in the hungry weeks of early spring.",
+        "right": "Hawthorn, blackthorn, hazel, holly and dog rose make up most of the line."
+      }
+    },
+    {
+      "layout": "fact",
+      "text": {
+        "number": "1.2 km",
+        "caption": "of mixed hedge planted by volunteers over three winters"
+      }
+    },
+    {
+      "layout": "imageRight",
+      "text": {
+        "title": "A planting plan for one stretch of hedge",
+        "body": "Each block of five shrubs is drawn as one band, so the crew can check the order on site with the plan in one hand."
+      }
+    }
+  ]
+}

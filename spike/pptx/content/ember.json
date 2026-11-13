@@ -1,0 +1,33 @@
+{
+  "slides": [
+    {
+      "layout": "cover",
+      "text": {
+        "title": "How a small bakery cooperative learned to plan its ovens a season ahead",
+        "subtitle": "Ember test deck, invented content for the folio layout spike"
+      }
+    },
+    {
+      "layout": "twoColumns",
+      "text": {
+        "title": "What changed after the first winter of shared planning",
+        "left": "Before the change, each member bakery ordered flour alone, guessed its holiday demand from memory, and ran its ovens late into the night when the guess was wrong. The cooperative pooled three years of order books, agreed on one weekly forecast, and moved the bulk baking to the two kitchens with the newest ovens, which cut the late shifts by half.",
+        "right": "Members kept their own recipes and shop fronts. Only the planning moved."
+      }
+    },
+    {
+      "layout": "fact",
+      "text": {
+        "number": "48%",
+        "caption": "fewer late oven shifts in the second winter, across all seven member bakeries"
+      }
+    },
+    {
+      "layout": "imageRight",
+      "text": {
+        "title": "The kitchen schedule sits on one shared wall",
+        "body": "Each morning the shift lead marks which oven bakes which batch, and the drivers read the same board before they load the vans."
+      }
+    }
+  ]
+}
