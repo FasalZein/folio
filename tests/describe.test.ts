@@ -1,0 +1,134 @@
+// D21, D50: `folio describe` prints help made from the component definitions.
+// T1: the command runs as a subprocess. The expected fields come from each
+// definition's schema, so the test follows the definitions and copies no help text.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { extractText, getDocumentProxy } from "unpdf";
+import type { Field } from "../src/components/definition";
+import { COMPONENTS } from "../src/components/index";
+
+const cli = join(import.meta.dir, "..", "src", "cli.ts");
+
+const BUILD_TIMEOUT_MS = 60_000;
+
+let workDir: string;
+
+beforeAll(() => {
+  workDir = mkdtempSync(join(tmpdir(), "folio-describe-"));
+});
+
+afterAll(() => {
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+function folio(...args: string[]) {
+  const run = Bun.spawnSync(["bun", cli, ...args], { stdout: "pipe", stderr: "pipe" });
+  return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
+}
+
+/**
+ * A whole document source around one printed example. The one place that
+ * knows what a source needs besides its components (front matter, #14).
+ */
+function exampleDocument(example: string): string {
+  return `# Example\n\n${example}\n`;
+}
+
+/** The component names that `folio describe` lists, one per line. */
+function listedNames(): string[] {
+  const run = folio("describe");
+  expect(run.exitCode).toBe(0);
+  return run.stdout
+    .trim()
+    .split("\n")
+    .map((line) => line.split(" ")[0] ?? "");
+}
+
+/** The printed example: every line after "example:". */
+function printedExample(stdout: string): string {
+  const marker = "\nexample:\n";
+  const at = stdout.indexOf(marker);
+  if (at < 0) throw new Error(`no example in:\n${stdout}`);
+  return stdout.slice(at + marker.length).trimEnd();
+}
+
+/** The text values in example fields, which a renderer prints. Choice values only pick a shape. */
+function textValues(fields: { readonly [field: string]: Field }, values: Readonly<Record<string, unknown>>): string[] {
+  return Object.entries(fields).flatMap(([name, field]) => {
+    const value = values[name];
+    if (value === undefined) return [];
+    if (field.kind === "text") return [String(value)];
+    if (field.kind === "list") return (value as Record<string, unknown>[]).flatMap((item) => textValues(field.item, item));
+    return [];
+  });
+}
+
+/** Asserts one printed line per field: name, kind, required or optional, and allowed values. */
+function expectFields(stdout: string, fields: { readonly [field: string]: Field }): void {
+  const lines = stdout.split("\n").map((line) => line.trim());
+  for (const [name, field] of Object.entries(fields)) {
+    const line = lines.find((l) => l.startsWith(`${name}: ${field.kind}, `));
+    expect(line, `field "${name}"`).toBeDefined();
+    expect(line).toContain(field.required ? "required" : "optional");
+    if (field.kind === "choice") expect(line).toContain(`allowed: ${field.values.join(", ")}`);
+    if (field.kind === "list") expectFields(stdout, field.item);
+  }
+}
+
+describe("folio describe", () => {
+  test("with no name it lists every component with its purpose", () => {
+    expect(listedNames()).toEqual([...COMPONENTS.keys()]);
+    const run = folio("describe");
+    for (const definition of COMPONENTS.values()) {
+      // A component cannot ship without a one-line purpose (D21).
+      expect(definition.purpose.trim()).not.toBe("");
+      expect(run.stdout).toContain(`${definition.name} (${definition.form}): ${definition.purpose}\n`);
+    }
+  });
+
+  test("with a name it prints the component's fields and variants from its schema", () => {
+    for (const name of listedNames()) {
+      const definition = COMPONENTS.get(name);
+      if (definition === undefined) throw new Error(`listed but not defined: ${name}`);
+      const run = folio("describe", name);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      expectFields(run.stdout, definition.schema);
+      expect(run.stdout).toContain(`variants: ${definition.variants.join(", ")}\n`);
+    }
+  });
+
+  test(
+    "the printed example of every component builds and its text is in the PDF",
+    async () => {
+      for (const name of listedNames()) {
+        const definition = COMPONENTS.get(name);
+        if (definition === undefined) throw new Error(`listed but not defined: ${name}`);
+        const source = join(workDir, `${name}.md`);
+        writeFileSync(source, exampleDocument(printedExample(folio("describe", name).stdout)));
+
+        const run = folio("build", source);
+        expect(run.stderr).toBe("");
+        expect(run.exitCode).toBe(0);
+
+        const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(workDir, name, `${name}.pdf`))));
+        const { text } = await extractText(pdf, { mergePages: true });
+        const expected = textValues(definition.schema, definition.example.fields);
+        if (definition.form === "named-block") expected.push(definition.example.body);
+        expect(expected.length).toBeGreaterThan(0);
+        for (const value of expected) expect(text).toContain(value);
+      }
+    },
+    BUILD_TIMEOUT_MS * COMPONENTS.size,
+  );
+
+  test("an unknown name fails and lists the known components", () => {
+    const run = folio("describe", "no-such-component");
+    expect(run.exitCode).not.toBe(0);
+    expect(run.stdout).toBe("");
+    expect(run.stderr).toContain('unknown component "no-such-component"');
+    for (const name of COMPONENTS.keys()) expect(run.stderr).toContain(name);
+  });
+});

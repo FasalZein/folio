@@ -4,9 +4,14 @@ import { defineComponent } from "./definition";
 // types and plain styling from roles. Designed variants come later (D48).
 export const callout = defineComponent({
   name: "callout",
+  purpose: "Sets a short note or warning apart from the text around it.",
   form: "named-block",
   schema: {
     type: { kind: "choice", values: ["note", "warning"], required: true },
+  },
+  example: {
+    fields: { type: "warning" },
+    body: "Close the south shutter before the storm arrives.",
   },
   variants: ["plain"],
   renderers: {
