@@ -3,6 +3,7 @@ import type { Root } from "mdast";
 import rehypeStringify from "rehype-stringify";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
+import type { Element, Root as HtmlRoot, RootContent as HtmlContent } from "hast";
 import type { ComponentNode } from "./components/definition";
 import { COMPONENTS } from "./components/index";
 import type { FrontMatter } from "./front-matter";
@@ -19,15 +20,44 @@ function definitionOf(node: ComponentNode) {
   return definition;
 }
 
+/** The plain heading above the notes list (D63). It is not a section: no contents entry, no running header. */
+export const NOTES_HEADING = "Notes";
+
+/**
+ * D63: drops the link from each note back to its marker, which remark-rehype
+ * adds. Its arrow glyph need not be in a style font, and a missing glyph fails
+ * the fonts embedded check; back-links are out of scope for ticket #22.
+ */
+function dropNoteBackLinks() {
+  const isBackLink = (node: HtmlContent): node is Element => node.type === "element" && node.properties.dataFootnoteBackref !== undefined;
+  return (tree: HtmlRoot) => {
+    const visit = (node: HtmlRoot | HtmlContent) => {
+      if (!("children" in node)) return;
+      const children = node.children as HtmlContent[];
+      const kept = children.filter((child, i) => !isBackLink(child) && !(child.type === "text" && child.value.trim() === "" && children[i + 1] !== undefined && isBackLink(children[i + 1]!)));
+      children.splice(0, children.length, ...kept);
+      for (const child of kept) visit(child);
+    };
+    visit(tree);
+  };
+}
+
 // Each checked component goes to its definition's HTML renderer.
 // remark-rehype drops raw HTML by default; rejecting it is ticket #13.
+// D63: remark-rehype numbers note markers in citation order (a note cited
+// twice keeps its number) and adds the notes list after the last body block.
 export const treeToHtml = unified()
   .use(remarkRehype, {
+    footnoteLabel: NOTES_HEADING,
+    footnoteLabelTagName: "h2",
+    // The default hides the heading for screen readers only; folio prints it.
+    footnoteLabelProperties: {},
     handlers: {
       folioComponent: (state, node: ComponentNode) =>
         markComponent(node, definitionOf(node).renderers.html.render(node.content, (body) => state.all({ type: "root", children: body }))),
     },
   })
+  .use(dropNoteBackLinks)
   .use(markSourceLines)
   .use(rehypeStringify);
 
@@ -56,6 +86,11 @@ th, td { padding: var(--space-2) var(--space-3) var(--space-2) 0; vertical-align
 td { border-bottom: var(--line-weight) solid var(--line); }
 /* Chrome's own monospace font is not a style font, so the fonts embedded build check (T3) fails on it. No role names a monospace family yet. */
 code, pre { font-family: inherit; }
+/* Endnotes (D63), plain variant (D23): the marker at each place of citation and the notes list at the end. */
+sup { line-height: 0; }
+a[data-footnote-ref] { text-decoration: none; }
+section[data-footnotes] { margin-top: var(--space-6); padding-top: var(--space-3); border-top: var(--line-weight) solid var(--line); }
+section[data-footnotes] h2 { margin-top: 0; }
 `;
 
 /** Turns every role of the style into CSS variables, named after the role. */

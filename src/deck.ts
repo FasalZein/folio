@@ -2,6 +2,7 @@ import type { RootContent } from "mdast";
 import { checkComponents, parseMarkdown, SourceCheckError, type ReferenceProblem } from "./components/named-block";
 import type { MarkdownBody } from "./components/definition";
 import type { DataFile } from "./data-file";
+import { rejectNotes } from "./notes";
 import { findRawHtml } from "./raw-html";
 import { isSlideLayoutName, regionsOf, SLIDE_LAYOUT_NAMES, type RegionName, type SlideLayoutName } from "./slide-layouts";
 
@@ -100,6 +101,8 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
       }
       if (slide.regions.has(name)) reportOnSlide(slide, lineOf(node), `region "${name}" is filled twice`);
       checkNoAttributes(node, `region "${name}"`, (reason) => reportOnSlide(slide, lineOf(node), reason));
+      // D63: notes print at the end of a flow document; a slide region takes none.
+      structure.push(...rejectNotes(node, markdown, file, "deck"));
       const checked = checkComponents(node, markdown, file, data);
       components.problems.push(...checked.problems);
       components.references.push(...checked.references);
