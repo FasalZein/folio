@@ -3,7 +3,7 @@ import { defineComponent } from "../../../src/components/definition";
 // Fixture for the layer rule check (tests/layer-rule.test.ts): a font family name.
 export const fixture = defineComponent({
   name: "font-family",
-  form: "named-block",
+  form: "named-block", purpose: "A layer rule fixture.", example: { fields: {}, body: "Text." },
   schema: {},
   variants: ["plain"],
   renderers: {

@@ -7,7 +7,6 @@ import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleName, type TypeField } from ".
 const STYLE_KEYS = ["name", "fonts", "roles"] as const;
 const FONT_KEYS = ["family", "file", "weight", "style"] as const;
 const STYLE_FILE = "style.json";
-export const DEFAULT_STYLE = "gulf";
 const SHIPPED_STYLES = join(import.meta.dir, "..", "styles");
 
 export type TypeValue = { family: string; size: string; weight: number; "line-height": number; tracking: string };
@@ -33,10 +32,13 @@ function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Resolves a style name (a folder in styles/) or a path to a style file or its folder. */
-function styleFilePath(ref: string): string {
+/**
+ * Resolves a style name (a folder in styles/) or a path to a style file or its
+ * folder. A relative path resolves against baseDir.
+ */
+function styleFilePath(ref: string, baseDir: string): string {
   const isPath = ref.includes("/") || ref.includes("\\") || ref.endsWith(".json");
-  const path = isPath ? resolve(ref) : join(SHIPPED_STYLES, ref, STYLE_FILE);
+  const path = isPath ? resolve(baseDir, ref) : join(SHIPPED_STYLES, ref, STYLE_FILE);
   const file = existsSync(path) && statSync(path).isDirectory() ? join(path, STYLE_FILE) : path;
   if (!existsSync(file)) throw new StyleError(`style not found: ${ref}`);
   return file;
@@ -123,9 +125,12 @@ function fontFiles(where: string, styleDir: string, fonts: unknown): FontFile[] 
   });
 }
 
-/** Loads and checks a style file. Every failure names the style file and the role or key. */
-export function loadStyle(ref: string): Style {
-  const file = styleFilePath(ref);
+/**
+ * Loads and checks a style file. A relative path resolves against baseDir
+ * (default: the working folder). Every failure names the style file and the role or key.
+ */
+export function loadStyle(ref: string, baseDir = process.cwd()): Style {
+  const file = styleFilePath(ref, baseDir);
   let data: unknown;
   try {
     data = JSON.parse(readFileSync(file, "utf8"));

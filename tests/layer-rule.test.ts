@@ -23,8 +23,8 @@ function lineOf(file: string, marker: string): number {
 }
 
 describe("layer rule check", () => {
-  test("passes on the component styling and the base page styling", () => {
-    const run = checkLayerRule("src/components", "src/render.ts");
+  test("passes on the component styling, the base page styling and the page furniture", () => {
+    const run = checkLayerRule("src/components", "src/render.ts", "src/furniture.ts");
     expect(run.stderr).toBe("");
     expect(run.exitCode).toBe(0);
   });
