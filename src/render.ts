@@ -97,6 +97,18 @@ ${furnitureCss(type.furniture, frontMatter)}
 }`;
 }
 
+// Ticket #17: in a browser window the HTML file shows the page as a paper
+// column of the page width on a ground, with the page margins as padding.
+// Every rule sits under @media screen, so printing (print media) ignores it
+// and the PDF does not change. Page furniture lives in @page margin boxes and
+// shows only in print.
+function screenRule(frontMatter: FrontMatter): string {
+  return `@media screen {
+html { background: var(--line); }
+body { box-sizing: border-box; max-width: ${frontMatter.type.pageSize.widthMm}mm; margin: var(--space-6) auto; padding: var(--page-margin-top) var(--page-margin-right) var(--page-margin-bottom) var(--page-margin-left); background: var(--paper); }
+}`;
+}
+
 /** Turns a checked document tree (from parseSource) into a complete HTML page in the given style and document type. */
 export async function renderDocument(tree: Root, style: Style, frontMatter: FrontMatter): Promise<string> {
   const body = treeToHtml.stringify(await treeToHtml.run(tree));
@@ -110,6 +122,7 @@ ${roleVariables(style)}
 ${pageRule(style, frontMatter)}
 ${BASE_CSS}
 ${COMPONENT_CSS}
+${screenRule(frontMatter)}
 </style>
 </head>
 <body>

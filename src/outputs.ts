@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { checkPdf } from "./build-checks";
@@ -10,8 +10,10 @@ import type { Style } from "./style";
 /**
  * Prints the page, runs the build checks (T3) and writes the page images, all
  * in a temporary folder. Only when every check passes are the PDF and the page
- * images copied into the output folder (D59), so a failed build check leaves
- * no output folder, and leaves the outputs of an earlier build as they were.
+ * images copied into the output folder (D59), with the HTML file: the same
+ * page that was printed (D8), which holds its fonts and styles. So a failed
+ * build check leaves no output folder, and leaves the outputs of an earlier
+ * build as they were.
  * Returns the PDF path in the output folder.
  */
 export async function writeOutputs(html: string, outputDir: string, name: string, type: DocumentType, style: Style): Promise<string> {
@@ -27,6 +29,8 @@ export async function writeOutputs(html: string, outputDir: string, name: string
     const pdfPath = join(outputDir, `${name}.pdf`);
     copyFileSync(stagedPdf, pdfPath);
     for (const image of images) copyFileSync(image, join(outputDir, basename(image)));
+    // Ticket #17: the HTML is already in memory, so it is written once the checks pass.
+    writeFileSync(join(outputDir, `${name}.html`), html);
     return pdfPath;
   } finally {
     rmSync(stage, { recursive: true, force: true });
