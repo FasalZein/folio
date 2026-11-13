@@ -136,6 +136,8 @@ describe("folio describe", () => {
         const text = (await extractText(pdf, { mergePages: true })).text.replace(/\s+/g, " ");
         const expected = textValues(definition.schema, definition.example.fields);
         if (definition.form === "named-block") expected.push(...bodyText(definition.example.body));
+        // An inline component prints its words: the text of the example with each :name[words] as its words.
+        if (definition.form === "inline") expected.push(...bodyText(definition.example.body.replace(/:[a-z-]+\[([^\]]*)\]/g, "$1")));
         expect(expected.length).toBeGreaterThan(0);
         for (const value of expected) expect(text).toContain(value);
       }

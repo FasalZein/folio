@@ -14,6 +14,8 @@ import { checkFields, formatProblem, type LocatedProblem, type SourceLocation } 
 import type { ComponentNode, MarkdownBody } from "./definition";
 import { fencedComponent } from "./fenced-block";
 import { componentOfForm, namesOfForm } from "./index";
+import { label } from "./label";
+import { mark } from "./mark";
 
 // D16: components that hold text are named blocks with attributes
 // (:::callout{type="warning"} ... :::), parsed with generic directives.
@@ -59,11 +61,11 @@ export function parseMarkdown(markdown: string): Root {
  * Checks every component and data reference below node and replaces each in
  * place, as parseSource does; returns the problems instead of throwing.
  */
-export function checkComponents(node: Nodes, markdown: string, file: string, data: DataFile | undefined): Pick<Walk, "problems" | "references"> {
-  const at: Walk = { markdown, file, data, problems: [], references: [] };
+export function checkComponents(node: Nodes, markdown: string, file: string, data: DataFile | undefined, options: { titleRegion?: boolean } = {}): Pick<Walk, "problems" | "references"> {
+  const at: Walk = { markdown, file, data, titleRegion: options.titleRegion === true, problems: [], references: [] };
   // Before the replacement below: it turns each checked block into a component.
   findOpenBlocks(node, false, at);
-  replaceChildren(node, at);
+  replaceChildren(node, at, false, true);
   return at;
 }
 
@@ -71,9 +73,18 @@ export function checkComponents(node: Nodes, markdown: string, file: string, dat
 export type ReferenceProblem = SourceLocation & { reason: string };
 
 type ContainerDirective = Extract<RootContent, { type: "containerDirective" }>;
+type TextDirective = Extract<RootContent, { type: "textDirective" }>;
 
 /** What the walk over the tree reads and the problems it collects. */
-type Walk = { markdown: string; file: string; data: DataFile | undefined; problems: LocatedProblem[]; references: ReferenceProblem[] };
+type Walk = {
+  markdown: string;
+  file: string;
+  data: DataFile | undefined;
+  /** A slide title region (src/deck.ts): its own paragraphs are the slide title. */
+  titleRegion: boolean;
+  problems: LocatedProblem[];
+  references: ReferenceProblem[];
+};
 
 /** Fails a build. Its message holds one line per problem, in source order. */
 export class SourceCheckError extends FolioError {
@@ -87,17 +98,70 @@ export class SourceCheckError extends FolioError {
   }
 }
 
-function replaceChildren(node: Nodes, walk: Walk): void {
+/**
+ * inTitle: node is a heading or a slide title, or sits inside one; a mark
+ * (:mark[words]) is allowed there only. isTop: node is the node that
+ * checkComponents was given.
+ */
+function replaceChildren(node: Nodes, walk: Walk, inTitle: boolean, isTop: boolean): void {
   if (!("children" in node)) return;
   // Each replacement below is valid where the original node stood.
   const children = node.children as RootContent[];
+  const paragraphsAreTitles = isTop && walk.titleRegion;
   children.forEach((child, i) => {
-    replaceChildren(child, walk);
-    children[i] = replace(child, walk);
+    const label = labelOf(child);
+    if (label !== undefined) {
+      const next = children[i + 1];
+      const aboveTitle = next?.type === "heading" || (paragraphsAreTitles && next?.type === "paragraph" && labelOf(next) === undefined);
+      children[i] = placeLabel(child, label, aboveTitle, walk);
+      return;
+    }
+    const childInTitle = inTitle || child.type === "heading" || (paragraphsAreTitles && child.type === "paragraph");
+    replaceChildren(child, walk, childInTitle, false);
+    children[i] = replace(child, walk, childInTitle);
   });
 }
 
-function replace(node: RootContent, walk: Walk): RootContent {
+/** The label directive of a paragraph that holds a label and nothing else, if it is one. */
+function labelOf(node: RootContent): TextDirective | undefined {
+  if (node.type !== "paragraph") return undefined;
+  const parts = node.children.filter((child) => !(child.type === "text" && child.value.trim() === ""));
+  const [only] = parts;
+  return parts.length === 1 && only?.type === "textDirective" && only.name === label.name ? only : undefined;
+}
+
+/**
+ * Ticket #29: a label stands on its own line directly above a heading, or
+ * above the title in a slide title region. There it becomes the label
+ * component; anywhere else it is a located problem.
+ */
+function placeLabel(paragraph: RootContent, directive: TextDirective, aboveTitle: boolean, walk: Walk): RootContent {
+  replaceChildren(directive, walk, false, false);
+  const words = inlineWords(directive, walk, aboveTitle ? undefined : LABEL_PLACE);
+  if (words === undefined) return paragraph;
+  const component: ComponentNode = { type: "folioComponent", name: label.name, content: { fields: {}, body: [words] }, position: paragraph.position };
+  return component;
+}
+
+/** Where a label may stand, as the reason of a misplaced one. */
+const LABEL_PLACE = "write a label on its own line, directly above a heading or a slide title";
+const MARK_PLACE = "a mark is allowed only in a heading or a slide title";
+
+/**
+ * The words of an inline component (:label[words], :mark[words]) as one
+ * paragraph, or undefined after a located problem: the given misplaced
+ * reason, or a written form with no words or with {attributes}.
+ */
+function inlineWords(node: TextDirective, walk: Walk, misplaced: string | undefined): Paragraph | undefined {
+  const written = sourceText(node, walk.markdown);
+  const problem = (reason: string) => walk.references.push({ file: walk.file, line: node.position?.start.line ?? 1, reason: `${node.name} \`${written}\`: ${reason}` });
+  const wellFormed = written.startsWith(`:${node.name}[`) && written.endsWith("]") && node.children.length > 0;
+  if (!wellFormed) problem(`write :${node.name}[words], with words and no {attributes}`);
+  else if (misplaced !== undefined) problem(misplaced);
+  return wellFormed && misplaced === undefined ? { type: "paragraph", children: node.children, position: node.position } : undefined;
+}
+
+function replace(node: RootContent, walk: Walk, inTitle: boolean): RootContent {
   const { markdown, file, problems } = walk;
   switch (node.type) {
     case "containerDirective": {
@@ -127,9 +191,17 @@ function replace(node: RootContent, walk: Walk): RootContent {
     }
     // Only the block form names a component. A colon in prose such as "Note:this"
     // parses as a text directive; it goes back to the text the author wrote.
-    // The one exception is a data reference, :data[key] (D20).
+    // The exceptions are a data reference, :data[key] (D20), and the inline
+    // components :label[words] and :mark[words] (#29).
     case "textDirective": {
       const written = sourceText(node, markdown);
+      // Ticket #29. A label in its place was taken by replaceChildren, so a label here is misplaced.
+      if ((node.name === label.name || node.name === mark.name) && written !== `:${node.name}`) {
+        const words = inlineWords(node, walk, node.name === label.name ? LABEL_PLACE : inTitle ? undefined : MARK_PLACE);
+        if (words === undefined) return { type: "text", value: written, position: node.position };
+        const component: ComponentNode = { type: "folioComponent", name: node.name, content: { fields: {}, body: [words] }, position: node.position };
+        return component;
+      }
       if (node.name !== TEXT_REFERENCE_NAME || written === `:${TEXT_REFERENCE_NAME}`) return { type: "text", value: written, position: node.position };
       const line = node.position?.start.line ?? 1;
       const key = written.startsWith(`:${TEXT_REFERENCE_NAME}[`) && written.endsWith("]") ? written.slice(TEXT_REFERENCE_NAME.length + 2, -1).trim() : undefined;
