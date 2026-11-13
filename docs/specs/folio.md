@@ -1,6 +1,6 @@
 # folio: Markdown to designed documents and decks
 
-Status: approved by the owner, 13 Nov 2026. Decisions D52 to D62 were added the same day.
+Status: approved by the owner, 13 Nov 2026. Decisions D52 to D62 were added the same day. D63 was added during the first build, also on 13 Nov 2026.
 Owner decisions were taken in a grilling session on 13 Nov 2026. Items marked **(architect)** were decided by the architect and are open to change at approval.
 
 Research behind this specification (local notes, not part of the repository):
@@ -231,6 +231,10 @@ Added after approval
 - **D59. Output place. (architect)** Built files go in an output folder beside the source, named after the source and the edition.
 - **D60. Install check. (architect)** The skill installs like the owner's other skills. Its first step checks that the folio command, Chrome and the fonts are present and says how to fix what is missing.
 
+### Added during the first build (13 Nov 2026)
+
+- **D63. Footnotes are endnotes in the first release.** The owner decided this after ticket #21 showed that Chrome 158 cannot put a note at the bottom of the page where it is cited in a way the build can check (evidence: `docs/running-header-and-footnotes.md`). A source writes a note in the Markdown footnote form. The notes print at the end of the document, with a linked marker at each place of citation. This changes D9: the build step covers contents page numbers and running section titles, both proved (#20, #21), and no longer covers footnotes. Where D23 and D45 say footnotes, read endnotes. Page-bottom footnotes in a reserved band can come back later as a variant.
+
 ## Testing Decisions
 
 A good folio test builds a real source and asserts on what comes out. It does not assert on internal structure, class names or intermediate HTML.
@@ -265,7 +269,7 @@ Risks, in order of weight:
 1. **PowerPoint text fit.** PowerPoint wraps text differently from Chrome. D44 exists to test this first.
 2. **PowerPoint library.** PptxGenJS has had no release since June 2025 and hard-codes the Office palette. pptx-ts fixes that but is 4 months old with one maintainer. Neither is tested on Bun.
 3. **Size of the first release.** About 95 catalogue items, each with two renderers, in six styles, with two kits and five proof documents. This is a long path before first use. The owner chose it.
-4. **Chrome gaps (D9).** The build step for running section titles, contents page numbers and footnotes is an untested idea.
+4. **Chrome gaps (D9).** The build step for running section titles, contents page numbers and footnotes is an untested idea. Outcome (13 Nov 2026): contents page numbers (#20) and running section titles (#21) are proved; each is checked against the final PDF and costs about 0.1 s per build. Page-bottom footnotes cannot be made reliable in Chrome 158, so D63 replaces them with endnotes.
 5. **Generated styles may look alike** until enough variants exist. The three designed styles set the first variants.
 
 Not verified:
