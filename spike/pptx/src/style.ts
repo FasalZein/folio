@@ -30,6 +30,12 @@ export interface Style {
   text: Record<TextRole, TextStyle>;
 }
 
+// Line height as a multiple of the font size, the same in both renderers (D42: line spacing
+// in points in the .pptx, the same value in pixels in the HTML, never "single" or "normal").
+export const LINE_HEIGHT_RATIO = 1.2;
+/** Line height of a text role in stage pixels. */
+export const lineHeightPx = (t: TextStyle) => t.size * LINE_HEIGHT_RATIO;
+
 const HEX = /^[0-9A-F]{6}$/;
 
 /** Loads a style and resolves its font file paths to absolute paths. */

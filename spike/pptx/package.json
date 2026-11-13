@@ -6,6 +6,7 @@
     "build": "bun src/build.ts",
     "render": "bun src/render.ts out/png out/ember.html out/grove.html out/tide.html",
     "check": "bun check/check.ts",
+    "textfit": "bun src/textfit.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
