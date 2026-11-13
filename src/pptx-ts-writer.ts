@@ -1,6 +1,7 @@
 import PptxTs from "pptx-ts";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import type { DeckTheme, DeckWriter, LayoutSpec, SlideParagraph, TextPlaceholder, ThemeFont } from "./deck-writer";
+import type { DeckTheme, DeckWriter, EmbeddedFont, LayoutSpec, SlideParagraph, TextPlaceholder, ThemeFont } from "./deck-writer";
+import { toEot } from "./eot";
 import { FolioError } from "./errors";
 
 // The pptx-ts 5.0.0 adapter of the writer interface (D43): the only module that
@@ -24,6 +25,7 @@ function placeholderOptions(p: TextPlaceholder) {
     fontFace: THEME_FONT_REF[p.font],
     fontSize: p.sizePt,
     lineSpacing: p.lineSpacingPt,
+    charSpacing: p.charSpacingPt,
     // pptx-ts writes no autofit element for "none"; noAutofit below makes it explicit.
     fit: "none" as const,
     color: p.colour,
@@ -45,15 +47,26 @@ function fixedColour(theme: DeckTheme | undefined, role: string): string {
   return theme.fixedColours[role as keyof DeckTheme["fixedColours"]].replace(/^#/, "");
 }
 
-/** One run per paragraph; each run but the last ends its paragraph. A coloured paragraph's run carries its fixed colour. */
-const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme | undefined) =>
-  paragraphs.map((p, i) => {
+/**
+ * The runs of the paragraphs: the last run of each paragraph but the last
+ * ends its paragraph. A coloured paragraph's run carries its fixed colour; a
+ * run with formatting carries its bold, italic and link target.
+ */
+const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme | undefined, charSpacing: number) =>
+  paragraphs.flatMap((p, i) => {
     const breakLine = i < paragraphs.length - 1;
-    if (typeof p === "string") return { text: p, options: { breakLine } };
-    return { text: p.text, options: { breakLine, color: fixedColour(theme, p.colour) } };
+    if (typeof p === "string") return [{ text: p, options: { breakLine, charSpacing } }];
+    if ("colour" in p) return [{ text: p.text, options: { breakLine, charSpacing, color: fixedColour(theme, p.colour) } }];
+    return p.runs.map((run, j) => ({
+      text: run.text,
+      options: { breakLine: breakLine && j === p.runs.length - 1, softBreakBefore: run.lineBreakBefore, charSpacing, bold: run.bold, italic: run.italic, ...(run.link === undefined ? {} : { hyperlink: { url: run.link } }) },
+    }));
   });
 
-// Changes to the package after the write. pptx-ts has no option for either.
+// Changes to the package after the write. pptx-ts has no option for any of them.
+// D42: pptx-ts stores an embedded font as the bare font file; PowerPoint for
+// Mac and LibreOffice read it as EOT (src/eot.ts).
+const FONT_PART = /^ppt\/fonts\/[^/]+\.fntdata$/;
 const SLIDE_OR_LAYOUT_PART = /^ppt\/(slides\/slide|slideLayouts\/slideLayout)\d+\.xml$/;
 // D42: autofit off. pptx-ts leaves <a:bodyPr> empty for fit "none", so
 // PowerPoint would take the autofit setting from the master.
@@ -88,6 +101,7 @@ function patchPackage(bytes: Uint8Array): Uint8Array {
   removeDefaultLayout(pkg);
   for (const part of Object.keys(pkg)) {
     if (SLIDE_OR_LAYOUT_PART.test(part)) pkg[part] = strToU8(strFromU8(pkg[part]!).replace(EMPTY_BODY_PR, "$1<a:noAutofit/>$2"));
+    if (FONT_PART.test(part)) pkg[part] = toEot(pkg[part]!);
   }
   return zipSync(pkg);
 }
@@ -99,6 +113,10 @@ function patchPackage(bytes: Uint8Array): Uint8Array {
 export function createPptxTsWriter(): DeckWriter {
   const pptx = new PptxTs();
   let deckTheme: DeckTheme | undefined;
+  // pptx-ts embeds a font asynchronously; toBytes waits for every one.
+  const fonts: Promise<void>[] = [];
+  // The letter spacing of each placeholder, by layout and placeholder name: every run of a slide carries it.
+  const charSpacing = new Map<string, number>();
   return {
     setSlideSize(width, height) {
       pptx.defineLayout({ name: SLIDE_SIZE_NAME, width, height });
@@ -110,6 +128,7 @@ export function createPptxTsWriter(): DeckWriter {
       pptx.theme = { headFontFace: theme.headingFont, bodyFontFace: theme.bodyFont, colorScheme };
     },
     defineLayout(layout: LayoutSpec) {
+      for (const p of layout.placeholders) charSpacing.set(`${layout.name}/${p.name}`, p.charSpacingPt);
       pptx.defineSlideMaster({
         title: layout.name,
         background: { color: layout.background },
@@ -118,11 +137,17 @@ export function createPptxTsWriter(): DeckWriter {
     },
     addSlide(layout, text) {
       // Resolve every colour first, so a rejected colour adds no slide.
-      const runs = Object.entries(text).map(([name, paragraphs]) => [name, paragraphRuns(paragraphs, deckTheme)] as const);
+      const runs = Object.entries(text).map(([name, paragraphs]) => [name, paragraphRuns(paragraphs, deckTheme, charSpacing.get(`${layout}/${name}`) ?? 0)] as const);
       const slide = pptx.addSlide({ masterTitle: layout });
       for (const [name, paragraphRuns] of runs) slide.addText(paragraphRuns, { placeholder: name });
     },
+    embedFont(font: EmbeddedFont) {
+      fonts.push(pptx.embedFont({ data: font.data, typeface: font.family, style: font.slot }));
+    },
     // pptx-ts writeFile() throws on Bun by design; toBytes() is the Bun path.
-    toBytes: async () => patchPackage(await pptx.toBytes()),
+    async toBytes() {
+      await Promise.all(fonts);
+      return patchPackage(await pptx.toBytes());
+    },
   };
 }

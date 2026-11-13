@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { checkPdf } from "./build-checks";
+import { checkPdf, type PowerPointOutput } from "./build-checks";
 import type { DocumentType } from "./document-types";
 import { measureLayout } from "./fixed-pages";
 import { writePageImages } from "./page-images";
@@ -18,12 +18,12 @@ import type { Style } from "./style";
  * A deck also has its PowerPoint file (pptx), written beside the PDF.
  * Returns the PDF path in the output folder.
  */
-export async function writeOutputs(html: string, outputDir: string, name: string, type: DocumentType, style: Style, pptx: Uint8Array | undefined): Promise<string> {
+export async function writeOutputs(html: string, outputDir: string, name: string, type: DocumentType, style: Style, pptx: PowerPointOutput | undefined): Promise<string> {
   const stage = mkdtempSync(join(tmpdir(), "folio-build-"));
   try {
     const stagedPdf = join(stage, `${name}.pdf`);
     await printPdf(html, stagedPdf, type);
-    await checkPdf(new Uint8Array(readFileSync(stagedPdf)), type, style, await measureLayout(html, type, style));
+    await checkPdf(new Uint8Array(readFileSync(stagedPdf)), type, style, await measureLayout(html, type, style), pptx);
     const images = await writePageImages(stagedPdf, stage, name);
 
     mkdirSync(outputDir, { recursive: true });
@@ -33,7 +33,7 @@ export async function writeOutputs(html: string, outputDir: string, name: string
     for (const image of images) copyFileSync(image, join(outputDir, basename(image)));
     // Ticket #17: the HTML is already in memory, so it is written once the checks pass.
     writeFileSync(join(outputDir, `${name}.html`), html);
-    if (pptx !== undefined) writeFileSync(join(outputDir, `${name}.pptx`), pptx);
+    if (pptx !== undefined) writeFileSync(join(outputDir, `${name}.pptx`), pptx.bytes);
     return pdfPath;
   } finally {
     rmSync(stage, { recursive: true, force: true });

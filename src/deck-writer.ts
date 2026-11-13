@@ -50,11 +50,26 @@ export type TextPlaceholder = {
   sizePt: number;
   /** D42: line spacing is written in points. */
   lineSpacingPt: number;
+  /** The role's tracking as letter spacing in points, written on every run of the placeholder. */
+  charSpacingPt: number;
   colour: ThemeColour;
 };
 
-/** A slide paragraph: plain text in its placeholder's colour, or text in a status or evidence colour. */
-export type SlideParagraph = string | { readonly text: string; readonly colour: FixedColourRole };
+/**
+ * A run of a paragraph: its text, its bold and italic, the target of the link
+ * it is, if any, and whether a line break (a hard break in the source) comes
+ * before it inside the same paragraph.
+ */
+export type TextRun = { readonly text: string; readonly bold: boolean; readonly italic: boolean; readonly link: string | undefined; readonly lineBreakBefore: boolean };
+
+/**
+ * A slide paragraph: plain text in its placeholder's colour, text in a status
+ * or evidence colour, or runs that carry inline formatting and links.
+ */
+export type SlideParagraph = string | { readonly text: string; readonly colour: FixedColourRole } | { readonly runs: readonly TextRun[] };
+
+/** D42: a font file embedded in the package, in one face slot of its family. */
+export type EmbeddedFont = { readonly family: string; readonly slot: "regular" | "italic"; readonly data: Uint8Array };
 
 export type LayoutSpec = { name: string; background: ThemeColour; placeholders: readonly TextPlaceholder[] };
 
@@ -63,6 +78,8 @@ export interface DeckWriter {
   setSlideSize(width: number, height: number): void;
   setTheme(theme: DeckTheme): void;
   defineLayout(layout: LayoutSpec): void;
+  /** Embeds a whole font file, so the file shows the theme fonts on a machine that does not have them. */
+  embedFont(font: EmbeddedFont): void;
   /** Adds a slide on a defined layout. Keys are placeholder names; each value is the placeholder's paragraphs. */
   addSlide(layout: string, text: Readonly<Record<string, readonly SlideParagraph[]>>): void;
   toBytes(): Promise<Uint8Array>;

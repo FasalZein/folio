@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
+import type { PowerPointOutput } from "./build-checks";
 import { checkGrids } from "./components/grid";
 import { parseSource, SourceCheckError } from "./components/named-block";
 import { fillContents } from "./contents";
@@ -36,12 +37,16 @@ export async function build(sourcePath: string, styleOverride: string | undefine
   // A style path in front matter is relative to the source; one from --style to the working folder.
   const style = styleOverride === undefined ? loadStyle(frontMatter.style, dirname(source)) : loadStyle(styleOverride);
   const data = loadFrontMatterData(frontMatter, keyLines, source, sourcePath);
-  const { html, pptx } = await renderBody(body, sourcePath, data, style, frontMatter);
+  const { html, pptx, notices } = await renderBody(body, sourcePath, data, style, frontMatter);
 
   // D59: outputs go in a folder beside the source, named after the source.
   const name = basename(source, extname(source));
   const outputDir = join(dirname(source), name);
-  return writeOutputs(html, outputDir, name, frontMatter.type, style, pptx);
+  const pdfPath = await writeOutputs(html, outputDir, name, frontMatter.type, style, pptx);
+  // Content the PowerPoint file holds only as plain text is named, not
+  // dropped; only a build that wrote its outputs names it.
+  for (const notice of notices) console.error(`folio: ${notice}`);
+  return pdfPath;
 }
 
 type SourceData = Parameters<typeof parseSource>[2];
@@ -57,18 +62,16 @@ function loadFrontMatterData(frontMatter: FrontMatter, keyLines: ReadonlyMap<str
  * Checks and renders the body of a document: a deck as slides, in HTML and as
  * a PowerPoint file (D41), any other type as flowing pages in HTML only.
  */
-async function renderBody(body: string, sourcePath: string, data: SourceData, style: Style, frontMatter: FrontMatter): Promise<{ html: string; pptx: Uint8Array | undefined }> {
+async function renderBody(body: string, sourcePath: string, data: SourceData, style: Style, frontMatter: FrontMatter): Promise<{ html: string; pptx: PowerPointOutput | undefined; notices: readonly string[] }> {
   if (frontMatter.type.name === "deck") {
     const deck = parseDeck(body, sourcePath, data);
     const pptx = await renderDeckPptx(deck, style, sourcePath);
-    // Content the PowerPoint file holds only as plain text is named, not dropped.
-    for (const notice of pptx.notices) console.error(`folio: ${notice}`);
-    return { html: await renderDeck(deck, style, frontMatter), pptx: pptx.bytes };
+    return { html: await renderDeck(deck, style, frontMatter), pptx, notices: pptx.notices };
   }
   const tree = parseSource(body, sourcePath, data, frontMatter.type);
   // After the schema check: a span is checked against the grid's columns only once both are valid.
   const grids = checkGrids(tree, sourcePath);
   if (grids.length > 0) throw new SourceCheckError(grids, [], []);
   fillContents(tree);
-  return { html: await renderDocument(tree, style, frontMatter), pptx: undefined };
+  return { html: await renderDocument(tree, style, frontMatter), pptx: undefined, notices: [] };
 }
