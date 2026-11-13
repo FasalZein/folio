@@ -61,6 +61,8 @@ export function parseMarkdown(markdown: string): Root {
  */
 export function checkComponents(node: Nodes, markdown: string, file: string, data: DataFile | undefined): Pick<Walk, "problems" | "references"> {
   const at: Walk = { markdown, file, data, problems: [], references: [] };
+  // Before the replacement below: it turns each checked block into a component.
+  findOpenBlocks(node, false, at);
   replaceChildren(node, at);
   return at;
 }
@@ -68,9 +70,9 @@ export function checkComponents(node: Nodes, markdown: string, file: string, dat
 /** A located problem with its reason: "file:line: reason". A failed data reference in running text is one. */
 export type ReferenceProblem = SourceLocation & { reason: string };
 
-/** What the walk over the tree reads and the problems it collects. */
 type ContainerDirective = Extract<RootContent, { type: "containerDirective" }>;
 
+/** What the walk over the tree reads and the problems it collects. */
 type Walk = { markdown: string; file: string; data: DataFile | undefined; problems: LocatedProblem[]; references: ReferenceProblem[] };
 
 /** Fails a build. Its message holds one line per problem, in source order. */
@@ -100,8 +102,6 @@ function replace(node: RootContent, walk: Walk): RootContent {
   switch (node.type) {
     case "containerDirective": {
       const at: SourceLocation = { file, line: node.position?.start.line ?? 1 };
-      const fence = closingFence(node, markdown);
-      if (!isClosed(node, markdown, fence)) problems.push({ ...at, component: node.name, reason: `has no closing ${fence} line: a named block ends with a line of ${fence}` });
       const definition = componentOfForm("named-block", node.name);
       if (definition === undefined) {
         problems.push({ ...at, component: node.name, reason: `unknown component (known: ${namesOfForm("named-block").join(", ")})` });
@@ -157,6 +157,40 @@ function replace(node: RootContent, walk: Walk): RootContent {
   }
 }
 
+/**
+ * Reports each block below node that has no closing line, on its opening line.
+ * One case moves the report to the outer block: when an open block is the last
+ * block in an outer one and has at least as many colons, the outer block took
+ * the closing line the author wrote for the inner one, so the outer block is
+ * the one left open. checkComponents does not check its own node (a deck
+ * region is checked by src/deck.ts), so that case needs a checked outer block.
+ */
+function findOpenBlocks(node: Nodes, nodeIsChecked: boolean, walk: Walk): void {
+  if (!("children" in node)) return;
+  for (const child of node.children) {
+    if (child.type === "containerDirective") {
+      const closedByOuter = nodeIsChecked && node.type === "containerDirective" && tookClosingLine(node, child, walk.markdown);
+      const last = child.children.at(-1);
+      const tookInner = last?.type === "containerDirective" && tookClosingLine(child, last, walk.markdown);
+      if ((!isClosed(child, walk.markdown) && !closedByOuter) || tookInner) {
+        const fence = closingFence(child, walk.markdown);
+        walk.problems.push({ file: walk.file, line: child.position?.start.line ?? 1, component: child.name, reason: `has no closing ${fence} line: a named block ends with a line of ${fence}` });
+      }
+    }
+    findOpenBlocks(child, child.type === "containerDirective", walk);
+  }
+}
+
+/** True when outer is closed by the line that inner, its open last block, needed. */
+function tookClosingLine(outer: ContainerDirective, inner: ContainerDirective, markdown: string): boolean {
+  return (
+    outer.children.at(-1) === inner &&
+    isClosed(outer, markdown) &&
+    !isClosed(inner, markdown) &&
+    closingFence(inner, markdown).length >= closingFence(outer, markdown).length
+  );
+}
+
 /** The line that closes a container: as many colons as its opening line has. */
 function closingFence(node: ContainerDirective, markdown: string): string {
   return /^\s*(:+)/.exec(sourceText(node, markdown))?.[1] ?? ":::";
@@ -168,12 +202,16 @@ function closingFence(node: ContainerDirective, markdown: string): string {
  * line is a fence of at least as many colons as its opening line, and that
  * line starts after its last child ends (a closing line that a nested block
  * took does not close it). The end of the file never closes a named block.
+ * The fence is read from the block's start column on: in a block quote or a
+ * list item, each line of the block starts with the quote mark or the indent.
  */
-function isClosed(node: ContainerDirective, markdown: string, fence: string): boolean {
+function isClosed(node: ContainerDirective, markdown: string): boolean {
   const lastLine = sourceText(node, markdown).split("\n").at(-1) ?? "";
   const lastLineStart = (node.position?.end.offset ?? 0) - lastLine.length;
   const lastChildEnd = node.children.at(-1)?.position?.end.offset ?? 0;
-  return lastChildEnd <= lastLineStart && /^:+$/.test(lastLine.trim()) && lastLine.trim().length >= fence.length;
+  // The first line's text starts at the block, so only a later line has a prefix to drop.
+  const fenceText = (lastLineStart > (node.position?.start.offset ?? 0) ? lastLine.slice((node.position?.start.column ?? 1) - 1) : lastLine).trim();
+  return lastChildEnd <= lastLineStart && /^:+$/.test(fenceText) && fenceText.length >= closingFence(node, markdown).length;
 }
 
 function sourceText(node: RootContent, markdown: string): string {

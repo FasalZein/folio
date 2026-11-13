@@ -158,4 +158,50 @@ describe("callout named block", () => {
     expect(run.stderr).toContain(`${source}:${line}: component "callout": has no closing ::: line`);
     expect(existsSync(join(workDir, "unclosed"))).toBe(false);
   });
+
+  // In a block quote every line of the callout, its closing line too, starts with "> ".
+  test(
+    "a closed callout in a block quote, and in a quote in a list item, builds",
+    async () => {
+      const source = fixtureSource("quoted");
+
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+
+      const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(workDir, "quoted", "quoted.pdf"))));
+      const { text } = await extractText(pdf, { mergePages: true });
+      expect(text).toContain("The quoted lantern is lit at dusk.");
+      expect(text).toContain("The listed lantern needs a new wick.");
+      expect(text).toContain("A closing paragraph.");
+      expect(text).not.toContain(":::");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test("a callout in a block quote with no closing line fails with the file and the opening line", () => {
+    const source = fixtureSource("quoted-unclosed");
+    const line = lineOf("quoted-unclosed", ":::callout");
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${line}: component "callout": has no closing ::: line`);
+  });
+
+  // The parser gives the one ::: line to the first, open callout and ends the
+  // second callout there; the author left the first one open.
+  for (const name of ["unclosed-then-closed", "deck-unclosed-then-closed"]) {
+    test(`an open callout before a closed one fails on the open callout's line (${name})`, () => {
+      const source = fixtureSource(name);
+      const open = lineOf(name, ':::callout{type="note"}');
+      const closed = lineOf(name, ':::callout{type="warning"}');
+
+      const run = folio("build", source);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(`${source}:${open}: component "callout": has no closing ::: line`);
+      expect(run.stderr).not.toContain(`${source}:${closed}:`);
+    });
+  }
 });
