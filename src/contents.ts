@@ -15,7 +15,7 @@ const SECTION_DEPTH = 2;
 export const SECTION_ATTRIBUTE = "data-section";
 
 /** The plain text of a heading, without its emphasis, links or marks. */
-function plainText(node: Nodes): string {
+export function plainText(node: Nodes): string {
   // A mark (#29) is a component in the heading; its words are part of the title.
   if (node.type === "folioComponent") return node.content.body.map((child) => plainText(child)).join("");
   if ("value" in node && typeof node.value === "string") return node.value;

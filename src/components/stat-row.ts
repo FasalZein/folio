@@ -1,4 +1,4 @@
-import type { ElementContent } from "hast";
+import type { Element, ElementContent } from "hast";
 import { FILLS, fillRules } from "./card";
 import { defineComponent } from "./definition";
 
@@ -31,17 +31,53 @@ const STAT_ROW_CSS = `
 // caption. So the label sits at the top edge, the caption at the foot, and the
 // numbers of one row stay level when a label wraps or a caption is missing.
 // The markup order is the reading order: label, number, caption. A page of tiles in rows is stat rows one under the
-// other, the gutter apart.
-const TILES_CSS = `
-.stat-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; column-gap: var(--grid-gutter); margin: 0 0 var(--grid-gutter); break-inside: avoid; }
-.stat { grid-row: span 4; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); row-gap: 0; min-width: 0; padding: var(--space-5); border-radius: var(--radius-card); }
-.stat-label { grid-row: 1; margin: 0 0 calc(var(--space-6) + var(--space-2)); font-family: var(--label-family); font-size: var(--label-size); font-weight: var(--label-weight); line-height: var(--label-line-height); letter-spacing: var(--label-tracking); }
-.stat-value { grid-row: 3; margin: 0; font-family: var(--number-family); font-size: var(--number-size); font-weight: var(--number-weight); line-height: var(--number-line-height); letter-spacing: var(--number-tracking); font-variant-numeric: tabular-nums lining-nums; }
-.stat-lead .stat-value { font-size: calc(var(--number-size) * ${LEAD_NUMBER_SCALE}); }
-.stat-caption { grid-row: 4; margin: var(--space-2) 0 0; font-family: var(--body-family); font-size: var(--body-size); font-weight: var(--body-weight); line-height: var(--body-line-height); letter-spacing: var(--body-tracking); }
-.stat-panel :is(.stat-label, .stat-caption) { color: var(--panel-muted); }
-${fillRules("stat")}
+// other, the gutter apart. The cover draws its tile row with the same rules
+// (#31, D78) under its own class prefix, so a style whose stat row is plain
+// or ruled does not restyle the cover tiles.
+export function tilesCss(prefix: string): string {
+  const p = `.${prefix}`;
+  return `
+${p}-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; column-gap: var(--grid-gutter); margin: 0 0 var(--grid-gutter); break-inside: avoid; }
+${p} { grid-row: span 4; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); row-gap: 0; min-width: 0; padding: var(--space-5); border-radius: var(--radius-card); }
+${p}-label { grid-row: 1; margin: 0 0 calc(var(--space-6) + var(--space-2)); font-family: var(--label-family); font-size: var(--label-size); font-weight: var(--label-weight); line-height: var(--label-line-height); letter-spacing: var(--label-tracking); }
+${p}-value { grid-row: 3; margin: 0; font-family: var(--number-family); font-size: var(--number-size); font-weight: var(--number-weight); line-height: var(--number-line-height); letter-spacing: var(--number-tracking); font-variant-numeric: tabular-nums lining-nums; }
+${p}-lead ${p}-value { font-size: calc(var(--number-size) * ${LEAD_NUMBER_SCALE}); }
+${p}-caption { grid-row: 4; margin: var(--space-2) 0 0; font-family: var(--body-family); font-size: var(--body-size); font-weight: var(--body-weight); line-height: var(--body-line-height); letter-spacing: var(--body-tracking); }
+${p}-panel :is(${p}-label, ${p}-caption) { color: var(--panel-muted); }
+${fillRules(prefix)}
 `;
+}
+
+/** The fields of one stat: the stat row items and the cover tiles (D78) share them and their checks. */
+export const STAT_FIELDS = {
+  value: { kind: "text", required: true },
+  label: { kind: "text", required: true },
+  caption: { kind: "text", required: false },
+} as const;
+
+/** One tile: the stat fields, its fill and whether it leads. */
+type Tile = { value: string; label: string; caption: string | undefined; fill?: (typeof FILLS)[number] | undefined; lead?: boolean | undefined };
+
+/** A row of tiles in the markup that tilesCss(prefix) styles: label, value, caption in reading order. */
+export function tileRow(prefix: string, items: readonly Tile[]): Element {
+  return {
+    type: "element",
+    tagName: "div",
+    properties: { className: [`${prefix}-row`] },
+    children: items.map(
+      (item): ElementContent => ({
+        type: "element",
+        tagName: "div",
+        properties: { className: [prefix, `${prefix}-${item.fill ?? "card"}`, ...(item.lead === true ? [`${prefix}-lead`] : [])] },
+        children: [
+          paragraph(`${prefix}-label`, item.label),
+          paragraph(`${prefix}-value`, item.value),
+          ...(item.caption === undefined ? [] : [paragraph(`${prefix}-caption`, item.caption)]),
+        ],
+      }),
+    ),
+  };
+}
 
 const paragraph = (className: string, text: string): ElementContent => ({
   type: "element",
@@ -66,9 +102,7 @@ export const statRow = defineComponent({
     items: {
       kind: "list",
       item: {
-        value: { kind: "text", required: true },
-        label: { kind: "text", required: true },
-        caption: { kind: "text", required: false },
+        ...STAT_FIELDS,
         fill: { kind: "choice", values: FILLS, required: false },
         lead: { kind: "flag", required: false },
       },
@@ -85,30 +119,14 @@ export const statRow = defineComponent({
     html: {
       // The markup order is the design note's reading order for a tile:
       // label, value, caption. plain and ruled draw the value first with CSS.
-      render: (content) => ({
-        type: "element",
-        tagName: "div",
-        properties: { className: ["stat-row"] },
-        children: content.fields.items.map(
-          (item): ElementContent => ({
-            type: "element",
-            tagName: "div",
-            properties: { className: ["stat", `stat-${item.fill ?? "card"}`, ...(item.lead === true ? ["stat-lead"] : [])] },
-            children: [
-              paragraph("stat-label", item.label),
-              paragraph("stat-value", item.value),
-              ...(item.caption === undefined ? [] : [paragraph("stat-caption", item.caption)]),
-            ],
-          }),
-        ),
-      }),
+      render: (content) => tileRow("stat", content.fields.items),
       css: {
         plain: STAT_ROW_CSS,
         // A rule above each stat.
         ruled: `${STAT_ROW_CSS}
 .stat { padding-top: var(--space-2); border-top: var(--line-weight) solid var(--line); }
 `,
-        tiles: TILES_CSS,
+        tiles: tilesCss("stat"),
       },
     },
   },

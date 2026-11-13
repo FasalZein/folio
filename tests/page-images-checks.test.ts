@@ -178,7 +178,7 @@ describe("build checks", () => {
       const report = builtDocumentType("report");
       if (report === undefined) throw new Error("report is a built document type");
       // US Letter is 8.5 x 11 in: 612 x 792 pt.
-      await expect(checkPdf(new Uint8Array(pdf), report, loadStyle("gulf"), { model: "flow" })).rejects.toThrow(/^build check "page size" failed: page 1 is 61\d\.\d\d x 79\d\.\d\d pt, expected A4 portrait \(595\.28 x 841\.89 pt\) for document type report$/);
+      await expect(checkPdf(new Uint8Array(pdf), report, loadStyle("gulf"), { model: "flow", pages: [] })).rejects.toThrow(/^build check "page size" failed: page 1 is 61\d\.\d\d x 79\d\.\d\d pt, expected A4 portrait \(595\.28 x 841\.89 pt\) for document type report$/);
     },
     BUILD_TIMEOUT_MS,
   );

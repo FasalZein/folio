@@ -4,6 +4,7 @@ import { checkComponents, parseMarkdown, SourceCheckError, type ReferenceProblem
 import type { MarkdownBody } from "./components/definition";
 import type { DataFile } from "./data-file";
 import { rejectNotes } from "./notes";
+import { rejectCovers } from "./components/cover";
 import { findRawHtml } from "./raw-html";
 import { findAddressProblems } from "./source-addresses";
 import { isSlideLayoutName, regionsOf, SLIDE_LAYOUT_NAMES, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
@@ -113,6 +114,8 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
       checkNoAttributes(node, `region "${name}"`, (reason) => reportOnSlide(slide, lineOf(node), reason));
       // D63: notes print at the end of a flow document; a slide region takes none.
       structure.push(...rejectNotes(node, markdown, file, "deck"));
+      // D22, D24: a cover is a page of a flow document; a slide takes none.
+      structure.push(...rejectCovers(node, file, "deck"));
       const titleRegion = TITLE_ROLES.has(regionsOf(slide.layout).find(([region]) => region === name)?.[1].role ?? "body");
       const checked = checkComponents(node, markdown, file, data, { titleRegion });
       components.problems.push(...checked.problems, ...checkGrids(node, file));
