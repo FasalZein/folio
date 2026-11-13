@@ -93,11 +93,14 @@ const overflow: BuildCheck = {
   name: "overflow",
   run(_pdf, _type, _style, layout) {
     if (layout.model === "flow") return [];
-    return layout.pages.flatMap(({ overflow: o }, i) => {
+    const atLine = (line: number | undefined) => (line === undefined ? "" : ` at line ${line}`);
+    return layout.pages.flatMap(({ line, overflow: o }, i) => {
       if (o === undefined) return [];
-      const at = o.line === undefined ? "" : ` at line ${o.line}`;
-      const inside = o.inComponent === undefined ? "" : ` (inside component "${o.inComponent.name}"${o.inComponent.line === undefined ? "" : ` at line ${o.inComponent.line}`})`;
-      return [`page ${i + 1}: ${o.what}${at}${inside} ${EDGE_WORDS[o.edge]} by ${mm(o.byMm)} mm`];
+      const inside = [o.inComponent && `component "${o.inComponent.name}"${atLine(o.inComponent.line)}`, o.inRegion && `region "${o.inRegion.name}"${atLine(o.inRegion.line)}`].filter(Boolean);
+      const within = inside.length === 0 ? "" : ` (inside ${inside.join(", ")})`;
+      // A slide has no page margins: its content passes the slide's edge.
+      const edge = layout.unit === "slide" ? EDGE_WORDS[o.edge].replace("margin", "edge of the slide") : EDGE_WORDS[o.edge];
+      return [`${layout.unit} ${i + 1}${atLine(line)}: ${o.what}${atLine(o.line)}${within} ${edge} by ${mm(o.byMm)} mm`];
     });
   },
 };

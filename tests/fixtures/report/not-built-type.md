@@ -1,5 +1,5 @@
 ---
-type: deck
+type: summary
 style: gulf
 title: Harbour Lantern Review
 date: 2026-11-13

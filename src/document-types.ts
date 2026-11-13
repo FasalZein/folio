@@ -27,10 +27,14 @@ export type DocumentType = { name: DocumentTypeName; pageModel: PageModel; pageS
 /**
  * The document types folio can build. This is the one place where a type sets
  * its page model and page furniture. The other D5 types are added by later
- * tickets (#16 deck).
+ * tickets.
  */
 // ISO 216 A4, portrait.
 const A4_PORTRAIT: PageSize = { name: "A4 portrait", widthMm: 210, heightMm: 297 };
+// D6, D13: 16:9 at the size PowerPoint gives the 1920 by 1080 slide grid,
+// 13.333 by 7.5 inches. Chrome writes it as 1280 by 720 CSS pixels.
+const MM_PER_INCH = 25.4;
+const WIDESCREEN: PageSize = { name: "16:9 (13.333 x 7.5 in)", widthMm: (40 / 3) * MM_PER_INCH, heightMm: 7.5 * MM_PER_INCH };
 
 const BUILT_TYPES: { readonly [N in DocumentTypeName]?: DocumentType } = {
   report: {
@@ -45,6 +49,13 @@ const BUILT_TYPES: { readonly [N in DocumentTypeName]?: DocumentType } = {
     pageModel: "fixed",
     pageSize: A4_PORTRAIT,
     furniture: { "running-footer": "plain", "confidentiality-mark": "plain" },
+  },
+  // D19, D22: one fixed 16:9 page per slide (src/deck.ts). No page furniture yet (#16).
+  deck: {
+    name: "deck",
+    pageModel: "fixed",
+    pageSize: WIDESCREEN,
+    furniture: {},
   },
 };
 
