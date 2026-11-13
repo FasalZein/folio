@@ -7,6 +7,7 @@
     "render": "bun src/render.ts out/png out/ember.html out/grove.html out/tide.html",
     "check": "bun check/check.ts",
     "textfit": "bun src/textfit.ts",
+    "powerpoint-pdf": "bun src/powerpoint.ts",
     "diagram-proof": "bun src/diagram-proof.ts",
     "typecheck": "tsc -p ."
   },
