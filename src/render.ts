@@ -137,11 +137,15 @@ export function fontFaces(style: Style): string {
 // so the page geometry roles are written in directly. The page size and the
 // page furniture belong to the document type (D5, D6, D23); the furniture sits
 // in the page margin boxes.
+// Ticket #24: the html background paints only the page area inside the
+// margins; the page box itself prints white. A background on @page fills the
+// whole page, margins included, so the furniture sits on paper. Chrome does
+// read the role variable for this background (checked on Chrome 158).
 function pageRule(style: Style, frontMatter: FrontMatter): string {
   const r = style.roles;
   const type = frontMatter.type;
   return `@page {
-size: ${type.pageSize.widthMm}mm ${type.pageSize.heightMm}mm; margin: ${r["page-margin-top"]} ${r["page-margin-right"]} ${r["page-margin-bottom"]} ${r["page-margin-left"]};
+size: ${type.pageSize.widthMm}mm ${type.pageSize.heightMm}mm; margin: ${r["page-margin-top"]} ${r["page-margin-right"]} ${r["page-margin-bottom"]} ${r["page-margin-left"]}; background: var(--paper);
 ${furnitureCss(type.furniture, frontMatter)}
 }`;
 }
