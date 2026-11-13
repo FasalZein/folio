@@ -5,15 +5,22 @@
 // threshold. Expected ratios come from the WCAG 2.x formula, worked out apart
 // from folio, and from the table in styles/gulf/DESIGN.md.
 //
-// One block runs at the module seam, on purpose: a build that passes prints
-// no ratio, so no `folio build` output shows the ratio of a passing pair
-// such as Gulf's ink on paper (15.03). That block reads the Gulf style file
-// and calls the ratio function of the check.
+// Two blocks run at the module seam, on purpose:
+// - A build that passes prints no ratio, so no `folio build` output shows the
+//   ratio of a passing pair such as Gulf's ink on paper (15.03). That block
+//   reads the Gulf style file and calls the ratio function of the check.
+// - No allowed source places text outside its parent box, or draws a box
+//   behind text from a sibling: raw HTML is rejected (D15), and no component
+//   on main positions text (the #32 timeline will, D80). That block loads
+//   HTML pages into headless Chrome with loadDocument and runs the check's
+//   measuring and problem functions on them, as the build does.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chromium } from "playwright";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { contrastRatio } from "../src/contrast";
+import { contrastProblems, contrastRatio, measureShownColours } from "../src/contrast";
+import { loadDocument } from "../src/offline-page";
 import { loadStyle } from "../src/style";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
@@ -85,6 +92,19 @@ describe("contrast build check", () => {
   );
 
   test(
+    "14pt text that is not bold is small text, held to 4.5:1",
+    () => {
+      // Style contrast-thin: as contrast-mid (3.54:1), with the 14pt heading at weight 400.
+      const run = build("large-not-bold");
+      expect(run.exitCode).toBe(1);
+      expect(contrastLines(run.stderr)).toEqual([
+        `folio: build check "contrast" failed: text in ink (#888888) on paper (#ffffff) is 3.54:1, under 4.5:1 for small text (at line ${lineOf("large-not-bold", "## Plain heading")})`,
+      ]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "large text under 3:1 fails the build",
     () => {
       // Style contrast-low: ink #a0a0a0 on paper #ffffff is 2.61:1, on an 18pt title.
@@ -107,6 +127,66 @@ describe("contrast build check", () => {
       expect(run.exitCode).toBe(1);
       expect(contrastLines(run.stderr)).toEqual([
         `folio: build check "contrast" failed: mark in status-caution (#d9b77a) on card (#f6e7c8) is 1.56:1, under 3:1 for lines and marks that carry meaning (at line ${lineOf("warning-mark", ":::callout")}, component "callout")`,
+      ]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a line that carries meaning fails on the colour outside it when it passes on its own box",
+    () => {
+      // Style contrast-mark-outside: the warning border, status-caution
+      // #8c8c8c, is 3.36:1 on the callout's card #ffffff and 2.55:1 on the
+      // paper #e0e0e0 outside the callout.
+      const run = build("warning-mark-outside");
+      expect(run.exitCode).toBe(1);
+      expect(contrastLines(run.stderr)).toEqual([
+        `folio: build check "contrast" failed: mark in status-caution (#8c8c8c) on paper (#e0e0e0) is 2.55:1, under 3:1 for lines and marks that carry meaning (at line ${lineOf("warning-mark-outside", ":::callout")}, component "callout")`,
+      ]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+});
+
+describe("contrast is measured on what is painted behind the text", () => {
+  const gulf = loadStyle("gulf");
+  // Gulf values: paper #f3f4f5, card #ffffff, panel #0d4f5b, ink #172024.
+  // Ink on the card is 16.55:1 (DESIGN.md); ink on the panel is 1.80:1 (WCAG formula).
+  const page = (body: string) => `<!doctype html><html><head><style>
+@page { size: 210mm 297mm; margin: 14mm; background: #f3f4f5; }
+body { margin: 0; font-size: 10pt; color: #172024; }
+.card { position: relative; background: #ffffff; padding: 20px; }
+.panel { position: relative; width: 40px; height: 20px; background: #0d4f5b; }
+.outside { position: absolute; left: 100%; top: 0; margin: 0 0 0 8px; white-space: nowrap; }
+.behind { position: absolute; inset: 0; background: #0d4f5b; }
+.over { position: relative; margin: 0; }
+</style></head><body>${body}</body></html>`;
+
+  async function problemsOf(body: string): Promise<string[]> {
+    const browser = await chromium.launch();
+    try {
+      const tab = await browser.newPage();
+      await loadDocument(tab, page(body));
+      return contrastProblems(await measureShownColours(tab, "182mm"), gulf);
+    } finally {
+      await browser.close();
+    }
+  }
+
+  test(
+    "ink placed outside its panel box, on the white card, passes",
+    async () => {
+      // The #32 timeline pattern (D80): the name of a short pill sits just after the pill.
+      expect(await problemsOf('<div class="card"><div class="panel"><p class="outside">Evening slots at North Bay</p></div></div>')).toEqual([]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "ink over a panel that a positioned sibling draws fails",
+    async () => {
+      expect(await problemsOf('<div class="card"><div class="behind"></div><p class="over">Ink on a panel sibling</p></div>')).toEqual([
+        "text in ink (#172024) on panel (#0d4f5b) is 1.80:1, under 4.5:1 for small text",
       ]);
     },
     BUILD_TIMEOUT_MS,

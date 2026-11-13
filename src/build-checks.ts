@@ -13,9 +13,11 @@ export type PowerPointOutput = { bytes: Uint8Array; lineCounts: readonly TextBox
 
 // T3: build checks run on every build, on the printed PDF, before any output
 // is written. This module holds the page size and fonts embedded checks. A
-// later check (overflow, placeholder values, contrast, greyscale, page count)
-// is one more entry in BUILD_CHECKS. The overflow and page count checks read
-// the fixed pages that src/fixed-pages.ts measured.
+// later check that reads the PDF and the page layout (overflow, placeholder
+// values, greyscale, page count) is one more entry in BUILD_CHECKS. The
+// overflow and page count checks read the fixed pages that
+// src/fixed-pages.ts measured. The contrast check (src/contrast.ts) reads the
+// colours of the printed page instead, so checkPdf runs it on its own.
 
 /** One font that a PDF page uses, as pdf.js reads it. */
 type PdfFont = { name: string; embedded: boolean };

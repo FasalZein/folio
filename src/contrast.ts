@@ -10,18 +10,27 @@ import type { Style } from "./style";
 // (contrastProblems) names each pair under its threshold by its colour roles.
 //
 // What is measured:
-// - Text: every text node that shows, in its computed colour, on the colour
-//   behind it (the backgrounds of the element and its ancestors, laid over the
-//   paper that the @page rule prints).
+// - Text: every text node that shows, in its computed colour, on what is
+//   painted behind it: at three points across each line box of the text,
+//   the backgrounds of the boxes under that point (elementsFromPoint), laid
+//   over the paper that the @page rule prints. So a box placed outside its
+//   parent is tested on what lies under it, and a positioned sibling that
+//   draws a panel behind text counts.
 // - Marks: an element that a component marks with CONTRAST_MARK_ATTRIBUTE,
 //   whose value names the CSS colour property that draws the mark (such as
 //   border-left-color). A mark is held to 3:1 against both colours next to
 //   it: the colour behind the element and the element's own background. A
 //   component marks only lines and marks whose meaning shows in colour alone:
 //   a mark that shows its value as text is exempt (T3), so it is not marked.
-// Not measured (limits of this first version): text in the page margin boxes
-// (running header, footer, page number), pseudo-element text, SVG fills,
-// background images, and element opacity.
+// Not measured (limits of this first version):
+// - text in the page margin boxes (running header, footer, page number):
+//   Chrome draws them only in print, outside the page's DOM;
+// - pseudo-element text (::before, ::after content): it has no text node;
+// - element opacity and filters: text at opacity 0.4 is tested at its full
+//   colour, so a faded pair can pass;
+// - SVG fills, background images and gradients: only background-color counts;
+// - text that a box in front of it hides is still tested on what lies behind it.
+// No component on main uses any of these for text today.
 
 /** The attribute that marks a line or mark that carries meaning; its value names the CSS colour property that draws it. */
 export const CONTRAST_MARK_ATTRIBUTE = "data-contrast-mark";
@@ -155,7 +164,7 @@ export function contrastProblems(shown: readonly ShownColours[], style: Style): 
 
 // The parts of the page's DOM that the measuring code below uses. The project
 // compiles without the DOM library, and this code runs in Chrome.
-type Box = { width: number };
+type Box = { top: number; bottom: number; left: number; right: number; width: number; height: number };
 type DomNode = { nodeType: number; textContent: string | null };
 type DomElement = DomNode & {
   childNodes: Iterable<DomNode>;
@@ -163,28 +172,67 @@ type DomElement = DomNode & {
   getAttribute(name: string): string | null;
   closest(selector: string): DomElement | null;
   querySelectorAll(selector: string): Iterable<DomElement>;
+  getBoundingClientRect(): Box;
 };
 type Computed = { color: string; backgroundColor: string; fontSize: string; fontWeight: string; visibility: string; getPropertyValue(name: string): string };
 type BrowserGlobals = {
-  document: { body: DomElement; createRange(): { selectNodeContents(node: DomNode): void; getClientRects(): Iterable<Box> } };
+  document: {
+    body: DomElement;
+    createRange(): { selectNodeContents(node: DomNode): void; getClientRects(): Iterable<Box> };
+    elementsFromPoint(x: number, y: number): DomElement[];
+  };
   getComputedStyle(el: DomElement): Computed;
+  innerWidth: number;
+  innerHeight: number;
+  scrollBy(x: number, y: number): void;
 };
 
 /**
  * The text and mark colours that a loaded page shows in print, one entry per
- * distinct pair. Call it after printing: it switches the page to print media.
+ * distinct pair. Call it after printing: it switches the page to print media
+ * and lays the page out at contentWidth (a CSS length), the width that print
+ * uses, so that boxes sit where the PDF has them.
  */
-export async function measureShownColours(page: Page): Promise<ShownColours[]> {
+export async function measureShownColours(page: Page, contentWidth: string): Promise<ShownColours[]> {
   await page.emulateMedia({ media: "print" });
+  // As src/fixed-pages.ts measureLayout: a scrollbar would take width from the layout.
+  await page.addStyleTag({ content: `html { width: ${contentWidth}; scrollbar-width: none; }` });
   // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
   return page.evaluate(
     ({ markAttribute, lineAttribute, componentAttribute }) => {
-      const { document, getComputedStyle } = globalThis as unknown as BrowserGlobals;
+      const win = globalThis as unknown as BrowserGlobals;
+      const { document, getComputedStyle } = win;
       const TEXT_NODE = 3;
+      // Points this far inside a box's edges, so that a hit test lands inside it.
+      const INSET_PX = 1;
       const chain = (from: DomElement | null) => {
         const layers: string[] = [];
         for (let el = from; el !== null; el = el.parentElement) layers.push(getComputedStyle(el).backgroundColor);
         return layers;
+      };
+      // Hit testing reads only the viewport: scroll the box into it first.
+      const inView = (box: () => Box) => {
+        const b = box();
+        if (b.top < 0 || b.bottom > win.innerHeight) win.scrollBy(0, b.top + b.height / 2 - win.innerHeight / 2);
+        return box();
+      };
+      // What is painted behind a point of target: the backgrounds of target
+      // and of every box under it there, nearest first (elementsFromPoint
+      // lists the boxes at a point from the top of the paint order down).
+      // A box drawn by another element (a positioned sibling) counts; an
+      // ancestor whose box is not under the point does not. When target is
+      // not hit at the point (it lets hit tests through), its ancestors are
+      // used.
+      const paintedBehind = (target: DomElement, x: number, y: number) => {
+        const stack = document.elementsFromPoint(Math.min(Math.max(x, 0), win.innerWidth - 1), Math.min(Math.max(y, 0), win.innerHeight - 1));
+        const at = stack.indexOf(target);
+        return at < 0 ? chain(target) : stack.slice(at).map((el) => getComputedStyle(el).backgroundColor);
+      };
+      // Three points across the middle of a box: text that crosses from one
+      // background to another is tested on each.
+      const pointsOf = (b: Box) => {
+        const y = b.top + b.height / 2;
+        return [b.left + INSET_PX, b.left + b.width / 2, b.right - INSET_PX].map((x) => ({ x, y }));
       };
       const placeOf = (el: DomElement) => {
         const line = Number(el.closest(`[${lineAttribute}]`)?.getAttribute(lineAttribute));
@@ -199,19 +247,30 @@ export async function measureShownColours(page: Page): Promise<ShownColours[]> {
         if (!found.has(key)) found.set(key, { ...entry, ...placeOf(el) });
       };
       const range = document.createRange();
-      const shows = (node: DomNode) => {
+      const textBoxes = (node: DomNode) => {
         range.selectNodeContents(node);
-        return [...range.getClientRects()].some((rect) => rect.width > 0);
+        return [...range.getClientRects()].filter((rect) => rect.width > 0);
       };
       for (const el of [document.body, ...document.body.querySelectorAll("*")]) {
         const style = getComputedStyle(el);
         if (style.visibility !== "visible") continue;
-        const text = [...el.childNodes].some((node) => node.nodeType === TEXT_NODE && (node.textContent ?? "").trim() !== "" && shows(node));
         const sizePx = parseFloat(style.fontSize);
         const weight = Number(style.fontWeight);
-        if (text) add({ kind: "text", foreground: style.color, behind: chain(el), sizePx, weight }, el);
+        for (const node of el.childNodes) {
+          if (node.nodeType !== TEXT_NODE || (node.textContent ?? "").trim() === "") continue;
+          const count = textBoxes(node).length;
+          for (let i = 0; i < count; i++) {
+            const box = inView(() => textBoxes(node)[i]!);
+            for (const { x, y } of pointsOf(box)) add({ kind: "text", foreground: style.color, behind: paintedBehind(el, x, y), sizePx, weight }, el);
+          }
+        }
         const mark = el.getAttribute(markAttribute);
-        if (mark !== null) add({ kind: "mark", foreground: style.getPropertyValue(mark), behind: chain(el.parentElement), inside: chain(el), sizePx, weight }, el);
+        if (mark !== null) {
+          const box = inView(() => el.getBoundingClientRect());
+          const inside = paintedBehind(el, box.left + box.width / 2, box.top + box.height / 2);
+          // The element's own background, then what lies outside it.
+          add({ kind: "mark", foreground: style.getPropertyValue(mark), behind: inside.slice(1), inside, sizePx, weight }, el);
+        }
       }
       return [...found.values()] as ShownColours[];
     },
