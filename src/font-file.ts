@@ -51,6 +51,14 @@ export function readFontFile(path: string): FontFileFacts {
   const data = readFileSync(path);
   const signature = SIGNATURES[data.toString("latin1", 0, 4)];
   if (signature !== "truetype" && signature !== "opentype") throw new NotAFontError(signature ?? "not a TrueType or OpenType font file");
+  const tables = tableDirectory(data);
+  // The OS/2 table is checked before the name table, so a font damaged in both reports OS/2.
+  const flags = fsType(data, tables.get("OS/2"));
+  return { format: signature, postScriptName: postScriptName(data, tables.get("name")), fsType: flags };
+}
+
+/** Every table of the font by its tag. Throws when the header, the directory or a table runs past the end of the file. */
+function tableDirectory(data: Buffer): Map<string, Table> {
   if (data.length < SFNT_HEADER_BYTES) throw damaged("the file ends inside its header");
   const tableCount = data.readUInt16BE(4);
   if (SFNT_HEADER_BYTES + TABLE_RECORD_BYTES * tableCount > data.length) throw damaged("its table directory runs past the end of the file");
@@ -62,11 +70,14 @@ export function readFontFile(path: string): FontFileFacts {
     if (table.offset + table.length > data.length) throw damaged(`its table "${tag}" runs past the end of the file`);
     tables.set(tag, table);
   }
-  const os2 = tables.get("OS/2");
-  if (os2 !== undefined && os2.length < OS2_FS_TYPE_OFFSET + 2) throw damaged('its table "OS/2" is too short');
-  // A font file with no OS/2 table carries no embedding restriction.
-  const fsType = os2 === undefined ? 0 : data.readUInt16BE(os2.offset + OS2_FS_TYPE_OFFSET);
-  return { format: signature, postScriptName: postScriptName(data, tables.get("name")), fsType };
+  return tables;
+}
+
+/** The OS/2 fsType embedding flags. A font file with no OS/2 table carries no embedding restriction. */
+function fsType(data: Buffer, os2: Table | undefined): number {
+  if (os2 === undefined) return 0;
+  if (os2.length < OS2_FS_TYPE_OFFSET + 2) throw damaged('its table "OS/2" is too short');
+  return data.readUInt16BE(os2.offset + OS2_FS_TYPE_OFFSET);
 }
 
 const damaged = (reason: string) => new NotAFontError(`a damaged font file: ${reason}`);

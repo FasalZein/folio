@@ -1,7 +1,7 @@
 import type { Element, Root as HastRoot } from "hast";
 import type { Deck, Slide } from "./deck";
 import type { FrontMatter } from "./front-matter";
-import { BASE_CSS, COMPONENT_CSS, fontFaces, roleVariables, treeToHtml, typeRole } from "./render";
+import { BASE_CSS, componentCss, fontFaces, roleVariables, treeToHtml, typeRole } from "./render";
 import { regionsOf, STAGE, type GridBox, type Region, type TypeRoleName } from "./slide-layouts";
 import type { Style } from "./style";
 
@@ -80,7 +80,7 @@ ${fontFaces(style)}
 ${roleVariables(style)}
 ${pageCss(frontMatter)}
 ${BASE_CSS}
-${COMPONENT_CSS}
+${componentCss(style)}
 ${DECK_CSS}
 ${SCREEN_CSS}
 </style>

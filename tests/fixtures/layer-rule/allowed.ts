@@ -10,12 +10,14 @@ export const fixture = defineComponent({
   renderers: {
     html: {
       render: (content, markdown) => ({ type: "element", tagName: "aside", properties: { className: ["allowed"] }, children: markdown(content.body) }),
-      css: `
+      css: {
+        plain: `
 /* CSS comments are skipped too: color: red; font-family: serif; */
 .allowed { margin: 0 0 var(--space-3); padding: 0px; color: var(--ink); background: transparent; }
 .allowed p { font-family: inherit; line-height: 1.4; width: 100%; border-color: currentColor; }
 .allowed a:hover { break-inside: avoid; }
 `,
+      },
     },
   },
 });

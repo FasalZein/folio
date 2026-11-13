@@ -137,6 +137,33 @@ describe("data file references", () => {
     expect(existsSync(source.replace(/\.md$/, ""))).toBe(false);
   });
 
+  test("a data file that is not valid YAML fails with the data file, its line and the reason", () => {
+    const source = fixtureSource("lantern");
+    const dataPath = join(source, "..", DATA_FILE);
+    // Line 3 repeats the key of line 2; a YAML map takes each key once.
+    writeFileSync(dataPath, "season:\n  nights: \"214\"\n  nights: \"215\"\n");
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toStartWith(`folio: ${dataPath}:3: data file: not valid YAML: Map keys must be unique\n`);
+    expect(existsSync(source.replace(/\.md$/, ""))).toBe(false);
+  });
+
+  test("a reference that is not a dotted key fails with the file, the line and the key", () => {
+    const source = fixtureSource("missing-key");
+    // An empty name between two dots is not a key; the other two references stay as they are.
+    writeFileSync(source, readFileSync(source, "utf8").replace(":data[season.lit]", ":data[season..lit]"));
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(
+      `${source}:${lineOf("missing-key", ":data[season.lit]")}: data key "season..lit": not a key (write names joined by dots, such as season.nights)`,
+    );
+    expect(existsSync(source.replace(/\.md$/, ""))).toBe(false);
+  });
+
   test("a reference in a source with no data file fails with the file, the line and the key", () => {
     const source = fixtureSource("no-data-key");
 

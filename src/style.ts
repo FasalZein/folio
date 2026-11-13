@@ -1,11 +1,12 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { COMPONENTS } from "./components/index";
 import { FolioError } from "./errors";
 import { NotAFontError, readFontFile, type FontFileFacts } from "./font-file";
 import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleName, type TypeField } from "./roles";
 
 // D26: a style is data only. A style file is JSON with exactly these keys.
-const STYLE_KEYS = ["name", "fonts", "roles"] as const;
+const STYLE_KEYS = ["name", "fonts", "variants", "roles"] as const;
 const FONT_KEYS = ["family", "file", "weight", "style"] as const;
 const STYLE_FILE = "style.json";
 const SHIPPED_STYLES = join(import.meta.dir, "..", "styles");
@@ -15,7 +16,10 @@ export type RoleValues = { [R in RoleName]: (typeof ROLES)[R] extends "type" ? T
 
 export type FontFile = { family: string; path: string; weight: string; style: "normal" | "italic" } & FontFileFacts;
 
-export type Style = { name: string; fonts: FontFile[]; roles: RoleValues };
+/** D26: component name to the variant the style chooses, for every component. */
+export type ComponentVariants = ReadonlyMap<string, string>;
+
+export type Style = { name: string; fonts: FontFile[]; variants: ComponentVariants; roles: RoleValues };
 
 export class StyleError extends FolioError {}
 
@@ -38,7 +42,8 @@ function isObject(value: unknown): value is Json {
  * folder. A relative path resolves against baseDir.
  */
 function styleFilePath(ref: string, baseDir: string): string {
-  const isPath = ref.includes("/") || ref.includes("\\") || ref.endsWith(".json");
+  // A slash, a backslash or a .json ending makes the reference a path.
+  const isPath = /[/\\]|\.json$/.test(ref);
   const path = isPath ? resolve(baseDir, ref) : join(SHIPPED_STYLES, ref, STYLE_FILE);
   const file = existsSync(path) && statSync(path).isDirectory() ? join(path, STYLE_FILE) : path;
   if (!existsSync(file)) throw new StyleError(`style not found: ${ref}`);
@@ -107,6 +112,32 @@ function roleValues(where: string, roles: Json): RoleValues {
   return values as RoleValues;
 }
 
+/**
+ * D26: the style chooses one variant per component; a source does not. A
+ * component with one variant needs no entry; one with more needs an entry.
+ */
+function componentVariants(where: string, value: unknown): ComponentVariants {
+  if (!isObject(value)) fail(where, "variants", "an object of component names to variant names", value);
+  const unknown = Object.keys(value).filter((name) => !COMPONENTS.has(name));
+  if (unknown.length > 0) {
+    throw new StyleError(`${where}: variants: unknown component${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")} (known: ${[...COMPONENTS.keys()].join(", ")})`);
+  }
+  const chosen = new Map<string, string>();
+  for (const [name, definition] of COMPONENTS) {
+    const allowed = `allowed: ${definition.variants.join(", ")}`;
+    const variant = value[name];
+    if (variant === undefined) {
+      if (definition.variants.length > 1) throw new StyleError(`${where}: variants: no variant for component "${name}" (${allowed})`);
+      chosen.set(name, definition.variants[0]);
+    } else if (typeof variant === "string" && definition.variants.includes(variant)) {
+      chosen.set(name, variant);
+    } else {
+      throw new StyleError(`${where}: variants: component "${name}": unknown variant ${JSON.stringify(variant)} (${allowed})`);
+    }
+  }
+  return chosen;
+}
+
 function fontFiles(where: string, styleDir: string, fonts: unknown): FontFile[] {
   if (!Array.isArray(fonts) || fonts.length === 0) fail(where, "fonts", "a list of font files", fonts);
   return fonts.map((font, n) => {
@@ -156,6 +187,7 @@ export function loadStyle(ref: string, baseDir = process.cwd()): Style {
   if (typeof data.name !== "string" || data.name === "") fail(where, "name", "a non-empty string", data.name);
   if (!isObject(data.roles)) fail(where, "roles", "an object", data.roles);
 
+  const variants = componentVariants(where, data.variants);
   const roles = roleValues(where, data.roles);
   const fonts = fontFiles(where, dirname(file), data.fonts);
   // D31: the build fails when a font is missing.
@@ -165,5 +197,5 @@ export function loadStyle(ref: string, baseDir = process.cwd()): Style {
       throw new StyleError(`${where}: no font file for family "${value.family}" in role ${role}`);
     }
   }
-  return { name: data.name, fonts, roles };
+  return { name: data.name, fonts, variants, roles };
 }

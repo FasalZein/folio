@@ -84,7 +84,8 @@ export const contents = defineComponent({
           ],
         };
       },
-      css: `
+      css: {
+        "leader-lines": `
 .contents { margin: 0 0 var(--space-6); }
 .contents-title { margin: 0 0 var(--space-3); font-family: var(--heading-family); font-size: var(--heading-size); font-weight: var(--heading-weight); line-height: var(--heading-line-height); letter-spacing: var(--heading-tracking); }
 .contents-list { list-style: none; margin: 0; padding: 0; }
@@ -95,6 +96,7 @@ export const contents = defineComponent({
 /* A browser window has no pages, so the HTML file shows only the linked entries: no leader, no page number. */
 @media screen { .contents-leader, .contents-page { display: none; } }
 `,
+      },
     },
   },
 });

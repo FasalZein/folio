@@ -68,7 +68,7 @@ function postScriptPrefix(family: string): string {
 }
 
 /** Copies the fixture style to the work folder, changes its data, and returns the copy's folder. */
-function brokenStyle(name: string, change: (style: { roles: Record<string, unknown>; fonts: { file: string }[] }, dir: string) => void): string {
+function brokenStyle(name: string, change: (style: { roles: Record<string, unknown>; fonts: { file: string }[]; variants: Record<string, unknown> }, dir: string) => void): string {
   const dir = join(workDir, "styles", name);
   cpSync(fixtureStyleDir, dir, { recursive: true });
   const style = readJson(join(dir, "style.json"));
@@ -215,6 +215,34 @@ describe("folio build", () => {
       expect(existsSync(join(workDir, slug))).toBe(false);
     });
   }
+
+  test("fails before rendering and names the style file, the component and the allowed variants when a style names an unknown variant", () => {
+    const style = brokenStyle("unknown-variant", (s) => {
+      s.variants["stat-row"] = "tiles";
+    });
+
+    const run = folio("build", plainSource("unknown-variant"), "--style", style);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`style file ${join(style, "style.json")}: `);
+    expect(run.stderr).toContain('component "stat-row"');
+    expect(run.stderr).toContain('"tiles"');
+    expect(run.stderr).toContain("allowed: plain, ruled");
+    expect(existsSync(join(workDir, "unknown-variant"))).toBe(false);
+  });
+
+  test("fails and names the component when a style gives no variant for a component with more than one variant", () => {
+    const style = brokenStyle("no-variant", (s) => {
+      delete s.variants["stat-row"];
+    });
+
+    const run = folio("build", plainSource("no-variant"), "--style", style);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`style file ${join(style, "style.json")}: `);
+    expect(run.stderr).toContain('no variant for component "stat-row"');
+    expect(existsSync(join(workDir, "no-variant"))).toBe(false);
+  });
 
   test("exits non-zero with a clear message when the source does not exist", () => {
     const missing = join(workDir, "no-such-source.md");

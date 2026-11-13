@@ -55,14 +55,17 @@ export type MarkdownBody = Array<BlockContent | DefinitionContent>;
  */
 export type Content<S extends Schema> = { fields: FieldValues<S>; body: MarkdownBody };
 
-export type HtmlRenderer<S extends Schema> = {
+export type HtmlRenderer<S extends Schema, V extends string> = {
   /** Maps content to one HTML element. `markdown` renders the Markdown body. */
   render(content: Content<S>, markdown: (body: MarkdownBody) => ElementContent[]): Element;
   /**
-   * All styling of the component, in one place. D14: it names roles only (the
-   * CSS variables made from src/roles.ts), never a raw colour, font family or size.
+   * All styling of the component, in one place: one entry per variant, and a
+   * page carries only the entry of the variant its style chooses (D26). D14:
+   * it names roles only (the CSS variables made from src/roles.ts), never a
+   * raw colour, font family or size. NoInfer: the variants list alone sets
+   * the variant names, so every variant needs an entry and no other is allowed.
    */
-  css: string;
+  css: { readonly [K in NoInfer<V>]: string };
 };
 
 /**
@@ -75,18 +78,18 @@ type FormAndExample<S extends Schema> =
   | { form: "named-block"; example: { fields: NoInfer<FieldValues<S>>; body: string } }
   | { form: "fenced"; example: { fields: NoInfer<FieldValues<S>> } };
 
-export type ComponentDefinition<S extends Schema> = FormAndExample<S> & {
+export type ComponentDefinition<S extends Schema, V extends string = string> = FormAndExample<S> & {
   name: string;
   /** D21: one line that says what the component is for, printed by `folio describe`. */
   purpose: string;
   schema: S;
-  /** The variants the component allows. A style picks one later (D48). */
-  variants: readonly [string, ...string[]];
-  renderers: { html: HtmlRenderer<S> };
+  /** The variants the component allows. A style chooses one; a source does not (D26). */
+  variants: readonly [V, ...V[]];
+  renderers: { html: HtmlRenderer<S, V> };
 };
 
-/** Keeps the schema's literal values so that renderers see exact field types. */
-export function defineComponent<const S extends Schema>(definition: ComponentDefinition<S>): ComponentDefinition<S> {
+/** Keeps the schema's literal values and the variant names so that renderers see exact types. */
+export function defineComponent<const S extends Schema, const V extends string>(definition: ComponentDefinition<S, V>): ComponentDefinition<S, V> {
   return definition;
 }
 
