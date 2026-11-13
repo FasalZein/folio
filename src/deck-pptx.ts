@@ -1,7 +1,7 @@
 import type { Nodes } from "mdast";
 import type { Deck, FilledRegion, Slide } from "./deck";
 import { readFileSync } from "node:fs";
-import { FIXED_COLOUR_ROLES, type DeckTheme, type DeckWriter, type EmbeddedFont, type LayoutSpec, type TextPlaceholder, type ThemeFont } from "./deck-writer";
+import { FIXED_COLOUR_ROLES, type DeckTheme, type DeckWriter, type EmbeddedFont, type LayoutSpec, type SlideParagraph, type TextPlaceholder, type TextRun, type ThemeFont } from "./deck-writer";
 import { FolioError } from "./errors";
 import { embeddingForbidden } from "./font-file";
 import { createPptxTsWriter } from "./pptx-ts-writer";
@@ -154,6 +154,33 @@ function inlineText(node: Nodes): string {
   return "children" in node ? node.children.map(inlineText).join("") : "";
 }
 
+type RunFormat = Omit<TextRun, "text">;
+const PLAIN: RunFormat = { bold: false, italic: false, link: undefined };
+
+/** The runs of inline content: bold (strong), italic (emphasis) and links keep their formatting and target. */
+function inlineRuns(node: Nodes, format: RunFormat): TextRun[] {
+  if (node.type === "text" || node.type === "inlineCode") return [{ ...format, text: node.value }];
+  if (node.type === "break") return [{ ...format, text: " " }];
+  const inner: RunFormat =
+    node.type === "strong" ? { ...format, bold: true } : node.type === "emphasis" ? { ...format, italic: true } : node.type === "link" ? { ...format, link: node.url } : format;
+  return "children" in node ? node.children.flatMap((child) => inlineRuns(child, inner)) : [];
+}
+
+/** A paragraph as runs, its outer whitespace trimmed and neighbouring runs of one format joined. */
+function paragraphRuns(node: Nodes): TextRun[] {
+  const runs: TextRun[] = [];
+  for (const run of inlineRuns(node, PLAIN)) {
+    const last = runs.at(-1);
+    if (last !== undefined && last.bold === run.bold && last.italic === run.italic && last.link === run.link) runs[runs.length - 1] = { ...last, text: last.text + run.text };
+    else runs.push(run);
+  }
+  if (runs.length > 0) {
+    runs[0] = { ...runs[0]!, text: runs[0]!.text.trimStart() };
+    runs[runs.length - 1] = { ...runs.at(-1)!, text: runs.at(-1)!.text.trimEnd() };
+  }
+  return runs.filter((run) => run.text !== "");
+}
+
 /** The text of a component's checked fields: one line per item, its values joined by spaces. */
 function fieldLines(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(fieldLines);
@@ -194,16 +221,20 @@ function blockName(node: Nodes): string {
 
 type Notice = (line: number, reason: string) => void;
 
-/** A region's paragraphs. Each block that is not a paragraph is written as plain text, with a notice. */
-function regionParagraphs(region: FilledRegion<SlideLayoutName>, notice: Notice): string[] {
-  return region.body.flatMap((block) => {
-    if (block.type !== "paragraph") notice(block.position?.start.line ?? region.line, `region "${region.name}": the PowerPoint file holds this ${blockName(block)} as plain text`);
+/** A region's paragraphs, as runs. Each block that is not a paragraph is written as plain text, with a notice. */
+function regionParagraphs(region: FilledRegion<SlideLayoutName>, notice: Notice): SlideParagraph[] {
+  return region.body.flatMap((block): SlideParagraph[] => {
+    if (block.type === "paragraph") {
+      const runs = paragraphRuns(block);
+      return runs.length === 0 ? [] : [{ runs }];
+    }
+    notice(block.position?.start.line ?? region.line, `region "${region.name}": the PowerPoint file holds this ${blockName(block)} as plain text`);
     return blockParagraphs(block).map((p) => p.trim()).filter((p) => p !== "");
   });
 }
 
-function slideText(slide: Slide, notice: Notice): Record<string, string[]> {
-  const text: Record<string, string[]> = {};
+function slideText(slide: Slide, notice: Notice): Record<string, SlideParagraph[]> {
+  const text: Record<string, SlideParagraph[]> = {};
   for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
     const paragraphs = regionParagraphs(region, notice);
     if (paragraphs.length > 0) text[region.name] = paragraphs;

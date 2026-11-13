@@ -46,12 +46,20 @@ function fixedColour(theme: DeckTheme | undefined, role: string): string {
   return theme.fixedColours[role as keyof DeckTheme["fixedColours"]].replace(/^#/, "");
 }
 
-/** One run per paragraph; each run but the last ends its paragraph. A coloured paragraph's run carries its fixed colour. */
+/**
+ * The runs of the paragraphs: the last run of each paragraph but the last
+ * ends its paragraph. A coloured paragraph's run carries its fixed colour; a
+ * run with formatting carries its bold, italic and link target.
+ */
 const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme | undefined) =>
-  paragraphs.map((p, i) => {
+  paragraphs.flatMap((p, i) => {
     const breakLine = i < paragraphs.length - 1;
-    if (typeof p === "string") return { text: p, options: { breakLine } };
-    return { text: p.text, options: { breakLine, color: fixedColour(theme, p.colour) } };
+    if (typeof p === "string") return [{ text: p, options: { breakLine } }];
+    if ("colour" in p) return [{ text: p.text, options: { breakLine, color: fixedColour(theme, p.colour) } }];
+    return p.runs.map((run, j) => ({
+      text: run.text,
+      options: { breakLine: breakLine && j === p.runs.length - 1, bold: run.bold, italic: run.italic, ...(run.link === undefined ? {} : { hyperlink: { url: run.link } }) },
+    }));
   });
 
 // Changes to the package after the write. pptx-ts has no option for any of them.

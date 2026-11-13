@@ -352,6 +352,38 @@ describe("PowerPoint output", () => {
     BUILD_TIMEOUT_MS,
   );
 
+  test(
+    "bold, italic and a link in a region are written as runs with their formatting and the link target",
+    () => {
+      const dir = join(workDir, "inline");
+      mkdirSync(dir, { recursive: true });
+      const source = join(dir, "source.md");
+      writeFileSync(source, readFileSync(join(fixtures, "three-slides.md"), "utf8").replace("Nine hours on each full fill of oil", "Nine **hours** on each *full* fill of [oil](https://example.com/oil)"));
+      const run = folio("build", source, "--style", gulfStyle);
+      expect(run.exitCode).toBe(0);
+      const pkg = readPackage(join(dir, "source", "source.pptx"));
+      const body = [...pkg["ppt/slides/slide2.xml"]!.matchAll(/<p:sp>([\s\S]*?)<\/p:sp>/g)].map(([, sp]) => sp!).find((sp) => sp.includes('name="body"'))!;
+      const runs = [...body.matchAll(/<a:r>([\s\S]*?)<\/a:r>/g)].map(([, r]) => ({
+        text: r!.match(/<a:t>([^<]*)<\/a:t>/)![1],
+        bold: /<a:rPr\b[^>]*\bb="1"/.test(r!),
+        italic: /<a:rPr\b[^>]*\bi="1"/.test(r!),
+        link: r!.match(/<a:hlinkClick r:id="([^"]*)"/)?.[1],
+      }));
+      const rels = pkg["ppt/slides/_rels/slide2.xml.rels"]!;
+      const target = (id: string | undefined) => (id === undefined ? undefined : rels.match(new RegExp(`<Relationship Id="${id}"[^>]*Target="([^"]*)"`))?.[1]);
+      expect(runs.map((r) => ({ ...r, link: target(r.link) }))).toEqual([
+        { text: "Nine ", bold: false, italic: false, link: undefined },
+        { text: "hours", bold: true, italic: false, link: undefined },
+        { text: " on each ", bold: false, italic: false, link: undefined },
+        { text: "full", bold: false, italic: true, link: undefined },
+        { text: " fill of ", bold: false, italic: false, link: undefined },
+        { text: "oil", bold: false, italic: false, link: "https://example.com/oil" },
+        { text: ", with the wick trimmed twice a night.", bold: false, italic: false, link: undefined },
+      ]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
   test("two styles give two different themes and the same slide structure", () => {
     expect(themeValues(gulfPkg["ppt/theme/theme1.xml"]!)).not.toEqual(themeValues(harbourPkg["ppt/theme/theme1.xml"]!));
     expect(structure(harbourPkg)).toEqual(structure(gulfPkg));

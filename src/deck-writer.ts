@@ -53,8 +53,14 @@ export type TextPlaceholder = {
   colour: ThemeColour;
 };
 
-/** A slide paragraph: plain text in its placeholder's colour, or text in a status or evidence colour. */
-export type SlideParagraph = string | { readonly text: string; readonly colour: FixedColourRole };
+/** A run of a paragraph: its text, its bold and italic, and the target of the link it is, if any. */
+export type TextRun = { readonly text: string; readonly bold: boolean; readonly italic: boolean; readonly link: string | undefined };
+
+/**
+ * A slide paragraph: plain text in its placeholder's colour, text in a status
+ * or evidence colour, or runs that carry inline formatting and links.
+ */
+export type SlideParagraph = string | { readonly text: string; readonly colour: FixedColourRole } | { readonly runs: readonly TextRun[] };
 
 /** D42: a font file embedded in the package, in one face slot of its family. */
 export type EmbeddedFont = { readonly family: string; readonly slot: "regular" | "italic"; readonly data: Uint8Array };
