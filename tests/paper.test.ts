@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { inflateSync } from "node:zlib";
+import { decodePng, type Image } from "./reference-image";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures");
@@ -25,66 +25,6 @@ beforeAll(() => {
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
-
-type Image = { width: number; height: number; rgb(x: number, y: number): string };
-
-/**
- * Decodes an 8-bit RGB or RGBA PNG without interlace (the PNG specification,
- * sections 11.2.2 and 9: chunks, zlib data, one filter byte per row).
- */
-function decodePng(path: string): Image {
-  const data = readFileSync(path);
-  let offset = 8;
-  let width = 0;
-  let height = 0;
-  let channels = 0;
-  const idat: Buffer[] = [];
-  while (offset < data.length) {
-    const length = data.readUInt32BE(offset);
-    const type = data.toString("ascii", offset + 4, offset + 8);
-    const body = data.subarray(offset + 8, offset + 8 + length);
-    if (type === "IHDR") {
-      width = body.readUInt32BE(0);
-      height = body.readUInt32BE(4);
-      const [depth, colourType, interlace] = [body[8], body[9], body[12]];
-      if (depth !== 8 || interlace !== 0 || (colourType !== 2 && colourType !== 6)) throw new Error(`unsupported PNG: depth ${depth}, colour type ${colourType}, interlace ${interlace}`);
-      channels = colourType === 6 ? 4 : 3;
-    }
-    if (type === "IDAT") idat.push(body);
-    offset += 12 + length;
-  }
-  const raw = inflateSync(Buffer.concat(idat));
-  const stride = width * channels;
-  const pixels = Buffer.alloc(stride * height);
-  for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)];
-    for (let i = 0; i < stride; i++) {
-      const value = raw[y * (stride + 1) + 1 + i] ?? 0;
-      const a = i >= channels ? (pixels[y * stride + i - channels] ?? 0) : 0;
-      const b = y > 0 ? (pixels[(y - 1) * stride + i] ?? 0) : 0;
-      const c = y > 0 && i >= channels ? (pixels[(y - 1) * stride + i - channels] ?? 0) : 0;
-      let predictor = 0;
-      if (filter === 1) predictor = a;
-      else if (filter === 2) predictor = b;
-      else if (filter === 3) predictor = (a + b) >> 1;
-      else if (filter === 4) {
-        const p = a + b - c;
-        const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
-        predictor = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-      }
-      pixels[y * stride + i] = (value + predictor) & 0xff;
-    }
-  }
-  const hex = (n: number) => n.toString(16).padStart(2, "0");
-  return {
-    width,
-    height,
-    rgb: (x, y) => {
-      const at = y * stride + x * channels;
-      return `#${hex(pixels[at] ?? 0)}${hex(pixels[at + 1] ?? 0)}${hex(pixels[at + 2] ?? 0)}`;
-    },
-  };
-}
 
 /** A page geometry role (a length in mm) in page image pixels. */
 function marginPx(role: string): number {

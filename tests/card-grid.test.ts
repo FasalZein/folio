@@ -7,11 +7,10 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
+import { expectReferenceImages } from "./reference-image";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "card-grid");
-// T5: the stored reference image of the five-card grid in Gulf.
-const REFERENCE_IMAGE = join(import.meta.dir, "reference", "card-grid-five-cards-gulf.png");
 const BUILD_TIMEOUT_MS = 90_000;
 
 let workDir: string;
@@ -46,12 +45,6 @@ function lineOf(name: string, marker: string): number {
   return index + 1;
 }
 
-/** Width and height of a PNG, from its IHDR chunk (PNG specification, section 11.2.2). */
-function pngSize(path: string): { width: number; height: number } {
-  const bytes = readFileSync(path);
-  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-}
-
 describe("card and grid", () => {
   test(
     "a grid of five cards of mixed span builds in Gulf on one A4 page with the text of every card",
@@ -74,13 +67,12 @@ describe("card and grid", () => {
         .map((line) => line.replace(/^#+ /, ""));
       expect(lines.length).toBe(16);
       for (const line of lines) expect(text).toContain(line);
-
-      // T5: the reference image is stored at the page image size.
-      expect(existsSync(REFERENCE_IMAGE)).toBe(true);
-      expect(pngSize(REFERENCE_IMAGE)).toEqual(pngSize(join(out, "five-cards-page-1.png")));
     },
     BUILD_TIMEOUT_MS,
   );
+
+  // T5: the page equals its stored reference image, pixel for pixel.
+  test("the five-card grid in Gulf equals its stored reference image", () => expectReferenceImages("card-grid/five-cards", "card-grid-five-cards-gulf"), BUILD_TIMEOUT_MS);
 
   test("a card with an unknown attribute fails with the file, the line, the component, the field and the reason", () => {
     const source = fixtureSource("unknown-attribute");
