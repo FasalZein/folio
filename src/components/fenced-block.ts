@@ -1,0 +1,80 @@
+import type { Code, RootContent } from "mdast";
+import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Node as YamlNode } from "yaml";
+import { checkFields, type FieldPath, type LocatedProblem, type SourceLocation } from "./check";
+import type { ComponentDefinition, ComponentNode, Schema } from "./definition";
+
+// D16: components that hold data are fenced blocks: a code fence tagged with
+// the component name and a short YAML data body. The research recommendation
+// (doc-pipeline research 01, Q2) picks YAML, the form Mermaid made familiar.
+
+/**
+ * Checks one fenced block against its component's schema (D17). Returns a
+ * checked component, or the code block unchanged after adding its problems.
+ * A problem in the body names the source line of the faulty entry when the
+ * YAML parser gives it, else the line where the block starts.
+ */
+export function fencedComponent(node: Code, definition: ComponentDefinition<Schema>, file: string, problems: LocatedProblem[]): RootContent {
+  const start = node.position?.start.line ?? 1;
+  const end = node.position?.end.line ?? start;
+  const component = definition.name;
+  // Line 1 of the body is the line after the opening fence. Keep the line
+  // inside the block: an error at the end of the body points past it.
+  const sourceLine = (bodyLine: number): number => Math.min(Math.max(start + bodyLine, start), end);
+  const at: SourceLocation = { file, line: start };
+
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(node.value, { lineCounter });
+  const [error] = doc.errors;
+  if (error !== undefined) {
+    // The parser's message ends with " at line N, column M:" in body lines; the located text gives the source line instead.
+    const message = (error.message.split("\n")[0] ?? "").replace(/ at line \d+, column \d+:$/, "");
+    const line = error.linePos === undefined ? start : sourceLine(error.linePos[0].line);
+    problems.push({ file, line, component, reason: `body is not valid YAML: ${message}` });
+    return node;
+  }
+
+  // An empty body holds no fields, so the check reports each missing one.
+  const data: unknown = doc.contents === null ? {} : doc.toJS();
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    problems.push({ ...at, component, reason: `the body must be fields, one "name: value" per line (fields: ${Object.keys(definition.schema).join(", ")})` });
+    return node;
+  }
+
+  const checked = checkFields(definition, data as Record<string, unknown>);
+  if (!checked.ok) {
+    for (const problem of checked.problems) {
+      const offset = problem.path === undefined ? undefined : entryOffset(doc.contents, problem.path);
+      const line = offset === undefined ? start : sourceLine(lineCounter.linePos(offset).line);
+      problems.push({ file, line, ...problem });
+    }
+    return node;
+  }
+  const result: ComponentNode = { type: "folioComponent", name: component, content: { fields: checked.values, body: [] }, position: node.position };
+  return result;
+}
+
+/**
+ * The body offset of the deepest entry on the path that exists: the key of a
+ * field or the start of a list item. A missing field points at the item or
+ * field that should hold it; a missing top-level field has no entry.
+ */
+function entryOffset(root: YamlNode | null, path: FieldPath): number | undefined {
+  let node: unknown = root;
+  let offset: number | undefined;
+  for (const step of path) {
+    if (isMap(node)) {
+      const pair = node.items.find((p) => isScalar(p.key) && p.key.value === step);
+      if (pair === undefined) break;
+      offset = isScalar(pair.key) ? pair.key.range?.[0] : undefined;
+      node = pair.value;
+    } else if (isSeq(node) && typeof step === "number") {
+      const item = node.items[step];
+      if (item === undefined) break;
+      offset = (item as YamlNode).range?.[0];
+      node = item;
+    } else {
+      break;
+    }
+  }
+  return offset;
+}
