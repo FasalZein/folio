@@ -1,5 +1,6 @@
 // One command: per style, write <out>/<style>.pptx and <out>/<style>.html with the same four content slides.
-// The .pptx also gets a table slide and a chart slide from data/<style>.json (folio #4).
+// The .pptx also gets a table slide and a chart slide from data/<style>.json (folio #4), and a
+// diagram slide: diagrams/decision.mmd rendered by Pele and converted to native shapes (folio #5).
 // Usage: bun src/build.ts [--out dir] [style ...]   (default: every styles/*.json, out dir "out")
 import { readdirSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -8,7 +9,8 @@ import { lineHeightPx, loadStyle, type ColourRole, type Style } from "./style";
 import { loadContent, type DeckContent } from "./content";
 import { loadData, type DeckData } from "./data";
 import { DATA_FRAMES, DATA_LAYOUTS, DATA_LAYOUT_NAMES, LAYOUTS, LAYOUT_NAMES, STAGE, type Rect, type Region } from "./regions";
-import type { BarChartSpec, Box, DeckTheme, DeckWriter, PlaceholderSpec, TableSpec, ThemeColour } from "./writer";
+import type { BarChartSpec, Box, DeckTheme, DeckWriter, DiagramSpec, PlaceholderSpec, TableSpec, ThemeColour } from "./writer";
+import { convertPeleSvg, renderPele, type Converted } from "./diagram";
 import { createPptxTsWriter } from "./pptx-ts-writer";
 import { buildHtml } from "./html";
 import { bandedPng } from "./image";
@@ -105,7 +107,17 @@ export function chartFor(style: Style, data: DeckData): BarChartSpec {
   };
 }
 
-export function buildDeck(style: Style, content: DeckContent, data: DeckData, writer: DeckWriter): DeckWriter {
+/** The one diagram of the spike (folio #5). Its labels are the expected slide text in the check. */
+export const DIAGRAM_SOURCE = join("diagrams", "decision.mmd");
+
+/** Renders the diagram source with Pele in the style's font and converts the SVG for the diagram frame. */
+export async function diagramFor(style: Style): Promise<Converted & { svg: string }> {
+  const { svg } = await renderPele(await Bun.file(DIAGRAM_SOURCE).text(), style, "decision");
+  const converted = convertPeleSvg(svg, { style, frame: DATA_FRAMES.dataDiagram, pxPerInch: PX_PER_INCH, scheme: ROLE_SCHEME, name: "Decision diagram" });
+  return { ...converted, svg };
+}
+
+export function buildDeck(style: Style, content: DeckContent, data: DeckData, diagram: DiagramSpec, writer: DeckWriter): DeckWriter {
   writer.setSlideSize(STAGE.w / PX_PER_INCH, STAGE.h / PX_PER_INCH);
   writer.setTheme(themeFromStyle(style));
   const layouts: [string, readonly Region[]][] = [
@@ -131,6 +143,7 @@ export function buildDeck(style: Style, content: DeckContent, data: DeckData, wr
   // The data slides come after the content slides: the table, then the chart (folio #4).
   writer.addSlide("dataTable", { title: data.titles.table }, {}, [tableFor(style, data)]);
   writer.addSlide("dataChart", { title: data.titles.chart }, {}, [chartFor(style, data)]);
+  writer.addSlide("dataDiagram", { title: data.titles.diagram }, {}, [diagram]);
   return writer;
 }
 
@@ -140,7 +153,7 @@ export async function buildStyle(name: string, outDir: string): Promise<{ pptx: 
   const data = await loadData(join("data", `${name}.json`));
   const pptx = join(outDir, `${name}.pptx`);
   const html = join(outDir, `${name}.html`);
-  const writer = buildDeck(style, content, data, createPptxTsWriter());
+  const writer = buildDeck(style, content, data, (await diagramFor(style)).spec, createPptxTsWriter());
   // Embed both theme fonts (all spike fonts are SIL OFL, which allows embedding; D42).
   for (const role of ["heading", "body"] as const) {
     await writer.embedFont(style.fonts[role], new Uint8Array(await Bun.file(style.fontFiles[role]).arrayBuffer()));

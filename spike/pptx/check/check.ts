@@ -45,7 +45,9 @@ const LINE_HEIGHT_RATIO = 1.2;
 const EOT_VERSION = 0x00020001, EOT_MAGIC = 0x504c;
 // Content slides (from content/<style>.json, also in the HTML), then the table and chart slides.
 const SLIDE_COUNT = 4;
-const DATA_SLIDE_LAYOUTS = ["dataTable", "dataChart"] as const;
+const DATA_SLIDE_LAYOUTS = ["dataTable", "dataChart", "dataDiagram"] as const;
+// folio #5: the diagram source. The check reads its labels and edges from the Mermaid text itself.
+const DIAGRAM_SOURCE = "diagrams/decision.mmd";
 
 // Office 2013+ default theme palette (dk1/lt1 are sysClr windowText/window).
 const OFFICE_DEFAULT: Record<string, string> = {
@@ -257,7 +259,7 @@ function checkDeck(name: string, pptxPath: string, style: any, content: any, dat
 
   // Slides: the content's slides in order, all text in placeholders of the slide's layout.
   const wantSlides = SLIDE_COUNT + DATA_SLIDE_LAYOUTS.length;
-  expect(slideParts.length === wantSlides && content.slides.length === SLIDE_COUNT, `${slideParts.length} slides (content has ${content.slides.length}, plus table and chart), want ${wantSlides}`);
+  expect(slideParts.length === wantSlides && content.slides.length === SLIDE_COUNT, `${slideParts.length} slides (content has ${content.slides.length}, plus table, chart and diagram), want ${wantSlides}`);
   for (const [i, part] of slideParts.slice(0, SLIDE_COUNT).entries()) {
     const want = content.slides[i];
     const layoutPart = resolve(dirOf(part), relTargets(pkg, relsOf(part), "slideLayout")[0]!);
@@ -314,6 +316,87 @@ const frameOf = (el: Element) => {
 };
 const emuFrame = (r: Rect, emuPerPx: number) => [r.x, r.y, r.w, r.h].map((v) => Math.round(v * emuPerPx)).join(",");
 
+// ---- Diagram slide (folio #5): the Pele diagram as one group of native shapes.
+
+/** Node labels (by id), edge labels and the edge count of a Mermaid flowchart, read from the source text. */
+function diagramSource(src: string) {
+  const nodes = new Map<string, string>();
+  const edgeLabels: string[] = [];
+  let edges = 0;
+  for (const line of src.split("\n").slice(1)) {
+    for (const m of line.matchAll(/(\w+)\s*(?:\[([^\]]+)\]|\(([^)]+)\))/g)) nodes.set(m[1]!, (m[2] ?? m[3])!);
+    for (const m of line.matchAll(/\|([^|]+)\|/g)) edgeLabels.push(m[1]!);
+    if (line.includes("-->")) edges++;
+  }
+  return { nodeLabels: [...nodes.values()], edgeLabels, edges };
+}
+
+const kids = (el: Element, ns: string, tag: string) => Array.from(el.childNodes).filter((n): n is Element => (n as Element).namespaceURI === ns && (n as Element).localName === tag);
+// A shape's text: its paragraphs joined by one space (Pele wraps long labels into lines).
+const shapeText = (sp: Element) => all(sp, NS.a, "p").map((p) => all(p, NS.a, "t").map((t) => t.textContent ?? "").join("")).filter(Boolean).join(" ");
+
+function checkDiagramSlide(pkg: Pkg, part: string, style: any, emuPerPx: number) {
+  const hex = schemeResolver(pkg);
+  const role = (r: string) => style.colours[r].toUpperCase();
+  const d = style.diagram;
+  const want = diagramSource(readFileSync(DIAGRAM_SOURCE, "utf8"));
+  const doc = xml(pkg, part);
+  const tree = one(doc, NS.p, "spTree");
+
+  // Criterion 1: one group, no picture, nothing else on the slide but the title placeholder.
+  const groups = kids(tree, NS.p, "grpSp");
+  const others = Array.from(tree.childNodes).filter((n): n is Element => n.nodeType === 1 && !["nvGrpSpPr", "grpSpPr", "grpSp"].includes((n as Element).localName!) && !first(n as Element, NS.p, "ph"));
+  expect(groups.length === 1 && others.length === 0, `diagram slide holds ${groups.length} group (p:grpSp), want 1, and ${others.length} other shapes besides the title placeholder`);
+  expect(all(doc, NS.p, "pic").length === 0 && all(doc, NS.p, "graphicFrame").length === 0 && all(doc, NS.a, "blip").length === 0, `diagram slide holds no picture (p:pic, a:blip) and no graphic frame`);
+  if (groups.length !== 1) return;
+  const group = groups[0]!;
+  const members = Array.from(group.childNodes).filter((n): n is Element => n.nodeType === 1 && !["nvGrpSpPr", "grpSpPr"].includes((n as Element).localName!));
+  const spPr = (sp: Element) => kids(sp, NS.p, "spPr")[0]!;
+  const lnOf = (sp: Element) => kids(spPr(sp), NS.a, "ln")[0];
+  const isLine = (sp: Element) => !!first(spPr(sp), NS.a, "custGeom") && kids(spPr(sp), NS.a, "noFill").length === 1 && shapeText(sp) === "";
+  const isNode = (sp: Element) => ["rect", "roundRect"].includes(first(spPr(sp), NS.a, "prstGeom")?.getAttribute("prst") ?? "") && !!directFill(spPr(sp)) && !!directFill(lnOf(sp)) && shapeText(sp) !== "";
+  const isLabel = (sp: Element) => first(spPr(sp), NS.a, "prstGeom")?.getAttribute("prst") === "rect" && !!directFill(spPr(sp)) && !directFill(lnOf(sp)) && shapeText(sp) !== "";
+  const lines = members.filter((m) => m.localName === "sp" && isLine(m));
+  const nodes = members.filter((m) => m.localName === "sp" && isNode(m));
+  const labels = members.filter((m) => m.localName === "sp" && isLabel(m));
+  expect(lines.length + nodes.length + labels.length === members.length, `every group member is a node shape, a text box or a line (${members.length} members: ${nodes.length} nodes, ${labels.length} text boxes, ${lines.length} lines)`);
+  expect(nodes.length === want.nodeLabels.length && labels.length === want.edgeLabels.length && lines.length === want.edges, `group counts follow ${DIAGRAM_SOURCE}: ${nodes.length}/${want.nodeLabels.length} nodes, ${labels.length}/${want.edgeLabels.length} edge labels, ${lines.length}/${want.edges} edges`);
+
+  // Criterion 2: every label of the source is slide text.
+  const sorted = (a: string[]) => JSON.stringify([...a].sort());
+  expect(sorted(nodes.map(shapeText)) === sorted(want.nodeLabels), `node shape text equals the source node labels ${sorted(nodes.map(shapeText))}`);
+  expect(sorted(labels.map(shapeText)) === sorted(want.edgeLabels), `text box text equals the source edge labels ${sorted(labels.map(shapeText))}`);
+  const slideText = all(doc, NS.a, "p").map((p) => all(p, NS.a, "t").map((t) => t.textContent ?? "").join("")).join(" ");
+  const missing = [...want.nodeLabels, ...want.edgeLabels].filter((l) => !slideText.includes(l));
+  expect(missing.length === 0, `all ${want.nodeLabels.length + want.edgeLabels.length} source labels appear in the slide text ${missing.join(", ")}`);
+
+  // Criterion 3: fills and line colours resolve through the theme to the style's diagram roles.
+  const problems: string[] = [];
+  for (const n of nodes) {
+    if (hex(directFill(spPr(n))) !== role(d.nodeFill)) problems.push(`node "${shapeText(n)}" fill ${hex(directFill(spPr(n)))} want ${role(d.nodeFill)} (${d.nodeFill})`);
+    if (hex(directFill(lnOf(n))) !== role(d.nodeLine)) problems.push(`node "${shapeText(n)}" outline ${hex(directFill(lnOf(n)))} want ${role(d.nodeLine)} (${d.nodeLine})`);
+  }
+  for (const l of labels) if (hex(directFill(spPr(l))) !== role(d.labelFill)) problems.push(`label "${shapeText(l)}" fill ${hex(directFill(spPr(l)))} want ${role(d.labelFill)} (${d.labelFill})`);
+  for (const [i, l] of lines.entries()) {
+    if (hex(directFill(lnOf(l))) !== role(d.edge)) problems.push(`edge ${i + 1} colour ${hex(directFill(lnOf(l)))} want ${role(d.edge)} (${d.edge})`);
+    if (first(lnOf(l)!, NS.a, "tailEnd")?.getAttribute("type") !== "triangle") problems.push(`edge ${i + 1} has no triangle arrow head`);
+  }
+  for (const rPr of [...all(group, NS.a, "rPr")]) {
+    const c = hex(first(rPr, NS.a, "schemeClr")?.getAttribute("val"));
+    const face = first(rPr, NS.a, "latin")?.getAttribute("typeface");
+    if (c !== role(d.text) || face !== FONT_REF[d.font]) problems.push(`run colour ${c} font ${face}, want ${role(d.text)} (${d.text}) ${FONT_REF[d.font]} (${d.font})`);
+  }
+  expect(problems.length === 0, `node fills (${d.nodeFill}), node outlines (${d.nodeLine}), edge lines (${d.edge}) with arrow heads, label fills (${d.labelFill}) and text (${d.text}, ${FONT_REF[d.font]}) resolve to the style's role values ${problems.slice(0, 5).join("; ")}`);
+
+  // The group stays inside the diagram frame; the slide names no literal colour or font.
+  const [gx, gy, gw, gh] = frameOf(kids(group, NS.p, "grpSpPr")[0]!).split(",").map(Number) as [number, number, number, number];
+  const [fx, fy, fw, fh] = emuFrame(DATA_FRAMES.dataDiagram, emuPerPx).split(",").map(Number) as [number, number, number, number];
+  expect(gx >= fx && gy >= fy && gx + gw <= fx + fw && gy + gh <= fy + fh, `group ${gx},${gy},${gw},${gh} lies inside the diagram frame ${fx},${fy},${fw},${fh} EMU`);
+  const literal = ["srgbClr", "sysClr", "scrgbClr", "hslClr", "prstClr"].flatMap((t) => all(doc, NS.a, t)).length;
+  const faces = ["latin", "ea", "cs", "sym"].flatMap((t) => all(doc, NS.a, t)).map((e) => e.getAttribute("typeface") ?? "").filter((f) => !f.startsWith("+"));
+  expect(literal === 0 && faces.length === 0, `diagram slide holds no literal colour (${literal}) and no literal font name (${faces.join(", ")})`);
+}
+
 /** Cell values of one sheet of an .xlsx, by reference (A1 ...): shared strings resolved, numbers as text. */
 function workbookCells(xlsx: Pkg, sheetName: string): Map<string, string> {
   const wb = xml(xlsx, "xl/workbook.xml");
@@ -347,12 +430,13 @@ const cacheValues = (el: Element | undefined) => (el ? all(el, NS.c, "pt").map((
 function checkDataSlides(pkg: Pkg, parts: string[], style: any, data: any, emuPerPx: number) {
   const hex = schemeResolver(pkg);
   const role = (r: string) => style.colours[r].toUpperCase();
-  const [tablePart, chartSlidePart] = parts;
+  const [tablePart, chartSlidePart, diagramPart] = parts;
+  checkDiagramSlide(pkg, diagramPart!, style, emuPerPx);
   for (const [i, part] of parts.entries()) {
     const layoutPart = resolve(dirOf(part), relTargets(pkg, relsOf(part), "slideLayout")[0]!);
     const layoutName = one(xml(pkg, layoutPart), NS.p, "cSld").getAttribute("name");
     const title = placeholders(xml(pkg, part)).find((p) => p.type === "title")?.text;
-    const wantTitle = i === 0 ? data.titles.table : data.titles.chart;
+    const wantTitle = [data.titles.table, data.titles.chart, data.titles.diagram][i];
     expect(layoutName === DATA_SLIDE_LAYOUTS[i] && title === wantTitle, `${part}: layout "${layoutName}" (want ${DATA_SLIDE_LAYOUTS[i]}), title from the data file`);
   }
 
@@ -515,7 +599,7 @@ console.log("\n# changed data file, no code change");
 {
   const name = styleNames[0]!;
   const copy = mkdtempSync(join(tmpdir(), "folio-spike-data-"));
-  for (const dir of ["styles", "content", "data", "fonts"]) cpSync(dir, join(copy, dir), { recursive: true });
+  for (const dir of ["styles", "content", "data", "fonts", "diagrams"]) cpSync(dir, join(copy, dir), { recursive: true });
   const original = await Bun.file(join("data", `${name}.json`)).json();
   const changed = structuredClone(original);
   // Two edits in different series and categories, so a swap or an offset cannot pass.

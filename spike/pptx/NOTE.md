@@ -1,4 +1,4 @@
-# PowerPoint spike (folio #1, #2, #3, #4)
+# PowerPoint spike (folio #1, #2, #3, #4, #5)
 
 This spike writes a deck as a PowerPoint file and as HTML on Bun, from one style, one content file and one slide grid. The theme and one slide master come from the role values of the style (D41). The PowerPoint code writes through a thin writer interface (D43). This is spike code, not the product.
 
@@ -9,6 +9,7 @@ This spike writes a deck as a PowerPoint file and as HTML on Bun, from one style
 - Master: the file holds one slide master with four slide layouts (`cover`, `twoColumns`, `fact`, `imageRight`; #2 replaced the `statement` layout of #1). All slide text and the picture sit in placeholders that the slide's layout defines (same `type` and `idx`).
 - LibreOffice 26.2.1.2 opens both files and shows the style's paper colour, ink colour, heading font and body font.
 - Table and chart (#4): each .pptx has two more slides after the four content slides: a native table (`a:tbl`) and a native column bar chart with an embedded workbook. Both take their numbers from the deck's data file (`data/<style>.json`) and their colours and fonts from the style, as theme references only. No package patch was needed for them.
+- Pele diagram (#5): slide 7 holds one decision tree (`diagrams/decision.mmd`, 7 nodes, 6 edges, 4 edge labels) as one group (`p:grpSp`) of native shapes: one shape per node that holds the node label as its text, one text box per edge label and one freeform line per edge with a triangle arrow head. No picture. Pele 1.13.0 runs on Bun 1.4.4 with no shim. pptx-ts writes the group, the freeform lines and the arrow heads; no package patch was needed. All fills, lines and text are theme references (scheme colours, `+mn-lt`).
 
 ## How to run
 
@@ -19,6 +20,7 @@ bun run build       # writes out/<style>.pptx and out/<style>.html for every sty
 bun run render      # Chrome renders each HTML slide to out/png/<style>-<n>.png (1920 by 1080)
 bun run check       # builds and renders into a temp folder, asserts on the package XML, the HTML and the PNG sizes
 bun run textfit     # text fit report (#3): out/textfit/report.md and out/textfit/side-by-side/<style>-<n>.png
+bun run diagram-proof -- --out <dir>   # (#5) slide 7 in LibreOffice next to Pele's SVG, per style, plus unmapped.md
 bun run typecheck
 ```
 
@@ -44,6 +46,12 @@ LibreOffice render (as used for the proof images): `soffice -env:UserInstallatio
 - `check/check.ts`: the check for #1 (theme), #2 (criteria 1 to 4 and the theme reference rule), the #3 file rules (line spacing, autofit, embedded fonts) and #4 (table, chart, embedded workbook, data file edit).
 - `src/textfit.ts`: the text fit report (#3). Builds every style into a temp folder, counts lines per text box in Chrome, predicts PowerPoint's count from the font files, renders the .pptx with LibreOffice when installed, and writes `report.md` plus one side by side image per slide. The report states its method and limits. `--out <dir>` changes the output folder. It imports `pptx-ts/measure` for font metrics only; all writing still goes through the writer interface (D43).
 - `src/eot.ts`: wraps a TrueType file in an uncompressed EOT header (finding 15).
+- `diagrams/decision.mmd` (#5): the diagram source, Mermaid flowchart syntax with invented content. One file for all styles. Rounded nodes instead of diamonds (D37). The check reads its labels and edges from this text.
+- Style files (#5): `diagram` names the colour roles of the node fill, the node outline, the label text, the edge lines and the edge label background, a font role and the node label size in stage pixels.
+- `data/<style>.json` (#5): `titles.diagram` is the title of slide 7.
+- `src/diagram.ts` (#5): `renderPele` renders the source with Pele at the style's diagram size, measured with the advance widths of the style's font file (pptx-ts/measure, the same 3% safety factor as finding 16). `convertPeleSvg` reads the SVG and returns a `DiagramSpec` plus the list of SVG features it could not map. `themePeleSvg` puts the style's role values into Pele's colour variables, for the proof image only.
+- `src/writer.ts` (#5): `DiagramSpec` (edges, edge labels, nodes, all as theme references) is a third data object kind. `src/pptx-ts-writer.ts` writes it with `slide.addGroup`.
+- `src/diagram-proof.ts` (#5): builds each style, renders the .pptx with LibreOffice, takes page 7, renders Pele's themed SVG in Chrome at the same scale on the same frame, and writes the side by side image and `unmapped.md`.
 
 ## What the check asserts (expected values from the style, content and region files)
 
@@ -54,7 +62,8 @@ LibreOffice render (as used for the proof images): `soffice -env:UserInstallatio
 5. Chrome renders 4 PNGs per style, each 1920 by 1080 (read from the PNG header).
 6. (#3) Every text placeholder, in the layout and on the slide, has `a:lnSpc/a:spcPts` = 1.2 times the role size in points and `a:noAutofit`. The HTML gives each role `line-height` = 1.2 times its size in pixels. `presentation.xml` lists both style fonts as embedded fonts, and both `ppt/fonts/*.fntdata` parts are EOT.
 7. (#4, every style; expected values from `styles/<style>.json` and `data/<style>.json`) Slide 5 uses layout `dataTable` and holds one `a:tbl` on its frame; its cell text equals the data file (header row, then one row per category). The header fill, header text, body text, rules and fonts resolve through the master colour map and the theme slots to the style's role values. Slide 6 uses layout `dataChart` and holds a `c:chart`; the chart part is a column `c:barChart`; its `c:externalData` points at an embedded .xlsx. Per series: the chart cache (name, categories, values) equals the data file, the workbook cells that the series formulas name hold the same values, and the series colour resolves to the style's series role. All chart text has the chart text role and the theme font reference. Layout, slide and chart parts hold no literal colour or font name. The styles differ in header fill and series colours.
-8. (#4 criterion 3) The check copies `styles`, `content`, `data` and `fonts` to a temp folder, changes two numbers in the first style's data file, runs the same build command there and repeats the deck checks with the changed data: table, chart cache and workbook follow.
+8. (#4 criterion 3) The check copies `styles`, `content`, `data`, `fonts` and (since #5) `diagrams` to a temp folder, changes two numbers in the first style's data file, runs the same build command there and repeats the deck checks with the changed data: table, chart cache and workbook follow.
+9. (#5, every style; expected values from `diagrams/decision.mmd` and `styles/<style>.json`) Slide 7 uses layout `dataDiagram` with the title from the data file. Its shape tree holds exactly one `p:grpSp` and only the title placeholder besides it; the slide holds no `p:pic`, `a:blip` or graphic frame. Every group member is a node shape (`rect` or `roundRect`, fill, outline, text), a text box (`rect`, fill, no outline, text) or a line (`custGeom`, no fill, no text). The counts equal the source: 7 nodes, 4 edge labels, 6 edges. Node texts equal the source node labels, text box texts equal the source edge labels, and all 11 labels appear in the slide text. Node fills, node outlines, edge lines, label fills and every run colour resolve through the master colour map and the theme to the style's diagram roles; each edge has a triangle tail end; every run uses the font reference of the diagram font role. The group lies inside the diagram frame. The slide holds no literal colour and no literal font name.
 
 ## Role to theme slot map
 
@@ -100,8 +109,31 @@ Slides and layouts point at the theme through the master's default colour map: i
 23. **Data slide titles hold one line (#4).** The title region of `dataTable` and `dataChart` is 180 stage pixels high: one line at the title size of every style. The first tide titles wrapped to two lines and ran into the table and the chart in the LibreOffice render; they were shortened in `data/tide.json`. The text fit report covers only the four content layouts (27 text boxes), so no check catches a long data slide title.
 24. **HTML side (#4).** The HTML still has the four content slides only. The table and chart slides exist only in the .pptx; an HTML chart (D39) is a later ticket.
 
+25. **Pele runs on Bun (#5).** `pele` 1.13.0 (MIT, published 2026-10-31, inside the 7-day gate) installs with a plain `bun add` and `render()` runs on Bun 1.4.4 without a DOM shim. It has no runtime dependencies. `render(source, { idPrefix, measurer, fontFamily, fontSize })` returns `{ type, mermaidType, svg, width, height, links }`. A custom `measurer` (`width(text, size, styleBits)`) is a documented option; the spike gives it the style font's advance widths, so Pele's node widths and its line wrapping fit the font that PowerPoint and LibreOffice draw.
+26. **What the converter relies on in Pele's SVG (#5).** Stability: Pele documents `render()` and its options, not the SVG structure. Every item below is observed output of 1.13.0 and can change in any release; pin the version and keep the check. The converter reads:
+    - the root `svg`: `viewBox` (diagram size); in `style`, `font: <n>px` (node label size) and `--_r:var(--pele-radius,<n>px)` (plain node corner radius).
+    - paint: `fill` and `stroke` values `var(--_bg)`, `var(--_fg)`, `var(--_l)`, `var(--_s)`, `var(--_b)`. These internal variables map to the public `--pele-bg`, `--pele-fg`, `--pele-line`, `--pele-surface`, `--pele-border`, and those to the diagram roles `labelFill`, `text`, `edge`, `nodeFill`, `nodeLine`. Any other paint stops the build with an error.
+    - `g.pele-edges` (attributes `stroke`, `stroke-linecap`) > `g.pele-edge` > a `path` without class (the edge: `d` with absolute `M`, `L`, `C`; `H` and `V` also handled) and `path.pele-marker` (the arrow head; its first point is the tip).
+    - `g.pele-edge-labels` (`font-size`) > `g.pele-edge-label` > `rect` (`x`, `y`, `width`, `height`, `rx`, `fill`) and `text`.
+    - `g.pele-nodes` > `g.pele-node` (`transform="translate(x,y)"`) > `rect` (`x`, `y`, `width`, `height`, `rx` or `style="rx:var(--_r)"`, `fill`, `stroke`, `stroke-width`) and `text.pele-label`, with one `tspan` per wrapped line (`y` gives the line step).
+    - The converter walks every element and lists each one it did not handle. For this diagram it handled all of them.
+27. **SVG features not mapped, and what the converter did instead (#5).** The converter reports these for every style (`unmapped.md` of `diagram-proof`):
+    - Arrow heads: Pele draws a filled triangle path (`pele-marker`) and stops the line short of the target. The converter extends the last segment to the arrow tip and sets a `triangle` line end. The arrow head size is PowerPoint's (it grows with the line width), not Pele's 8 by 6.7 units.
+    - Curved edges: mapped. Cubic Bezier segments (`C`) become `cubicBezTo` in the freeform path, so the curves are the same. Other path commands (`Q`, `S`, `A`, `Z`, relative commands) would be drawn as a straight line to their end point and reported; this diagram has none.
+    - Line caps: Pele sets `stroke-linecap="round"`; the lines keep PowerPoint's flat cap.
+    - Edge label background corners (`rx="3"`): the label text box is a plain rectangle.
+    - Text position: the SVG baseline positions (`text y`, `tspan y`) are not used. Text is centred horizontally and vertically in its shape, with the line spacing in points taken from the tspan step.
+    - Text wrapping: each wrapped line (`tspan`) becomes one paragraph. PowerPoint re-wraps only a line that no longer fits; when the owner edits a label, the line breaks stay where Pele put them until he removes them.
+    - Root CSS `letter-spacing`, `word-spacing`, `text-transform`, `direction`: not mapped; Pele writes their defaults.
+    - Transforms other than `translate()` on a node, other node shapes (`polygon`, `ellipse`, `path`), and scaling: none in this diagram. The converter fits the diagram into the frame and never scales it up; at scale 1 (all three styles) one SVG unit is one stage pixel.
+    - Line width: Pele's edges and outlines have no `stroke-width`, so the SVG default of 1 unit applies: 0.5 pt on the slide. Faithful to Pele, but thin; a later ticket may give the style a diagram line width.
+28. **Node text sits in the node shape (#5).** Each node is one shape whose text body holds its label, so selecting, moving and retyping a node keeps the label with it (D44 hand check, #6). The edge labels are separate text boxes with a background fill. pptx-ts writes neither with `txBox="1"`; both are `p:sp` with a text body.
+29. **Lines are freeform shapes, not connectors (#5).** Each edge is a `custGeom` shape with an open path, no fill and a `tailEnd`. It is not glued to the nodes (D38): moving a node leaves the line where it was. A straight edge has a zero height or width; its box is at least one stage pixel high and wide, because a custom geometry path needs a non-zero box.
+30. **Side by side result (#5).** Images: `~/.pi/artifacts/worker/folio-5-spike-pele-shapes/<style>-slide7-vs-pele.png` (left: slide 7 in LibreOffice 26.2.1.2; right: Pele's SVG in Chrome, same frame, same scale, same font). In all three styles the node positions and sizes, the line breaks of every label, the edge curves and the edge label positions match at the 1920 by 1080 view. Visible differences: the native arrow heads are smaller; the edge label boxes have square corners; the text sits a few pixels lower in some nodes (finding 17).
+
 ## Not checked
 
 - Microsoft PowerPoint is installed on this Mac, but the spike does not drive it. Opening the files in PowerPoint was not done (#1, #2, #3, #4): no Edit Data on the chart, no theme change on the table or chart by hand. The PowerPoint line count in the #3 report is a prediction from font metrics, not a PowerPoint render. LibreOffice renders were done and saved outside the repository.
 - A theme change in PowerPoint (D44 b) was not done by hand; the owner tests it in #6. The check proves only that layout, slide and chart parts reference the theme.
 - Open XML SDK validation was not run.
+- (#5) The diagram was not opened in PowerPoint: selecting, retyping and moving a node, recolouring a line and a theme change on the diagram are the owner's hand check (#6). The check proves only that every fill, line and run of the group is a theme reference. How PowerPoint draws a `triangle` line end on a 0.5 pt freeform line is not known.

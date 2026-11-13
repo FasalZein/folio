@@ -66,5 +66,14 @@
     "font": "body",
     "rule": "line",
     "size": 28
+  },
+  "diagram": {
+    "nodeFill": "panel",
+    "nodeLine": "accent",
+    "text": "panelText",
+    "edge": "muted",
+    "labelFill": "paper",
+    "font": "body",
+    "size": 30
   }
 }

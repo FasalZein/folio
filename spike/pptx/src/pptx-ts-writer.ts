@@ -1,7 +1,7 @@
 import PptxTs from "pptx-ts";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { ttfToEot } from "./eot";
-import type { BarChartSpec, DataObjectSpec, DeckTheme, DeckWriter, LayoutSpec, PlaceholderSpec, TableSpec, ThemeFont } from "./writer";
+import type { BarChartSpec, DataObjectSpec, DeckTheme, DeckWriter, DiagramEdge, DiagramSpec, DiagramText, LayoutSpec, PlaceholderSpec, TableSpec, ThemeFont } from "./writer";
 
 // The theme font references in DrawingML: +mj-lt is the major (heading) font, +mn-lt the minor (body) font.
 const THEME_FONT_REF: Record<ThemeFont, string> = { heading: "+mj-lt", body: "+mn-lt" };
@@ -73,9 +73,63 @@ function addBarChart(slide: ReturnType<PptxTs["addSlide"]>, c: BarChartSpec) {
   );
 }
 
+// Diagram text: one paragraph per wrapped line, centred, with an exact line spacing in points.
+function diagramTextOptions(t: DiagramText) {
+  return { color: t.colour, fontFace: THEME_FONT_REF[t.font], fontSize: t.sizePt, lineSpacing: t.lineSpacingPt, align: "center" as const, valign: "middle" as const, margin: 0 };
+}
+const diagramRuns = (t: DiagramText) => t.lines.map((text, i) => ({ text, options: { breakLine: i < t.lines.length - 1 } }));
+
+// A straight edge has a zero height or width; a custom geometry path needs a non-zero box, so each
+// side is at least this long (inches; one stage pixel).
+const MIN_EDGE_EXTENT_IN = 1 / 144;
+
+// One edge as a freeform line (custGeom, no fill) in the box of its points; the path points are
+// relative to that box. An open freeform path keeps its curves and takes a line end arrow head.
+function edgeShape(e: DiagramEdge) {
+  const pts = [e.start, ...e.steps.flatMap((s) => (s.kind === "cubic" ? [s.c1, s.c2, s.to] : [s.to]))];
+  const x = Math.min(...pts.map((p) => p.x)), y = Math.min(...pts.map((p) => p.y));
+  const w = Math.max(MIN_EDGE_EXTENT_IN, Math.max(...pts.map((p) => p.x)) - x);
+  const h = Math.max(MIN_EDGE_EXTENT_IN, Math.max(...pts.map((p) => p.y)) - y);
+  const rel = (p: { x: number; y: number }) => ({ x: p.x - x, y: p.y - y });
+  const points = [
+    { ...rel(e.start), moveTo: true },
+    ...e.steps.map((s) => (s.kind === "cubic"
+      ? { ...rel(s.to), curve: { type: "cubic" as const, x1: rel(s.c1).x, y1: rel(s.c1).y, x2: rel(s.c2).x, y2: rel(s.c2).y } }
+      : rel(s.to))),
+  ];
+  return {
+    shape: {
+      type: "custGeom" as const,
+      options: { x, y, w, h, points, fill: { type: "none" as const }, line: { color: e.colour, width: e.widthPt, ...(e.arrowEnd ? { endArrowType: "triangle" as const } : {}) } },
+    },
+  };
+}
+
+// The diagram as one group (p:grpSp). pptx-ts addGroup keeps slide coordinates for the children.
+function addDiagram(slide: ReturnType<PptxTs["addSlide"]>, d: DiagramSpec) {
+  slide.addGroup([
+    ...d.edges.map(edgeShape),
+    ...d.labels.map((l) => ({ text: { text: diagramRuns(l.text), options: { ...l.box, ...diagramTextOptions(l.text), fill: { color: l.fill } } } })),
+    ...d.nodes.map((n) => ({
+      text: {
+        text: diagramRuns(n.text),
+        options: {
+          ...n.box,
+          ...diagramTextOptions(n.text),
+          shape: n.radius > 0 ? ("roundRect" as const) : ("rect" as const),
+          ...(n.radius > 0 ? { rectRadius: n.radius } : {}),
+          fill: { color: n.fill },
+          line: { color: n.line, width: n.lineWidthPt },
+        },
+      },
+    })),
+  ], { objectName: d.name });
+}
+
 function addObject(slide: ReturnType<PptxTs["addSlide"]>, o: DataObjectSpec) {
   if (o.kind === "table") addTable(slide, o);
-  else addBarChart(slide, o);
+  else if (o.kind === "barChart") addBarChart(slide, o);
+  else addDiagram(slide, o);
 }
 
 // pptx-ts writes <a:prstGeom prst="rect"> on a picture that fills a picture placeholder,
