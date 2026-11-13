@@ -1,26 +1,85 @@
+import { readFileSync } from "node:fs";
 import rehypeStringify from "rehype-stringify";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
+import { ROLE_NAMES, TYPE_FIELDS } from "./roles";
+import type { Style } from "./style";
 
 // D16: unified and remark, so later tickets can add generic directives.
 // remark-rehype drops raw HTML by default; rejecting it is ticket #13.
 const markdownToHtml = unified().use(remarkParse).use(remarkRehype).use(rehypeStringify);
 
-// Minimal print CSS: page size and margins only. Styles and roles are ticket #9.
-const PAGE_CSS = `
-@page { size: A4 portrait; margin: 20mm; }
-body { margin: 0; font-family: serif; }
+// Base page styling. D14: it names roles only, never a raw colour, font family
+// or size. The type shorthand sets every field of one type role.
+const typeRole = (role: string) =>
+  `font-family: var(--${role}-family); font-size: var(--${role}-size); font-weight: var(--${role}-weight); line-height: var(--${role}-line-height); letter-spacing: var(--${role}-tracking);`;
+
+const BASE_CSS = `
+html { background: var(--paper); color: var(--ink); font-size: var(--body-size); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; ${typeRole("body")} font-variant-numeric: lining-nums; }
+h1 { margin: 0 0 var(--space-5); ${typeRole("title")} }
+h2, h3, h4, h5, h6 { margin: var(--space-6) 0 var(--space-3); ${typeRole("heading")} }
+p, ul, ol, table, blockquote { margin: 0 0 var(--space-3); }
+ul, ol { padding-left: var(--space-5); }
+li > ul, li > ol { margin: 0; }
+a { color: var(--accent); }
+blockquote { padding-left: var(--space-4); border-left: var(--line-weight) solid var(--line); color: var(--muted); }
+hr { border: 0; border-top: var(--line-weight) solid var(--line); margin: var(--space-5) 0; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums lining-nums; }
+th { text-align: left; ${typeRole("label")} color: var(--muted); border-bottom: var(--line-weight) solid var(--ink); }
+th, td { padding: var(--space-2) var(--space-3) var(--space-2) 0; vertical-align: top; }
+td { border-bottom: var(--line-weight) solid var(--line); }
 `;
 
-/** Turns a Markdown document source into a complete HTML page. */
-export async function renderDocument(markdown: string): Promise<string> {
+/** Turns every role of the style into CSS variables, named after the role. */
+function roleVariables(style: Style): string {
+  const lines: string[] = [];
+  for (const role of ROLE_NAMES) {
+    const value = style.roles[role];
+    if (typeof value === "object") {
+      for (const field of TYPE_FIELDS) {
+        const v = value[field];
+        lines.push(`--${role}-${field}: ${field === "family" ? JSON.stringify(v) : v};`);
+      }
+    } else {
+      lines.push(`--${role}: ${value};`);
+    }
+  }
+  return `:root {\n${lines.join("\n")}\n}`;
+}
+
+// D31: the style carries its font files. They are inlined so that Chrome loads
+// them from a page with no base URL.
+function fontFaces(style: Style): string {
+  return style.fonts
+    .map((font) => {
+      const data = readFileSync(font.path).toString("base64");
+      return `@font-face { font-family: ${JSON.stringify(font.family)}; src: url(data:font/ttf;base64,${data}) format("truetype"); font-weight: ${font.weight}; font-style: ${font.style}; }`;
+    })
+    .join("\n");
+}
+
+// Chrome does not read CSS variables inside @page, so the page geometry roles
+// are written in directly. The page size belongs to the document type (D5, D6).
+function pageRule(style: Style): string {
+  const r = style.roles;
+  return `@page { size: A4 portrait; margin: ${r["page-margin-top"]} ${r["page-margin-right"]} ${r["page-margin-bottom"]} ${r["page-margin-left"]}; }`;
+}
+
+/** Turns a Markdown document source into a complete HTML page in the given style. */
+export async function renderDocument(markdown: string, style: Style): Promise<string> {
   const body = String(await markdownToHtml.process(markdown));
   return `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
-<style>${PAGE_CSS}</style>
+<style>
+${fontFaces(style)}
+${roleVariables(style)}
+${pageRule(style)}
+${BASE_CSS}
+</style>
 </head>
 <body>
 ${body}
