@@ -61,7 +61,7 @@ Rejected new role: a grey `mark` colour for chart marks. The owner chose the tin
 
 - On a slide, every type role is set at 1.5 times its A4 size. Example: body 9.5pt on A4, 14.25pt on a slide; display 57 px on A4, 85.5 px on a slide.
 - Reason: a slide page is 13.333 in wide and A4 is 8.27 in wide. At A4 sizes, slide text was too small (round 1, Q8).
-- This is a rule of the deck renderer, not a style value: each style keeps one value per type role.
+- Each style keeps one value per type role. The factor is the style's slide type scale, one value per style (D73): 1.5 for Gulf. The deck build applies it to every type role on a slide.
 
 ## Variants used on the sample sheet
 
@@ -143,6 +143,5 @@ Do not set `muted` text on `tile`: 4.36:1 fails for small text. Text on tint car
 ## Open for the build
 
 - The dark and accent tones of Gulf (D52).
-- The deck renderer needs the 1.5 times slide type rule; the specification does not state it yet.
-- T3 needs its contrast thresholds written down; this note used WCAG 2.x.
+- The slide type scale is D73 in the specification. The contrast thresholds are in T3.
 - Status and evidence colours do not appear on the sample sheet; their values are unchanged.
