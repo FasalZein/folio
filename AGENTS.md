@@ -15,6 +15,8 @@ Markdown to designed documents and decks: a command-line pipeline and an agent s
 
 - When you change the `playwright` version: keep it exact (no `^`), then rerun the install command.
 - Tests run `folio build` as a subprocess on sources in `tests/fixtures/` and inspect only the outputs (T1). Do not assert on HTML, class names or internal modules.
+- The role list lives only in `src/roles.ts` (D27). Style files are `styles/<name>/style.json` plus their OFL font files; `folio build --style <name or path>` picks one, default `gulf`. Adding a role means a value in every style file, test fixtures included.
+- Chrome writes variable fonts (such as Gulf's Hanken Grotesk) into the PDF as Type3 fonts with `/FontName`, and static fonts as TrueType with `/BaseFont`. A font check must read both.
 - Workers on this repository run on Opus: `anthropic/claude-opus-5-5`. The owner asked for this.
 - Before you write or edit a skill file here, read the `writing-for-agents` skill and follow it (D61).
 

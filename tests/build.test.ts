@@ -1,10 +1,10 @@
 // T1: the command is the test seam. Each test runs `folio build` as a
 // subprocess on a fixture source and inspects only the outputs.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { extractText, getDocumentProxy } from "unpdf";
+import { extractText, getDocumentProxy, getResolvedPDFJS } from "unpdf";
 
 const repoRoot = join(import.meta.dir, "..");
 const cli = join(repoRoot, "src", "cli.ts");
@@ -18,9 +18,63 @@ const SIZE_TOLERANCE_PT = 1;
 
 const BUILD_TIMEOUT_MS = 60_000;
 
+const gulfStyleFile = join(repoRoot, "styles", "gulf", "style.json");
+const fixtureStyleDir = join(fixtures, "styles", "harbour");
+
 function folio(...args: string[]) {
   const run = Bun.spawnSync(["bun", cli, ...args], { stdout: "pipe", stderr: "pipe" });
   return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
+}
+
+function readJson(path: string) {
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+/** Copies plain.md into the work folder under a new name and returns its path. */
+function plainSource(name: string): string {
+  const source = join(workDir, `${name}.md`);
+  copyFileSync(join(fixtures, "plain.md"), source);
+  return source;
+}
+
+/**
+ * Names of the fonts embedded in a PDF, without the subset prefix. Chrome
+ * writes font dictionaries uncompressed, with the PostScript name after
+ * /BaseFont (TrueType fonts) or /FontName (Type3 fonts, used for variable fonts).
+ */
+function embeddedFontNames(pdfPath: string): string[] {
+  const raw = readFileSync(pdfPath).toString("latin1");
+  const names = [...raw.matchAll(/\/(?:BaseFont|FontName)\s*\/(?:[A-Z]{6}\+)?([A-Za-z0-9_-]+)/g)].map((m) => m[1] ?? "");
+  return [...new Set(names)];
+}
+
+/** Every fill colour that the pages of a PDF set, as lower-case #rrggbb. */
+async function fillColours(pdfPath: string): Promise<Set<string>> {
+  const { OPS } = await getResolvedPDFJS();
+  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(pdfPath)));
+  const colours = new Set<string>();
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const ops = await (await pdf.getPage(n)).getOperatorList();
+    ops.fnArray.forEach((fn, i) => {
+      if (fn === OPS.setFillRGBColor) colours.add(String(ops.argsArray[i]?.[0]).toLowerCase());
+    });
+  }
+  return colours;
+}
+
+/** A PostScript font name has no spaces: "Hanken Grotesk" is "HankenGrotesk-...". */
+function postScriptPrefix(family: string): string {
+  return family.replaceAll(" ", "");
+}
+
+/** Copies the fixture style to the work folder, changes its data, and returns the copy's folder. */
+function brokenStyle(name: string, change: (style: { roles: Record<string, unknown> }) => void): string {
+  const dir = join(workDir, "styles", name);
+  cpSync(fixtureStyleDir, dir, { recursive: true });
+  const style = readJson(join(dir, "style.json"));
+  change(style);
+  writeFileSync(join(dir, "style.json"), JSON.stringify(style, null, 2));
+  return dir;
 }
 
 let workDir: string;
@@ -65,6 +119,75 @@ describe("folio build", () => {
     },
     BUILD_TIMEOUT_MS,
   );
+
+  test(
+    "uses the Gulf style by default: Hanken Grotesk embedded, ink and paper from DESIGN.md",
+    async () => {
+      const run = folio("build", plainSource("gulf"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const pdfPath = join(workDir, "gulf", "gulf.pdf");
+
+      // D32 and DESIGN.md: Gulf is Hanken Grotesk. No other font may reach the PDF.
+      const fonts = embeddedFontNames(pdfPath);
+      expect(fonts.length).toBeGreaterThan(0);
+      for (const font of fonts) expect(font.startsWith("HankenGrotesk")).toBe(true);
+
+      // DESIGN.md Tokens: ink #172024; paper #f3f4f5 (the open grey paper value).
+      const colours = await fillColours(pdfPath);
+      expect(colours).toContain("#172024");
+      expect(colours).toContain("#f3f4f5");
+      const gulf = readJson(gulfStyleFile);
+      expect(gulf.roles.ink).toBe("#172024");
+      expect(gulf.roles.paper).toBe("#f3f4f5");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a second style file changes the font and the role colours with no code change",
+    async () => {
+      const gulf = readJson(gulfStyleFile);
+      const fixture = readJson(join(fixtureStyleDir, "style.json"));
+      expect(fixture.roles.ink).not.toBe(gulf.roles.ink);
+      expect(fixture.roles.body.family).not.toBe(gulf.roles.body.family);
+
+      const run = folio("build", plainSource("harbour"), "--style", fixtureStyleDir);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const pdfPath = join(workDir, "harbour", "harbour.pdf");
+
+      const fonts = embeddedFontNames(pdfPath);
+      expect(fonts.length).toBeGreaterThan(0);
+      for (const font of fonts) expect(font.startsWith(postScriptPrefix(fixture.roles.body.family))).toBe(true);
+
+      const colours = await fillColours(pdfPath);
+      expect(colours).toContain(fixture.roles.ink);
+      expect(colours).toContain(fixture.roles.paper);
+      expect(colours).not.toContain(gulf.roles.ink);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test("fails and names the role when a style file lacks a role", () => {
+    const style = brokenStyle("missing-role", (s) => delete s.roles.accent);
+
+    const run = folio("build", plainSource("missing-role"), "--style", style);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain("missing role: accent");
+    expect(existsSync(join(workDir, "missing-role"))).toBe(false);
+  });
+
+  test("fails and names the key when a style file has an unknown key", () => {
+    const style = brokenStyle("unknown-key", (s) => (s.roles.shadow = "#000000"));
+
+    const run = folio("build", plainSource("unknown-key"), "--style", style);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain("unknown key: shadow");
+    expect(existsSync(join(workDir, "unknown-key"))).toBe(false);
+  });
 
   test("exits non-zero with a clear message when the source does not exist", () => {
     const missing = join(workDir, "no-such-source.md");
