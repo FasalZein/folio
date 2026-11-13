@@ -1,4 +1,3 @@
-import { FolioError } from "../errors";
 import type { ComponentDefinition, Field, FieldValues, ItemField, Schema } from "./definition";
 
 // D17: every component is checked against its schema before any rendering.
@@ -19,13 +18,6 @@ export type FieldPath = readonly (string | number)[];
 export type Problem = { component: string; field?: string; path?: FieldPath; reason: string };
 
 export type LocatedProblem = SourceLocation & Problem;
-
-/** Fails a build. Its message holds one line per problem. */
-export class ComponentCheckError extends FolioError {
-  constructor(readonly problems: readonly LocatedProblem[]) {
-    super(problems.map(formatProblem).join("\n"));
-  }
-}
 
 /** "file:line: component "name", field "field": reason" */
 export function formatProblem(p: LocatedProblem): string {
