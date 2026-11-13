@@ -15,9 +15,10 @@ import type { Style } from "./style";
  * page that was printed (D8), which holds its fonts and styles. So a failed
  * build check leaves no output folder, and leaves the outputs of an earlier
  * build as they were.
+ * A deck also has its PowerPoint file (pptx), written beside the PDF.
  * Returns the PDF path in the output folder.
  */
-export async function writeOutputs(html: string, outputDir: string, name: string, type: DocumentType, style: Style): Promise<string> {
+export async function writeOutputs(html: string, outputDir: string, name: string, type: DocumentType, style: Style, pptx: Uint8Array | undefined): Promise<string> {
   const stage = mkdtempSync(join(tmpdir(), "folio-build-"));
   try {
     const stagedPdf = join(stage, `${name}.pdf`);
@@ -32,6 +33,7 @@ export async function writeOutputs(html: string, outputDir: string, name: string
     for (const image of images) copyFileSync(image, join(outputDir, basename(image)));
     // Ticket #17: the HTML is already in memory, so it is written once the checks pass.
     writeFileSync(join(outputDir, `${name}.html`), html);
+    if (pptx !== undefined) writeFileSync(join(outputDir, `${name}.pptx`), pptx);
     return pdfPath;
   } finally {
     rmSync(stage, { recursive: true, force: true });
