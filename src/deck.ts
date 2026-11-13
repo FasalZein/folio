@@ -4,6 +4,7 @@ import type { MarkdownBody } from "./components/definition";
 import type { DataFile } from "./data-file";
 import { rejectNotes } from "./notes";
 import { findRawHtml } from "./raw-html";
+import { findAddressProblems } from "./source-addresses";
 import { isSlideLayoutName, regionsOf, SLIDE_LAYOUT_NAMES, type RegionName, type SlideLayoutName } from "./slide-layouts";
 
 // D19: a deck is its own file; each slide names a layout. The source forms
@@ -58,13 +59,15 @@ const lineOf = (node: RootContent) => node.position?.start.line ?? 1;
 
 /**
  * Parses a deck source body into slides, checks the slide structure and every
- * component in a region (D17), and rejects raw HTML (D15). Throws one
+ * component in a region (D17), and rejects raw HTML (D15), images and link
+ * addresses that are not allowed (src/source-addresses.ts). Throws one
  * SourceCheckError with every problem, each on its source line.
  */
 export function parseDeck(markdown: string, file: string, data: DataFile | undefined): Deck {
   const tree = parseMarkdown(markdown);
   const rawHtml = findRawHtml(tree, file);
-  const structure: ReferenceProblem[] = [];
+  // Images and link addresses anywhere in the deck, slide regions included.
+  const structure: ReferenceProblem[] = findAddressProblems(tree, file);
   const components: ReturnType<typeof checkComponents> = { problems: [], references: [] };
   const drafts: Draft[] = [];
   const report = (line: number, reason: string) => structure.push({ file, line, reason });

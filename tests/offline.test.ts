@@ -1,22 +1,34 @@
 // A build loads nothing from outside the page: no network request, no local
 // file (D58: a missing image fails the build; ticket #17: the HTML file is
-// self-contained). T1: `folio build` runs as a subprocess; a local listener
-// records every request it receives.
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+// self-contained). src/offline-page.ts holds the request filter.
+//
+// This test runs at the module seam, not at the command seam (T1), on
+// purpose: the source checks (src/source-addresses.ts) now reject every
+// Markdown image and every link address that could make a request, and raw
+// HTML is rejected too (D15). No allowed source can make a request any more,
+// so a `folio build` test cannot reach the filter. The filter is a second
+// guard, and this test protects it by loading HTML pages straight into
+// headless Chrome with loadDocument. A local listener records every request
+// it receives. The command seam keeps one assertion in tests/addresses.test.ts.
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { chromium, type Browser } from "playwright";
+import { BlockedRequestError, loadDocument } from "../src/offline-page";
 
-const cli = join(import.meta.dir, "..", "src", "cli.ts");
-const plain = readFileSync(join(import.meta.dir, "fixtures", "plain.md"), "utf8");
-const BUILD_TIMEOUT_MS = 60_000;
+const LOAD_TIMEOUT_MS = 30_000;
+// Chrome's local network access rule blocks a request from the page's
+// made-up public address to 127.0.0.1 on its own, so the listener could
+// never see a request, filter or not. The test browser turns that rule off,
+// so that the filter is the only guard between the page and the listener.
+const LISTENER_REACHABLE = ["--disable-features=LocalNetworkAccessChecks"];
+// A 1 by 1 transparent PNG.
+const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
-let workDir: string;
+let browser: Browser;
 let listener: ReturnType<typeof Bun.serve>;
 const received: string[] = [];
 
-beforeAll(() => {
-  workDir = mkdtempSync(join(tmpdir(), "folio-offline-"));
+beforeAll(async () => {
+  browser = await chromium.launch({ args: LISTENER_REACHABLE });
   // Port 0: the system picks a free port.
   listener = Bun.serve({
     port: 0,
@@ -27,43 +39,55 @@ beforeAll(() => {
     },
   });
 });
-afterAll(() => {
+beforeEach(() => {
+  received.length = 0;
+});
+afterAll(async () => {
   listener.stop(true);
-  rmSync(workDir, { recursive: true, force: true });
+  await browser.close();
 });
 
-/** Writes plain.md with the extra Markdown appended and builds it; the listener keeps running meanwhile. */
-async function buildWith(name: string, markdown: string) {
-  const source = join(workDir, `${name}.md`);
-  writeFileSync(source, `${plain}\n${markdown}\n`);
-  const run = Bun.spawn(["bun", cli, "build", source], { stdout: "pipe", stderr: "pipe" });
-  const [exitCode, stderr] = await Promise.all([run.exited, new Response(run.stderr).text()]);
-  return { exitCode, stderr };
+/** Loads the HTML with loadDocument in a new page; returns the error it threw, or undefined. */
+async function load(html: string): Promise<unknown> {
+  const page = await browser.newPage();
+  try {
+    await loadDocument(page, html);
+    return undefined;
+  } catch (error) {
+    return error;
+  } finally {
+    await page.close();
+  }
 }
 
 test(
-  "an image from a network address fails the build, names the address, and sends no request",
+  "a network image, a relative file path and a CSS url(...) are blocked, named in one error, and the listener gets no request",
   async () => {
-    const address = `http://127.0.0.1:${listener.port}/pixel.png`;
+    const networkImage = `http://127.0.0.1:${listener.port}/pixel.png`;
+    const cssAddress = `http://127.0.0.1:${listener.port}/paper.png`;
+    const html = `<!doctype html><html><head><style>body { background-image: url("${cssAddress}"); }</style></head>
+<body><p>Lantern</p><img src="${networkImage}" alt="tracker"><img src="missing-picture.png" alt="local"></body></html>`;
 
-    const run = await buildWith("network-image", `![tracker](${address})`);
+    const error = await load(html);
 
-    expect(run.exitCode).toBe(1);
-    expect(run.stderr).toContain(address);
+    expect(error).toBeInstanceOf(BlockedRequestError);
+    const message = (error as Error).message;
+    expect(message).toContain(`"${networkImage}"`);
+    expect(message).toContain('"missing-picture.png"');
+    expect(message).toContain(`"${cssAddress}"`);
     expect(received).toEqual([]);
-    expect(existsSync(join(workDir, "network-image"))).toBe(false);
   },
-  BUILD_TIMEOUT_MS,
+  LOAD_TIMEOUT_MS,
 );
 
 test(
-  "an image from a local path fails the build and names the path",
+  "a page that holds only data: URLs loads with no error",
   async () => {
-    const run = await buildWith("local-image", "![local](missing-picture.png)");
+    const html = `<!doctype html><html><head><style>body { background-image: url("${PIXEL}"); }</style></head>
+<body><p>Lantern</p><img src="${PIXEL}" alt="pixel"></body></html>`;
 
-    expect(run.exitCode).toBe(1);
-    expect(run.stderr).toContain("missing-picture.png");
-    expect(existsSync(join(workDir, "local-image"))).toBe(false);
+    expect(await load(html)).toBeUndefined();
+    expect(received).toEqual([]);
   },
-  BUILD_TIMEOUT_MS,
+  LOAD_TIMEOUT_MS,
 );

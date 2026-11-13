@@ -9,6 +9,7 @@ import type { DocumentType } from "../document-types";
 import { FolioError } from "../errors";
 import { checkNotes, rejectNotes } from "../notes";
 import { findRawHtml, formatRawHtml, type RawHtmlPlace } from "../raw-html";
+import { findAddressProblems } from "../source-addresses";
 import { checkFields, formatProblem, type LocatedProblem, type SourceLocation } from "./check";
 import type { ComponentNode, MarkdownBody } from "./definition";
 import { fencedComponent } from "./fenced-block";
@@ -28,7 +29,8 @@ function remarkFootnotes(this: Processor) {
 }
 
 /**
- * Parses a document source, rejects raw HTML (D15) and checks every named
+ * Parses a document source, rejects raw HTML (D15), images and link
+ * addresses that are not allowed (src/source-addresses.ts), and checks every named
  * block and fenced component block against its component's schema (D17).
  * Replaces each data reference in running text with its value from the data
  * file (D20). Checks the notes (D63): a flow document cites each note, and a
@@ -40,9 +42,10 @@ export function parseSource(markdown: string, file: string, data: DataFile | und
   const tree = parseMarkdown(markdown);
   // Before the replacement below: a checked component no longer exposes its body as children.
   const rawHtml = findRawHtml(tree, file);
+  const addresses = findAddressProblems(tree, file);
   const notes = type.pageModel === "flow" ? checkNotes(tree, markdown, file) : rejectNotes(tree, markdown, file, type.name);
   const at = checkComponents(tree, markdown, file, data);
-  const references = [...at.references, ...notes];
+  const references = [...at.references, ...notes, ...addresses];
   if (at.problems.length > 0 || references.length > 0 || rawHtml.length > 0) throw new SourceCheckError(at.problems, references, rawHtml);
   return tree;
 }
