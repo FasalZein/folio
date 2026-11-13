@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { FolioError } from "./errors";
 import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleName, type TypeField } from "./roles";
 
 // D26: a style is data only. A style file is JSON with exactly these keys.
@@ -16,7 +17,7 @@ export type FontFile = { family: string; path: string; weight: string; style: "n
 
 export type Style = { name: string; fonts: FontFile[]; roles: RoleValues };
 
-export class StyleError extends Error {}
+export class StyleError extends FolioError {}
 
 // Value shapes. They also keep CSS out of a style file: a value can only be a
 // colour, a length, a number or a plain font family name.

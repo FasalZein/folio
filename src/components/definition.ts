@@ -8,15 +8,45 @@ import type { BlockContent, DefinitionContent, Node } from "mdast";
 /** A field whose value is one of a fixed set of words. */
 export type ChoiceField = { readonly kind: "choice"; readonly values: readonly [string, ...string[]]; readonly required: boolean };
 
+/** A field whose value is free text. A required text field cannot be empty. */
+export type TextField = { readonly kind: "text"; readonly required: boolean };
+
+/** A field that can sit inside a list item. */
+export type ItemField = ChoiceField | TextField;
+
+/**
+ * A field whose value is a list of items, each with the same fields. A
+ * required list needs at least one item.
+ */
+export type ListField = { readonly kind: "list"; readonly item: { readonly [field: string]: ItemField }; readonly required: boolean };
+
+export type Field = ItemField | ListField;
+
 /** The schema of a component's fields: field name to field rule. */
-export type Schema = { readonly [field: string]: ChoiceField };
+export type Schema = { readonly [field: string]: Field };
+
+/** The checked value of one field. */
+type FieldValue<F extends Field> = F extends ChoiceField
+  ? F["values"][number]
+  : F extends TextField
+    ? string
+    : F extends ListField
+      ? Array<FieldValues<F["item"]>>
+      : never;
 
 /** Field values that passed the schema check. */
 export type FieldValues<S extends Schema> = {
-  [K in keyof S]: S[K]["required"] extends true ? S[K]["values"][number] : S[K]["values"][number] | undefined;
+  [K in keyof S]: S[K]["required"] extends true ? FieldValue<S[K]> : FieldValue<S[K]> | undefined;
 };
 
-/** Markdown inside a named block, kept as a Markdown tree. */
+/**
+ * D16: the source form of a component. A named block (:::name{...} ... :::)
+ * holds Markdown text; a fenced block (a code fence tagged with the component
+ * name) holds a YAML data body.
+ */
+export type ComponentForm = "named-block" | "fenced";
+
+/** Markdown inside a named block, kept as a Markdown tree. A fenced block has none. */
 export type MarkdownBody = Array<BlockContent | DefinitionContent>;
 
 /**
@@ -37,6 +67,7 @@ export type HtmlRenderer<S extends Schema> = {
 
 export type ComponentDefinition<S extends Schema> = {
   name: string;
+  form: ComponentForm;
   schema: S;
   /** The variants the component allows. A style picks one later (D48). */
   variants: readonly [string, ...string[]];

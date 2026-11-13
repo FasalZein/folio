@@ -1,0 +1,21 @@
+import { defineComponent } from "../../../src/components/definition";
+
+// Fixture for the layer rule check (tests/layer-rule.test.ts): only allowed values, so no hit.
+// The rule skips code comments such as this one: color: #fff; margin: 12px.
+export const fixture = defineComponent({
+  name: "allowed",
+  form: "named-block",
+  schema: {},
+  variants: ["plain"],
+  renderers: {
+    html: {
+      render: (content, markdown) => ({ type: "element", tagName: "aside", properties: { className: ["allowed"] }, children: markdown(content.body) }),
+      css: `
+/* CSS comments are skipped too: color: red; font-family: serif; */
+.allowed { margin: 0 0 var(--space-3); padding: 0px; color: var(--ink); background: transparent; }
+.allowed p { font-family: inherit; line-height: 1.4; width: 100%; border-color: currentColor; }
+.allowed a:hover { break-inside: avoid; }
+`,
+    },
+  },
+});
