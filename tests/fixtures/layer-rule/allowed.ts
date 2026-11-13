@@ -4,6 +4,7 @@ import { defineComponent } from "../../../src/components/definition";
 // The rule skips code comments such as this one: color: #fff; margin: 12px.
 export const fixture = defineComponent({
   name: "allowed",
+  form: "named-block",
   schema: {},
   variants: ["plain"],
   renderers: {
