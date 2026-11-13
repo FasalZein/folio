@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun src/build.ts styles/ember.json && bun src/build.ts styles/tide.json",
+    "build": "bun src/build.ts",
+    "render": "bun src/render.ts out/png out/ember.html out/grove.html out/tide.html",
     "check": "bun check/check.ts",
     "typecheck": "tsc -p ."
   },
@@ -14,6 +15,7 @@
   },
   "devDependencies": {
     "@types/bun": "1.4.4",
+    "playwright": "1.65.0",
     "typescript": "5.9.3"
   }
 }

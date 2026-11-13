@@ -1,0 +1,33 @@
+{
+  "slides": [
+    {
+      "layout": "cover",
+      "text": {
+        "title": "Reading the coastline: a field season of tide gauges along the northern bays",
+        "subtitle": "Tide test deck, invented content for the folio layout spike"
+      }
+    },
+    {
+      "layout": "twoColumns",
+      "text": {
+        "title": "Why the old gauges disagreed with each other by up to a hand's width",
+        "left": "The survey team found that four of the eleven gauges had settled into soft ground since they were placed, so every reading drifted a little lower each year. After the team tied each gauge to a fixed rock marker and corrected the old records with that offset, the readings from neighbouring bays finally matched within the width of a pencil line, and the long record became usable again.",
+        "right": "New gauges now go on rock, never on sand or harbour fill."
+      }
+    },
+    {
+      "layout": "fact",
+      "text": {
+        "number": "11",
+        "caption": "gauges checked against fixed rock markers during one summer field season"
+      }
+    },
+    {
+      "layout": "imageRight",
+      "text": {
+        "title": "One gauge station, second week",
+        "body": "The station holds a float well, a reference staff and a small solar logger that sends a reading every six minutes."
+      }
+    }
+  ]
+}
