@@ -2,7 +2,7 @@
 // builder (D11). Each slide is one 1920 by 1080 <section>; regions are absolute boxes.
 import { LAYOUTS, STAGE } from "./regions";
 import type { DeckContent } from "./content";
-import type { Style } from "./style";
+import { lineHeightPx, type Style } from "./style";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const fontUrl = async (path: string) => `data:font/ttf;base64,${Buffer.from(await Bun.file(path).arrayBuffer()).toString("base64")}`;
@@ -13,12 +13,13 @@ export async function buildHtml(style: Style, content: DeckContent, images: Reco
     `@font-face { font-family: "${style.fonts.body}"; src: url(${await fontUrl(style.fontFiles.body)}) format("truetype"); }`,
     "html, body { margin: 0; padding: 0; }",
     `.slide { position: relative; width: ${STAGE.w}px; height: ${STAGE.h}px; overflow: hidden; background: #${style.colours.paper}; }`,
-    // No padding and line-height: normal, to match a PowerPoint placeholder with zero insets and single spacing.
-    ".region { position: absolute; margin: 0; padding: 0; line-height: normal; white-space: normal; overflow: visible; }",
+    // No padding, to match a PowerPoint placeholder with zero insets. Line height per role below, in
+    // pixels, the same value the placeholder takes in points (D42).
+    ".region { position: absolute; margin: 0; padding: 0; white-space: normal; overflow: visible; }",
     `.region.picture { border-radius: ${style.radius}px; overflow: hidden; }`,
     ".region.picture img { display: block; width: 100%; height: 100%; }",
     ...Object.entries(style.text).map(([role, t]) =>
-      `.role-${role} { font-family: "${style.fonts[t.font]}"; font-size: ${t.size}px; color: #${style.colours[t.colour]}; }`),
+      `.role-${role} { font-family: "${style.fonts[t.font]}"; font-size: ${t.size}px; line-height: ${lineHeightPx(t)}px; color: #${style.colours[t.colour]}; }`),
   ].join("\n");
 
   const slides = content.slides.map((slide, i) => {

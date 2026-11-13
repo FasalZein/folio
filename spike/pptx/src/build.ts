@@ -3,7 +3,7 @@
 import { readdirSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { loadStyle, type ColourRole, type Style } from "./style";
+import { lineHeightPx, loadStyle, type ColourRole, type Style } from "./style";
 import { loadContent, type DeckContent } from "./content";
 import { LAYOUTS, LAYOUT_NAMES, STAGE, type Rect } from "./regions";
 import type { Box, DeckTheme, DeckWriter, PlaceholderSpec, ThemeColour } from "./writer";
@@ -57,7 +57,7 @@ export const ROLE_SCHEME: Record<ColourRole, ThemeColour> = {
 };
 
 const toInches = (r: Rect): Box => ({ x: r.x / PX_PER_INCH, y: r.y / PX_PER_INCH, w: r.w / PX_PER_INCH, h: r.h / PX_PER_INCH });
-const pxToPt = (px: number) => (px / PX_PER_INCH) * POINTS_PER_INCH;
+export const pxToPt = (px: number) => (px / PX_PER_INCH) * POINTS_PER_INCH;
 
 /** The generated images per picture region, the same bytes for both renderers. */
 export function imagesFor(style: Style): Record<string, Uint8Array> {
@@ -78,7 +78,7 @@ export function buildDeck(style: Style, content: DeckContent, writer: DeckWriter
       const idx = r.kind === "title" ? 0 : next++;
       if (r.kind === "picture") return { name: r.name, kind: "picture", idx, box: toInches(r), radius: style.radius / PX_PER_INCH };
       const t = style.text[r.role];
-      return { name: r.name, kind: r.kind, idx, box: toInches(r), font: t.font, sizePt: pxToPt(t.size), colour: ROLE_SCHEME[t.colour] };
+      return { name: r.name, kind: r.kind, idx, box: toInches(r), font: t.font, sizePt: pxToPt(t.size), lineSpacingPt: pxToPt(lineHeightPx(t)), colour: ROLE_SCHEME[t.colour] };
     });
     writer.defineLayout({ name, background: ROLE_SCHEME.paper, placeholders });
   }
@@ -95,7 +95,12 @@ export async function buildStyle(name: string, outDir: string): Promise<{ pptx: 
   const content = await loadContent(join("content", `${name}.json`));
   const pptx = join(outDir, `${name}.pptx`);
   const html = join(outDir, `${name}.html`);
-  await Bun.write(pptx, await buildDeck(style, content, createPptxTsWriter()).toBytes());
+  const writer = buildDeck(style, content, createPptxTsWriter());
+  // Embed both theme fonts (all spike fonts are SIL OFL, which allows embedding; D42).
+  for (const role of ["heading", "body"] as const) {
+    await writer.embedFont(style.fonts[role], new Uint8Array(await Bun.file(style.fontFiles[role]).arrayBuffer()));
+  }
+  await Bun.write(pptx, await writer.toBytes());
   await Bun.write(html, await buildHtml(style, content, imagesFor(style)));
   return { pptx, html };
 }

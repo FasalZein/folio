@@ -1,4 +1,4 @@
-# PowerPoint spike (folio #1, #2)
+# PowerPoint spike (folio #1, #2, #3)
 
 This spike writes a deck as a PowerPoint file and as HTML on Bun, from one style, one content file and one slide grid. The theme and one slide master come from the role values of the style (D41). The PowerPoint code writes through a thin writer interface (D43). This is spike code, not the product.
 
@@ -17,6 +17,7 @@ bun install
 bun run build       # writes out/<style>.pptx and out/<style>.html for every styles/*.json
 bun run render      # Chrome renders each HTML slide to out/png/<style>-<n>.png (1920 by 1080)
 bun run check       # builds and renders into a temp folder, asserts on the package XML, the HTML and the PNG sizes
+bun run textfit     # text fit report (#3): out/textfit/report.md and out/textfit/side-by-side/<style>-<n>.png
 bun run typecheck
 ```
 
@@ -36,7 +37,9 @@ LibreOffice render (as used for the proof images): `soffice -env:UserInstallatio
 - `src/html.ts`: the HTML renderer. One `<section class="slide">` of 1920 by 1080 px per slide, one absolute box per region, fonts loaded from the font files with `@font-face`.
 - `src/render.ts`: Chrome render through Playwright 1.65.0 (the pipeline's version), one PNG per slide section.
 - `src/image.ts`: generates the plain banded PNG for the picture region from the style's panel and accent values. Both renderers use the same bytes.
-- `check/check.ts`: the check for #1 (theme) and #2 (criteria 1 to 4 and the theme reference rule).
+- `check/check.ts`: the check for #1 (theme), #2 (criteria 1 to 4 and the theme reference rule) and the #3 file rules (line spacing, autofit, embedded fonts).
+- `src/textfit.ts`: the text fit report (#3). Builds every style into a temp folder, counts lines per text box in Chrome, predicts PowerPoint's count from the font files, renders the .pptx with LibreOffice when installed, and writes `report.md` plus one side by side image per slide. The report states its method and limits. `--out <dir>` changes the output folder. It imports `pptx-ts/measure` for font metrics only; all writing still goes through the writer interface (D43).
+- `src/eot.ts`: wraps a TrueType file in an uncompressed EOT header (finding 15).
 
 ## What the check asserts (expected values from the style, content and region files)
 
@@ -45,6 +48,7 @@ LibreOffice render (as used for the proof images): `soffice -env:UserInstallatio
 3. The theme reference rule: no slide layout or slide part holds `a:srgbClr`, `a:sysClr`, `a:scrgbClr`, `a:hslClr` or `a:prstClr`, and every `a:latin`, `a:ea`, `a:cs`, `a:sym` typeface is a theme reference (`+mj-*`, `+mn-*`). Each layout background is `bg1` (paper). Each text placeholder has the scheme colour of its role, `+mj-lt` or `+mn-lt` for its font role, and the size of its role. The picture placeholder is `roundRect` with the style radius.
 4. The three files differ only by style data: placeholder types, idx and frames are identical across styles, each theme differs, the styles differ in colour, fonts and radius, and no `src/*.ts` file holds a hex colour literal, a style font name or a numeric size literal. Each style's font file holds the family name the style names, and its `OFL.txt` sits next to it.
 5. Chrome renders 4 PNGs per style, each 1920 by 1080 (read from the PNG header).
+6. (#3) Every text placeholder, in the layout and on the slide, has `a:lnSpc/a:spcPts` = 1.2 times the role size in points and `a:noAutofit`. The HTML gives each role `line-height` = 1.2 times its size in pixels. `presentation.xml` lists both style fonts as embedded fonts, and both `ppt/fonts/*.fntdata` parts are EOT.
 
 ## Role to theme slot map
 
@@ -76,10 +80,15 @@ Slides and layouts point at the theme through the master's default colour map: i
 10. **Master text styles centre titles and add bullets.** The pptx-ts master `p:txStyles` centres titles and puts bullets on body text. PowerPoint and LibreOffice apply them to the placeholders. Each text placeholder now sets `align: "left"` and `bullet: false`, so both renderers draw left-aligned plain text. The master's bullet font (`a:buFont typeface="Arial"`) stays in `slideMaster1.xml`; the check covers only layout and slide parts.
 11. **Slide size.** pptx-ts `defineLayout({ name, width, height })` sets the slide size. The spike uses 13.333 by 7.5 in (`sldSz` 12192000 by 6858000 EMU), so one stage pixel is 6350 EMU and 0.5 pt.
 12. **LibreOffice on macOS does not see the spike fonts.** LibreOffice 26.2 loads only installed fonts and fonts from its own app bundle (`Contents/Resources/fonts/truetype`). A profile folder `user/fonts` has no effect on macOS. A copied app bundle with extra fonts is killed by code signing. So the LibreOffice renders substitute the fonts (pdffonts: Liberation Serif, Liberation Mono, Arial Unicode MS), and lines wrap differently from Chrome. For #3, either install the six font files for the user (`~/Library/Fonts`) on the render host, or embed the fonts in the .pptx.
-13. **Line height.** The HTML uses `line-height: normal` and zero padding; the placeholders use zero insets and single spacing. Whether the two match is the subject of #3.
+13. **Line height.** (#2) The HTML used `line-height: normal` and the placeholders single spacing. #3 replaced both with an exact line height of 1.2 times the font size (`LINE_HEIGHT_RATIO` in `src/style.ts`): pixels in the HTML, points in the .pptx (D42).
+14. **Line spacing in points and autofit off (#3).** pptx-ts `lineSpacing` (points) writes `<a:lnSpc><a:spcPts/></a:lnSpc>` in the layout `lstStyle` and in each slide paragraph. `fit: "none"` writes no autofit element, so PowerPoint would take the setting from the master. Patch: the adapter writes `<a:noAutofit/>` into every empty `a:bodyPr` of the layouts and slides.
+15. **Embedded fonts need EOT for LibreOffice (#3).** pptx-ts `embedFont` stores the raw TrueType file as `ppt/fonts/fontN.fntdata` and lists it in `p:embeddedFontLst`. LibreOffice 26.2.1.2 ignores that: pdffonts showed Liberation Serif, Liberation Mono and Arial Unicode MS. Its bundle links libeot, so it reads embedded .pptx fonts as EOT. Patch: the adapter wraps each font part in an uncompressed EOT header, version 0x00020001 (`src/eot.ts`). After that pdffonts shows the six style fonts (DMSerifDisplay-Regular, Lato-Regular, BebasNeue-Regular, CrimsonText-Regular, AbrilFatface-Regular, SpaceMono-Regular), and finding 12 no longer applies to these files: no font install is needed for LibreOffice renders. Not verified: whether Microsoft PowerPoint accepts this uncompressed EOT data (the hand check, #6).
+16. **Text fit result (#3).** 27 text boxes (3 styles by 4 layouts). Chrome and the PowerPoint prediction from font metrics agree on all 27: 0 differ. LibreOffice, with the embedded fonts, also agrees with Chrome on all 27. One box is near a line break: the tide cover title wraps to 2 lines with raw advances and to 3 lines with the 3% wider advances that pptx-ts calibrated against PowerPoint. That box is the first one to look at in PowerPoint (#6).
+17. **Vertical text position.** In the side by side images LibreOffice draws the text a few pixels lower than Chrome under the same exact line height (visible on the tide cover title). Line counts are the same. Where each renderer puts the first baseline inside an exact line height is not yet measured.
+18. **Reading LibreOffice lines from its PDF.** `pdftotext -bbox-layout` gives one box per text line. A glyph box can start above the region top (tall ascenders, tight line spacing), so the report places each line by its vertical centre. A first version that used the box top counted one line too few in every body and caption box.
 
 ## Not checked
 
-- Opening the files in Microsoft PowerPoint was not done (#1, #2). LibreOffice renders were done and saved outside the repository.
+- Opening the files in Microsoft PowerPoint was not done (#1, #2, #3). The PowerPoint line count in the #3 report is a prediction from font metrics, not a PowerPoint render. LibreOffice renders were done and saved outside the repository.
 - A theme change in PowerPoint (D44 b) was not done by hand; the owner tests it in #6. The check proves only that layout and slide parts reference the theme.
 - Open XML SDK validation was not run.
