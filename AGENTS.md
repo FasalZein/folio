@@ -12,6 +12,7 @@ Markdown to designed documents and decks: a command-line pipeline and an agent s
 | --- | --- |
 | `heavy -- bun run verify` | Typecheck and the whole test set. Run before handoff. |
 | `FOLIO_UPDATE_REFERENCE=1 heavy -- bun test <one test file>` | Writes or updates the stored reference images of that one test file. Never run it on the whole test set: it would rewrite every stored image. |
+| `heavy -- bun scripts/crap.ts <file>...` | CRAP score of each function in the named files against the cleaner gate of 6; exit 1 when one is over. Slow: it runs the whole test set under Node coverage. Needs `uvx` and network access on its first run (pinned c8 and lizard). |
 | `bunx playwright install --only-shell chromium` | One-time install of the Chrome build that the exact `playwright` version in `package.json` pins. Tests fail to launch Chrome without it. |
 
 - When you change the `playwright` version: keep it exact (no `^`), then rerun the install command.
@@ -29,6 +30,8 @@ Markdown to designed documents and decks: a command-line pipeline and an agent s
 - When a test must read a colour from a page image: `decodePng` in `tests/reference-image.ts` reads a PNG with no package.
 - When a component has a look to protect (T5): call `expectReferenceImages("<folder>/<fixture>", "<name>")` from `tests/reference-image.ts`. It compares each built page with `tests/reference/<name>-page-<n>.png`, pixel by pixel, with no tolerance. A normal run never writes a stored image.
 - A deck build also writes a .pptx (`src/deck-pptx.ts` through the writer interface in `src/deck-writer.ts`; pptx-ts sits behind `src/pptx-ts-writer.ts`, and `src/text-fit.ts` imports `pptx-ts/measure` for the line prediction; a switch of the package changes both). A block it cannot write natively yet becomes plain text, with one notice per block on stderr: a test that builds a deck allows those notice lines (`expectOnlyPlainTextNotices` in `tests/deck.test.ts`) and no other.
+- When you add a printed field or a variant to a component: update its plain-text copy in `src/deck-pptx.ts` (`statRowLines` for the stat row) to print the same fields in the same order, or the text parity check fails.
+- When you change the `SHIPPED_STYLES` line in `src/style.ts`: update the `before` and `after` strings in `scripts/crap.ts`, or the CRAP script stops with an error.
 - pptx-ts 5.0.0 is the only package installed past the 7-day age gate (owner approval). Keep it pinned exactly.
 - `spike/pptx/` is the PowerPoint spike (D44), a proof and not the product: it has its own `package.json`, and its commands and findings are in `spike/pptx/NOTE.md`. The pipeline does not import from it.
 - Chrome writes variable fonts (such as Gulf's Hanken Grotesk) into the PDF as Type3 fonts with `/FontName`, and static fonts as TrueType with `/BaseFont`. A font check must read both.
