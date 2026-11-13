@@ -1,0 +1,149 @@
+// D20: a source names a data file (front matter key "data", D18) and takes
+// values from it by key. T1: the command is the test seam. These tests run
+// `folio build` as a subprocess and inspect only the PDF text, stderr, the exit
+// code and the output folder. Expected values come from the data file.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { extractText, getDocumentProxy } from "unpdf";
+import { parse } from "yaml";
+
+const cli = join(import.meta.dir, "..", "src", "cli.ts");
+const fixtures = join(import.meta.dir, "fixtures", "data");
+const DATA_FILE = "lantern.yaml";
+
+const BUILD_TIMEOUT_MS = 60_000;
+
+let workDir: string;
+
+beforeAll(() => {
+  workDir = mkdtempSync(join(tmpdir(), "folio-data-file-"));
+});
+
+afterAll(() => {
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+/** Copies a fixture and the data file into a new folder and returns the source copy's path. */
+function fixtureSource(name: string): string {
+  const dir = mkdtempSync(join(workDir, `${name}-`));
+  copyFileSync(join(fixtures, DATA_FILE), join(dir, DATA_FILE));
+  const source = join(dir, `${name}.md`);
+  copyFileSync(join(fixtures, `${name}.md`), source);
+  return source;
+}
+
+function folio(...args: string[]) {
+  const run = Bun.spawnSync(["bun", cli, ...args], { stdout: "pipe", stderr: "pipe" });
+  return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
+}
+
+/** The 1-based line of the fixture that holds the marker text. */
+function lineOf(name: string, marker: string): number {
+  const lines = readFileSync(join(fixtures, `${name}.md`), "utf8").split("\n");
+  const index = lines.findIndex((line) => line.includes(marker));
+  if (index < 0) throw new Error(`marker not in fixture ${name}: ${marker}`);
+  return index + 1;
+}
+
+/** The season values as the data file writes them. The failsafe schema reads every value as text. */
+function seasonValues(dataPath: string): { nights: string; "wick-checks": string; shutters: string } {
+  return parse(readFileSync(dataPath, "utf8"), { schema: "failsafe" }).season;
+}
+
+async function pdfText(source: string): Promise<string> {
+  const run = folio("build", source);
+  expect(run.stderr).toBe("");
+  expect(run.exitCode).toBe(0);
+  const pdfPath = join(source.replace(/\.md$/, ""), "lantern.pdf");
+  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(pdfPath)));
+  return (await extractText(pdf, { mergePages: true })).text;
+}
+
+/** Asserts the sentence and every stat row tile show the data file's values. */
+function expectValues(text: string, season: ReturnType<typeof seasonValues>): void {
+  expect(text).toContain(`The keeper lit the lamp on ${season.nights} nights.`);
+  for (const [value, label] of [
+    [season.nights, "Nights lit"],
+    [season["wick-checks"], "Wick checks on time"],
+    [season.shutters, "Shutters replaced"],
+  ] as const) {
+    expect(text).toMatch(new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"));
+    expect(text).toMatch(new RegExp(`^${label}$`, "m"));
+  }
+  // The references are replaced, not printed as written.
+  expect(text).not.toContain(":data[");
+  expect(text).not.toContain("!data");
+}
+
+describe("data file references", () => {
+  test(
+    "a stat row and a sentence take their values from the data file",
+    async () => {
+      const source = fixtureSource("lantern");
+      expectValues(await pdfText(source), seasonValues(join(fixtures, DATA_FILE)));
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "changing the data file changes the output with no change to the source",
+    async () => {
+      const source = fixtureSource("lantern");
+      const dataPath = join(source, "..", DATA_FILE);
+      const sourceBefore = readFileSync(source, "utf8");
+      const before = await pdfText(source);
+      const old = seasonValues(dataPath);
+      expectValues(before, old);
+
+      writeFileSync(dataPath, readFileSync(dataPath, "utf8").replace(`nights: "${old.nights}"`, 'nights: "365"').replace(`wick-checks: ${old["wick-checks"]}`, "wick-checks: 71.50%"));
+      const changed = seasonValues(dataPath);
+      expect(changed.nights).not.toBe(old.nights);
+      expect(changed["wick-checks"]).not.toBe(old["wick-checks"]);
+
+      const after = await pdfText(source);
+      expect(readFileSync(source, "utf8")).toBe(sourceBefore);
+      expect(after).not.toBe(before);
+      expectValues(after, changed);
+      expect(after).not.toContain(`on ${old.nights} nights`);
+      expect(after).not.toMatch(new RegExp(`^${old["wick-checks"]}$`, "m"));
+    },
+    2 * BUILD_TIMEOUT_MS,
+  );
+
+  test("a missing key fails with the file, the line and the key, for running text and a stat row in one run", () => {
+    const source = fixtureSource("missing-key");
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${lineOf("missing-key", ":data[season.lit]")}: data key "season.lit": not found in data file ${DATA_FILE}`);
+    expect(run.stderr).toContain(
+      `${source}:${lineOf("missing-key", "!data season.oil")}: component "stat-row", field "items[1].value": data key "season.oil": not found in data file ${DATA_FILE}`,
+    );
+    // The key that exists is not reported.
+    expect(run.stderr).not.toContain("season.nights");
+    expect(existsSync(source.replace(/\.md$/, ""))).toBe(false);
+  });
+
+  test("a data file that does not exist fails with the front matter line and the path", () => {
+    const source = fixtureSource("missing-file");
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${lineOf("missing-file", "data:")}: front matter, key "data": data file not found: ${join(source, "..", "no-such-file.yaml")}`);
+    expect(existsSync(source.replace(/\.md$/, ""))).toBe(false);
+  });
+
+  test("a reference in a source with no data file fails with the file, the line and the key", () => {
+    const source = fixtureSource("no-data-key");
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${lineOf("no-data-key", ":data[season.nights]")}: data key "season.nights": the source names no data file`);
+    expect(existsSync(source.replace(/\.md$/, ""))).toBe(false);
+  });
+});

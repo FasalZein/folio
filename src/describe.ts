@@ -1,6 +1,7 @@
 import { stringify } from "yaml";
 import type { ComponentDefinition, ComponentForm, Field, Schema } from "./components/definition";
 import { COMPONENTS } from "./components/index";
+import { REFERENCE_HELP } from "./data-file";
 import { FolioError } from "./errors";
 
 // D21, D50: `folio describe` prints help that is made from the component
@@ -32,6 +33,7 @@ export function describeComponent(name: string): string {
     `form: ${FORM_TEXT[definition.form]}`,
     "fields:",
     ...fieldLines(definition.schema, "  "),
+    ...(definition.form === "fenced" && hasTextField(definition.schema) ? [`data: ${REFERENCE_HELP}`] : []),
     `variants: ${definition.variants.join(", ")}`,
     "example:",
     exampleSource(definition),
@@ -51,6 +53,11 @@ function fieldLines(fields: { readonly [field: string]: Field }, indent: string)
         return [`${head}, each item has:`, ...fieldLines(field.item, `${indent}  `)];
     }
   });
+}
+
+/** Whether any field, or any list item field, holds text and so can take a value by key (D20). */
+function hasTextField(fields: { readonly [field: string]: Field }): boolean {
+  return Object.values(fields).some((field) => field.kind === "text" || (field.kind === "list" && hasTextField(field.item)));
 }
 
 /** The example in the component's source form (D16). */

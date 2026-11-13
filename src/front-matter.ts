@@ -4,7 +4,7 @@ import { FolioError } from "./errors";
 
 // D18: a source starts with front matter: YAML between two "---" lines.
 const REQUIRED_KEYS = ["type", "style", "title", "date", "status", "confidentiality"] as const;
-// Accepted and not used yet: kits are second stage, the data file is #18.
+// Accepted and not used yet: kits are second stage. build.ts loads the data file.
 const OPTIONAL_KEYS = ["kit", "data", "version"] as const;
 const KEYS: readonly string[] = [...REQUIRED_KEYS, ...OPTIONAL_KEYS];
 const FENCE = "---";
@@ -19,8 +19,9 @@ export type FrontMatter = { type: DocumentType } & { [K in Exclude<TextKey, (typ
 /**
  * A source split in two. `body` is the Markdown with every front matter line
  * left empty, so that line numbers in the body stay true to the source file.
+ * `keyLines` holds the source line of each front matter key, for later errors.
  */
-export type SplitSource = { frontMatter: FrontMatter; body: string };
+export type SplitSource = { frontMatter: FrontMatter; body: string; keyLines: ReadonlyMap<string, number> };
 
 type FrontMatterProblem = { line: number; key?: string; reason: string };
 
@@ -101,7 +102,7 @@ export function splitSource(markdown: string, file: string): SplitSource {
   }
   const optional = Object.fromEntries(OPTIONAL_KEYS.flatMap((key) => (values[key] === undefined ? [] : [[key, values[key]]])));
   const body = lines.map((line, i) => (i <= close ? "" : line)).join("\n");
-  return { frontMatter: { type, style, title, date, status, confidentiality, ...optional }, body };
+  return { frontMatter: { type, style, title, date, status, confidentiality, ...optional }, body, keyLines };
 }
 
 /** The built document type that `type` names, or undefined after reporting a problem. */

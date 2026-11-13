@@ -1,3 +1,4 @@
+import { DataRef, lookupKey, type DataFile } from "../data-file";
 import type { ComponentDefinition, Field, FieldValues, ItemField, Schema } from "./definition";
 
 // D17: every component is checked against its schema before any rendering.
@@ -27,10 +28,13 @@ export function formatProblem(p: LocatedProblem): string {
 
 export type FieldCheck<S extends Schema> = { ok: true; values: FieldValues<S> } | { ok: false; problems: Problem[] };
 
-/** Checks raw field values against a component's schema. */
-export function checkFields<S extends Schema>(definition: ComponentDefinition<S>, raw: Readonly<Record<string, unknown>>): FieldCheck<S> {
+/**
+ * Checks raw field values against a component's schema. A text field whose
+ * raw value is a DataRef takes the value of that key in the data file (D20).
+ */
+export function checkFields<S extends Schema>(definition: ComponentDefinition<S>, raw: Readonly<Record<string, unknown>>, data: DataFile | undefined): FieldCheck<S> {
   const problems: Problem[] = [];
-  const values = checkRecord(definition.schema, raw, [], (path, reason) =>
+  const values = checkRecord(definition.schema, raw, [], data, (path, reason) =>
     problems.push({ component: definition.name, field: fieldName(path), path, reason }),
   );
   // Every schema field was checked against its rule.
@@ -39,7 +43,7 @@ export function checkFields<S extends Schema>(definition: ComponentDefinition<S>
 
 type Report = (path: FieldPath, reason: string) => void;
 
-function checkRecord(rules: { readonly [field: string]: Field }, raw: Readonly<Record<string, unknown>>, at: FieldPath, report: Report): Record<string, unknown> {
+function checkRecord(rules: { readonly [field: string]: Field }, raw: Readonly<Record<string, unknown>>, at: FieldPath, data: DataFile | undefined, report: Report): Record<string, unknown> {
   const known = Object.keys(rules);
   for (const field of Object.keys(raw)) {
     if (!known.includes(field)) report([...at, field], `unknown field (allowed: ${known.join(", ") || "none"})`);
@@ -52,14 +56,24 @@ function checkRecord(rules: { readonly [field: string]: Field }, raw: Readonly<R
       if (rule.required) report(path, `missing (${expected(rule)})`);
       continue;
     }
-    const checked = checkValue(rule, value, path, report);
+    const checked = checkValue(rule, value, path, data, report);
     if (checked !== undefined) values[field] = checked;
   }
   return values;
 }
 
 /** Returns the checked value, or undefined after reporting a problem. */
-function checkValue(rule: Field, value: unknown, path: FieldPath, report: Report): unknown {
+function checkValue(rule: Field, value: unknown, path: FieldPath, data: DataFile | undefined, report: Report): unknown {
+  if (value instanceof DataRef) {
+    if (rule.kind !== "text") {
+      report(path, `takes no data key (only a text field does; ${expected(rule)})`);
+      return undefined;
+    }
+    const found = lookupKey(data, value.key);
+    if (found.ok) return found.value;
+    report(path, found.reason);
+    return undefined;
+  }
   switch (rule.kind) {
     case "choice":
       if (typeof value === "string" && rule.values.includes(value)) return value;
@@ -90,7 +104,7 @@ function checkValue(rule: Field, value: unknown, path: FieldPath, report: Report
           failed = true;
           report(p, reason);
         };
-        return checkRecord(rule.item, item, [...path, i], reportItem);
+        return checkRecord(rule.item, item, [...path, i], data, reportItem);
       });
       return failed ? undefined : items;
     }

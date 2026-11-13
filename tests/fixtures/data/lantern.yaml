@@ -1,0 +1,6 @@
+# Numbers for the lantern keeper report. folio prints each value as written.
+season:
+  nights: "214"
+  wick-checks: 98%
+  shutters: 3
+keeper: Ada Lovelace
