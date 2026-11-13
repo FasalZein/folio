@@ -52,26 +52,35 @@ function asWritten(text: string): string {
 }
 
 /**
- * Checks front matter text as Markdown at one source line: raw HTML and link
- * or image addresses fail as they do in the body (D15, D17), and each text
- * directive is checked in its place. A title is a heading, so a mark is
+ * Checks front matter text at one source line: each text directive is
+ * checked in its place, and in the title raw HTML and link or image
+ * addresses fail as they do in the body (D15, D17). A title is a heading, so a mark is
  * allowed in it; any other value is a paragraph, where a mark or a label
  * fails (D77). Returns the problems and the tree of the text as written.
  */
 function checkText(text: string, asTitle: boolean, file: string, line: number, data: DataFile | undefined): Problems & { tree: Root } {
   const prefix = asTitle ? "# " : "";
-  // Read once as Markdown, to find what the body checks find.
-  const raw = parseMarkdown(prefix + text);
   const markdown = prefix + asWritten(text);
   const tree = parseMarkdown(markdown);
   const checked = checkComponents(tree, markdown, file, data);
+  // Only the title is read as Markdown (for its mark), so only the title gets
+  // the body's raw HTML and address checks: the other values print as
+  // written, so "<restricted>" or "[v2](notes)" in them is text.
+  const raw = asTitle ? parseMarkdown(prefix + text) : undefined;
   return {
     tree,
     problems: atProblemLine(checked.problems, line),
-    references: atProblemLine([...checked.references, ...findAddressProblems(raw, file)], line),
-    rawHtml: atProblemLine(findRawHtml(raw, file), line),
+    references: atProblemLine([...checked.references, ...(raw === undefined ? [] : findAddressProblems(raw, file))], line),
+    rawHtml: raw === undefined ? [] : atProblemLine(findRawHtml(raw, file), line),
   };
 }
+
+/**
+ * A heading is one line, so the line breaks of a title (a YAML block, or a
+ * quoted title with "\n") fold into one space, as a soft line break in body
+ * text prints as a space (#41).
+ */
+const oneLine = (text: string) => text.replace(/\s*[\r\n]\s*/g, " ").trim();
 
 const NO_PROBLEMS = (): Problems => ({ problems: [], references: [], rawHtml: [] });
 
@@ -97,7 +106,7 @@ const VALUE_KEYS = ["date", "status", "version", "confidentiality"] as const;
 export function readTitle(frontMatter: FrontMatter, keyLines: ReadonlyMap<string, number>, file: string, data: DataFile | undefined): Title {
   const found = NO_PROBLEMS();
   const lineOf = (key: string) => keyLines.get(key) ?? 1;
-  const title = checkText(frontMatter.title, true, file, lineOf("title"), data);
+  const title = checkText(oneLine(frontMatter.title), true, file, lineOf("title"), data);
   add(found, title);
   for (const key of VALUE_KEYS) {
     const value = frontMatter[key];

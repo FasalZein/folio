@@ -179,6 +179,27 @@ test(
   BUILD_TIMEOUT_MS,
 );
 
+test(
+  "a title with line breaks prints whole, once, on the cover, in the footer and in the bookmark",
+  async () => {
+    const { pages, bookmarks } = await built("multiline-title");
+    expect(letters(pages[0]!)).toBe(letters(`Internal ${TITLE} November 2026 · Final · 1.2`));
+    expect(pages[1]).toContain(TITLE);
+    expect(bookmarks.filter((title) => title === TITLE)).toHaveLength(1);
+  },
+  BUILD_TIMEOUT_MS,
+);
+
+test(
+  "front matter values print as written: HTML and link syntax in them is text, not a source problem",
+  async () => {
+    const { pages } = await built("values-as-written");
+    expect(letters(pages[0]!)).toBe(letters("Internal <restricted> Shorter waits November 2026 · Draft [v2](notes) · 1.2"));
+    expect(pages[1]).toContain("Internal <restricted>");
+  },
+  BUILD_TIMEOUT_MS,
+);
+
 test("a cover with more than three tiles fails with the file, the line and the reason", () => {
   const { source, stderr } = failed("four-tiles");
   expect(stderr).toContain(`${source}:${lineOf("four-tiles", "```cover")}: component "cover", field "items": 4 items; a cover has a row of at most 3 tiles`);
