@@ -65,9 +65,20 @@ export type HtmlRenderer<S extends Schema> = {
   css: string;
 };
 
-export type ComponentDefinition<S extends Schema> = {
+/**
+ * D21: the one valid example that `folio describe` prints, as plain data. The
+ * command writes it in the component's source form. A named block holds
+ * Markdown text; a fenced block has no body. NoInfer: the schema alone sets
+ * the field types, and the example is checked against them.
+ */
+type FormAndExample<S extends Schema> =
+  | { form: "named-block"; example: { fields: NoInfer<FieldValues<S>>; body: string } }
+  | { form: "fenced"; example: { fields: NoInfer<FieldValues<S>> } };
+
+export type ComponentDefinition<S extends Schema> = FormAndExample<S> & {
   name: string;
-  form: ComponentForm;
+  /** D21: one line that says what the component is for, printed by `folio describe`. */
+  purpose: string;
   schema: S;
   /** The variants the component allows. A style picks one later (D48). */
   variants: readonly [string, ...string[]];
