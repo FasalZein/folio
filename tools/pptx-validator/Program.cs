@@ -1,6 +1,7 @@
 // Validates PowerPoint files against the Open XML schema with the Open XML SDK validator (T4).
 // Prints one line per error: "<file>: <part> <xpath>: <description>". Exit code 0 when every file
-// has zero errors, 1 when any file has an error or cannot be opened, 2 on a usage error.
+// has zero errors, 3 when any file has an error or cannot be opened, 2 on a usage error. "Errors
+// found" is not 1, because nix and a failed .NET build exit 1.
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Validation;
@@ -35,4 +36,9 @@ foreach (var path in args)
     Console.WriteLine($"{path}: {errors} error(s)");
     failed |= errors > 0;
 }
-return failed ? 1 : 0;
+return failed ? ErrorsFound : 0;
+
+partial class Program
+{
+    const int ErrorsFound = 3;
+}
