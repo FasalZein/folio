@@ -1,6 +1,6 @@
 # folio: Markdown to designed documents and decks
 
-Status: approved by the owner, 13 Nov 2026. Decisions D52 to D62 were added the same day. D63 and D64 were added during the first build, also on 13 Nov 2026. D65 to D71 (the look of diagrams and charts) were added at the start of the second stage, on the same day.
+Status: approved by the owner, 13 Nov 2026. Decisions D52 to D62 were added the same day. D63 and D64 were added during the first build, also on 13 Nov 2026. D65 to D72 (the look of diagrams and charts, and the confirmed source forms) were added at the start of the second stage, on the same day.
 Owner decisions were taken in a grilling session on 13 Nov 2026. Items marked **(architect)** were decided by the architect and are open to change at approval.
 
 Research behind this specification (local notes, not part of the repository):
@@ -248,6 +248,7 @@ The owner judged the spike slides: the diagram is too small, its lines and text 
 - **D69. A takeaway is required.** Every chart carries a takeaway sentence. Small multiples share one. A chart with no takeaway fails the schema check (D17).
 - **D70. Gulf, revised.** This replaces the Gulf description in D32. Gulf keeps Hanken Grotesk and the grey paper ground (#f3f4f5). Its shapes follow the owner's five images: large rounded cards in a bento grid, pill and bracket labels, big numbers in tiles, big tight titles with a grey or highlighted part. Gulf has one strong accent on a neutral ground: teal. The deep teal panel is the one dark card, pale teal is its tint, and the sand cards turn neutral. The radius values grow; the design round sets them and the owner judges them on the sample sheet. The sample sheet holds no image tiles.
 - **D71. Sample sheet gate.** The Gulf sample sheet is the first work of the second stage. It shows a decision tree, a timeline with pill bars, nested arcs, a bar chart with a takeaway, and a ranked bar list with a big total, beside the pages and slides of D33. No other diagram or chart ticket is built until the owner accepts the sheet. Risk 6 closes when he does.
+- **D72. Source forms confirmed.** The owner confirmed three forms that the first stage built: data references (`:data[key]` in text, `value: !data key` in a fenced body, a YAML data file; D20), the deck source forms (`::slide{layout="..."}`, `:::` regions and `:::notes`; D19), and `--style` on the command as an override of the front matter style (D18).
 
 ## Testing Decisions
 
