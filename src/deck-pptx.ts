@@ -1,0 +1,189 @@
+import type { Nodes } from "mdast";
+import type { Deck, FilledRegion, Slide } from "./deck";
+import type { DeckTheme, DeckWriter, LayoutSpec, TextPlaceholder, ThemeFont } from "./deck-writer";
+import { FolioError } from "./errors";
+import { createPptxTsWriter } from "./pptx-ts-writer";
+import { regionsOf, STAGE, type GridBox, type Region, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
+import type { Style } from "./style";
+
+// The PowerPoint renderer of a deck (D11, D41). It reads the same checked
+// deck, the same style values and the same slide grid (src/slide-layouts.ts)
+// as the HTML renderer, never a position from Chrome. The theme and one
+// layout per slide layout in use, with real placeholders, come from the
+// style; slides fill the placeholders. It writes through the writer
+// interface (D43).
+//
+// Not written natively yet: a region's paragraphs become placeholder
+// paragraphs; every other block (a list, a heading, a callout, a stat row, a
+// code block, a table, a quote) is written as plain text in its placeholder,
+// and the build names each one in a notice. Text rules and text parity (D42)
+// are ticket #41.
+
+/** A style value the PowerPoint file cannot hold. */
+export class PowerPointError extends FolioError {}
+
+/** PowerPoint's 16:9 slide: 13.333 by 7.5 inches. */
+const SLIDE_WIDTH_IN = 40 / 3;
+/** Grid units per inch: the 1920-unit stage spans the slide width, so 144. */
+const GRID_PER_INCH = STAGE.width / SLIDE_WIDTH_IN;
+
+/** The region that is the slide title of each layout: PowerPoint's title placeholder. */
+const TITLE_REGION = { cover: "title", statement: "statement" } as const satisfies { [L in SlideLayoutName]: RegionName<L> };
+
+/** Type roles drawn in the theme heading font; every other type role uses the body font. */
+const HEADING_ROLES: ReadonlySet<TypeRoleName> = new Set(["display", "title", "heading"]);
+
+const POINTS_PER = { pt: 1, px: 0.75, in: 72, mm: 72 / 25.4, cm: 72 / 2.54 } as const;
+/** CSS's initial font size, 16px: what rem means when the body size itself is in rem or em. */
+const CSS_INITIAL_FONT_PT = 12;
+
+/** A style length (src/style.ts LENGTH) in points. rem and em are the print body size: the root font size of both renderers. */
+function lengthPt(value: string, remPt: number): number {
+  const match = /^(-?[\d.]+)([a-z]*)$/.exec(value);
+  if (match === null) throw new PowerPointError(`not a length: ${value}`);
+  const amount = Number(match[1]);
+  const unit = match[2] ?? "";
+  if (unit === "rem" || unit === "em") return amount * remPt;
+  if (unit === "") return amount;
+  return amount * POINTS_PER[unit as keyof typeof POINTS_PER];
+}
+
+/** D41: all twelve colour slots and both fonts from the style's roles. */
+function themeFromStyle(style: Style): DeckTheme {
+  const r = style.roles;
+  return {
+    colours: {
+      dk1: r.ink,
+      lt1: r.paper,
+      dk2: r.panel,
+      lt2: r.card,
+      accent1: r.accent,
+      accent2: r.muted,
+      accent3: r.line,
+      accent4: r["status-positive"],
+      accent5: r["status-caution"],
+      accent6: r["status-negative"],
+      hlink: r.accent,
+      folHlink: r.muted,
+    },
+    headingFont: r.title.family,
+    bodyFont: r.body.family,
+  };
+}
+
+/** The theme font of a type role. A layout names a font only by reference, so the role's family must be that theme font. */
+function themeFontOf(role: TypeRoleName, style: Style, theme: DeckTheme): ThemeFont {
+  const font: ThemeFont = HEADING_ROLES.has(role) ? "heading" : "body";
+  const family = font === "heading" ? theme.headingFont : theme.bodyFont;
+  const roleFamily = style.roles[role].family;
+  if (roleFamily !== family) {
+    throw new PowerPointError(`style ${style.name}: role ${role} uses the font "${roleFamily}", but the PowerPoint ${font} font is "${family}" (from role ${font === "heading" ? "title" : "body"}); a slide can use only those two`);
+  }
+  return font;
+}
+
+const inches = (box: GridBox) => ({ x: box.x / GRID_PER_INCH, y: box.y / GRID_PER_INCH, w: box.width / GRID_PER_INCH, h: box.height / GRID_PER_INCH });
+
+function layoutSpec(layout: SlideLayoutName, style: Style, theme: DeckTheme): LayoutSpec {
+  const remPt = lengthPt(style.roles.body.size, CSS_INITIAL_FONT_PT);
+  // Body placeholders count up from idx 1; the title is idx 0.
+  let nextBodyIdx = 1;
+  const placeholders = regionsOf(layout).map(([name, region]: [string, Region]): TextPlaceholder => {
+    const isTitle = name === TITLE_REGION[layout];
+    const role = style.roles[region.role];
+    // D73: on a slide every type role is its print value times the slide type scale.
+    const sizePt = lengthPt(role.size, remPt) * style.roles["slide-type-scale"];
+    return {
+      name,
+      kind: isTitle ? "title" : "body",
+      idx: isTitle ? 0 : nextBodyIdx++,
+      box: inches(region.box),
+      font: themeFontOf(region.role, style, theme),
+      sizePt,
+      lineSpacingPt: sizePt * role["line-height"],
+      // The HTML renderer draws all region text in the ink role.
+      colour: "tx1",
+    };
+  });
+  return { name: layout, background: "bg1", placeholders };
+}
+
+/** The plain text of inline content. */
+function inlineText(node: Nodes): string {
+  if (node.type === "text" || node.type === "inlineCode") return node.value;
+  if (node.type === "break") return " ";
+  return "children" in node ? node.children.map(inlineText).join("") : "";
+}
+
+/** The text of a component's checked fields: one line per item, its values joined by spaces. */
+function fieldLines(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(fieldLines);
+  if (typeof value === "object" && value !== null) {
+    const values = Object.values(value);
+    if (values.every((v) => typeof v !== "object" || v === null)) return [values.map(String).join(" ")];
+    return values.flatMap(fieldLines);
+  }
+  return value === undefined || value === null ? [] : [String(value)];
+}
+
+/** A block as plain paragraphs. */
+function blockParagraphs(node: Nodes): string[] {
+  switch (node.type) {
+    case "paragraph":
+    case "heading":
+      return [inlineText(node)];
+    case "code":
+      return node.value.split("\n");
+    // A component with a Markdown body (a callout) is its body; one without (a stat row) is its field values.
+    case "folioComponent":
+      return node.content.body.length > 0 ? node.content.body.flatMap(blockParagraphs) : fieldLines(node.content.fields);
+    case "table":
+      return node.children.map((row) => row.children.map(inlineText).join(" "));
+    default:
+      return "children" in node ? node.children.flatMap(blockParagraphs) : [];
+  }
+}
+
+/** What a notice calls a block that is written as plain text. */
+function blockName(node: Nodes): string {
+  if (node.type === "folioComponent") return node.name;
+  if (node.type === "code") return "code block";
+  if (node.type === "blockquote") return "quote";
+  if (node.type === "thematicBreak") return "rule";
+  return node.type;
+}
+
+type Notice = (line: number, reason: string) => void;
+
+/** A region's paragraphs. Each block that is not a paragraph is written as plain text, with a notice. */
+function regionParagraphs(region: FilledRegion<SlideLayoutName>, notice: Notice): string[] {
+  return region.body.flatMap((block) => {
+    if (block.type !== "paragraph") notice(block.position?.start.line ?? region.line, `region "${region.name}": the PowerPoint file holds this ${blockName(block)} as plain text`);
+    return blockParagraphs(block).map((p) => p.trim()).filter((p) => p !== "");
+  });
+}
+
+function slideText(slide: Slide, notice: Notice): Record<string, string[]> {
+  const text: Record<string, string[]> = {};
+  for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
+    const paragraphs = regionParagraphs(region, notice);
+    if (paragraphs.length > 0) text[region.name] = paragraphs;
+  }
+  return text;
+}
+
+/** The PowerPoint file of a deck, and one notice per block it holds only as plain text. */
+export type PowerPointDeck = { bytes: Uint8Array; notices: string[] };
+
+/** Renders a checked deck as a PowerPoint file. `file` is the source path for notices. */
+export async function renderDeckPptx(deck: Deck, style: Style, file: string, writer: DeckWriter = createPptxTsWriter()): Promise<PowerPointDeck> {
+  const theme = themeFromStyle(style);
+  writer.setSlideSize(SLIDE_WIDTH_IN, STAGE.height / GRID_PER_INCH);
+  writer.setTheme(theme);
+  for (const layout of new Set(deck.slides.map((slide) => slide.layout))) writer.defineLayout(layoutSpec(layout, style, theme));
+  const notices: string[] = [];
+  for (const slide of deck.slides) {
+    writer.addSlide(slide.layout, slideText(slide, (line, reason) => notices.push(`${file}:${line}: slide ${slide.number}: ${reason}`)));
+  }
+  return { bytes: await writer.toBytes(), notices };
+}

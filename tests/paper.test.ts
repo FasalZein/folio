@@ -18,6 +18,15 @@ const PX_PER_MM = 150 / 25.4;
 type Roles = Record<string, string>;
 const roles: Roles = JSON.parse(readFileSync(join(harbour, "style.json"), "utf8")).roles;
 
+/**
+ * A deck build prints a notice for each region block that its PowerPoint file
+ * holds only as plain text (src/deck-pptx.ts). Any other stderr line fails.
+ */
+const PLAIN_TEXT_NOTICE = /^folio: .+:\d+: slide \d+: region "[^"]+": the PowerPoint file holds this [\w-]+ as plain text$/;
+function expectOnlyPlainTextNotices(stderr: string): void {
+  for (const line of stderr.split("\n").filter((l) => l !== "")) expect(line).toMatch(PLAIN_TEXT_NOTICE);
+}
+
 let workDir: string;
 beforeAll(() => {
   workDir = mkdtempSync(join(tmpdir(), "folio-paper-"));
@@ -122,7 +131,7 @@ function build(folder: string, name: string): string[] {
   const source = join(dir, `${name}.md`);
   copyFileSync(join(fixtures, folder, `${name}.md`), source);
   const run = Bun.spawnSync(["bun", cli, "build", source, "--style", harbour], { stdout: "pipe", stderr: "pipe" });
-  expect(run.stderr.toString()).toBe("");
+  expectOnlyPlainTextNotices(run.stderr.toString());
   expect(run.exitCode).toBe(0);
   const out = join(dir, name);
   return readdirSync(out)
