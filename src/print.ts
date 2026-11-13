@@ -1,19 +1,23 @@
 import { writeFileSync } from "node:fs";
 import { chromium } from "playwright";
-import { printWithContentsPages } from "./contents-pages";
+import { contentsPagesStep } from "./contents-pages";
+import type { DocumentType } from "./document-types";
+import { printSettled, type PrintStep } from "./print-steps";
+import { runningHeaderStep } from "./running-header";
 
 /**
  * Prints an HTML page to PDF with the headless Chrome build that the exact
  * Playwright version in package.json pins (D8).
  */
-export async function printPdf(html: string, pdfPath: string): Promise<void> {
+export async function printPdf(html: string, pdfPath: string, type: DocumentType): Promise<void> {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
     await page.setContent(html, { waitUntil: "load" });
+    const steps = [await contentsPagesStep(page), await runningHeaderStep(page, type.furniture["running-header"] !== undefined)].filter((s): s is PrintStep => s !== undefined);
     // The CSS @page rule sets the page size and margins. D8: Chrome writes a
     // bookmark per heading (outline); it does so only in a tagged PDF.
-    const pdf = await printWithContentsPages(page, { preferCSSPageSize: true, printBackground: true, tagged: true, outline: true });
+    const pdf = await printSettled(page, { preferCSSPageSize: true, printBackground: true, tagged: true, outline: true }, steps);
     writeFileSync(pdfPath, pdf);
   } finally {
     await browser.close();

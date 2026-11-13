@@ -8,6 +8,12 @@ import type { ComponentNode } from "./components/definition";
 /** The heading level a contents list lists. */
 const SECTION_DEPTH = 2;
 
+/**
+ * The data attribute that marks a top-level section heading; its value is the
+ * section title. The running header step reads it (src/running-header.ts).
+ */
+export const SECTION_ATTRIBUTE = "data-section";
+
 /** The plain text of a heading, without its emphasis or links. */
 function plainText(node: Nodes): string {
   if ("value" in node && typeof node.value === "string") return node.value;
@@ -15,21 +21,20 @@ function plainText(node: Nodes): string {
 }
 
 /**
- * Gives every top-level heading an id and fills each contents component with
- * one entry per top-level heading: a link to the heading's id with its text.
- * The contents renderer reads these entries; the print step fills their page
- * numbers (src/contents-pages.ts). A tree with no contents component is left
- * as it is.
+ * Gives every top-level heading an id and a section mark (SECTION_ATTRIBUTE),
+ * and fills each contents component with one entry per top-level heading: a
+ * link to the heading's id with its text. The contents renderer reads these
+ * entries; the print step fills their page numbers (src/contents-pages.ts).
  */
 export function fillContents(tree: Root): void {
-  const lists = tree.children.filter((node): node is ComponentNode => node.type === "folioComponent" && node.name === "contents");
-  if (lists.length === 0) return;
   const sections = tree.children.filter((node): node is Heading => node.type === "heading" && node.depth === SECTION_DEPTH);
   const entries = sections.map((heading, i) => {
     const id = `section-${i + 1}`;
-    heading.data = { ...heading.data, hProperties: { ...heading.data?.hProperties, id } };
-    return { id, text: plainText(heading) };
+    const text = plainText(heading);
+    heading.data = { ...heading.data, hProperties: { ...heading.data?.hProperties, id, [SECTION_ATTRIBUTE]: text } };
+    return { id, text };
   });
+  const lists = tree.children.filter((node): node is ComponentNode => node.type === "folioComponent" && node.name === "contents");
   for (const node of lists) {
     const list: List = {
       type: "list",
