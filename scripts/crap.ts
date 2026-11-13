@@ -29,7 +29,7 @@
 // and have no score. Limits: the coverage is per statement, not per branch (a
 // one-line `if (...) throw` counts as covered when the line runs), and
 // lizard's function spans in TypeScript are rough.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 
@@ -77,7 +77,12 @@ function fail(message: string): never {
 }
 
 function run(command: string[], env?: Record<string, string>): string {
-  const result = Bun.spawnSync(command, { cwd: root, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
+  let result: Bun.SyncSubprocess<"pipe", "pipe">;
+  try {
+    result = Bun.spawnSync(command, { cwd: root, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
+  } catch (error) {
+    fail(`${command[0]} could not start: ${error instanceof Error ? error.message : String(error)}`);
+  }
   const out = result.stdout.toString() + result.stderr.toString();
   if (result.exitCode !== 0) fail(`${command.slice(0, 3).join(" ")} ... exited ${result.exitCode}:\n${out.split("\n").slice(-30).join("\n")}`);
   return out;
@@ -201,12 +206,16 @@ function score(row: LizardRow, coverage: Coverage, chrome: boolean): Scored {
 
 const args = process.argv.slice(2);
 if (args.length === 0) fail("usage: bun scripts/crap.ts <file>...");
+const missing = args.find((f) => !existsSync(resolve(f)));
+if (missing !== undefined) fail(`no such file: ${missing}`);
 const files = args.map((f) => relative(root, resolve(f)));
 
 const work = mkdtempSync(join(tmpdir(), "folio-crap-"));
-const coverage = measureCoverage(work);
+// The coverage run writes hundreds of megabytes here: delete it on every exit, failures included.
+process.on("exit", () => rmSync(work, { recursive: true, force: true }));
+// lizard first: it takes seconds, the coverage run minutes.
 const rows = lizardRows(files);
-rmSync(work, { recursive: true, force: true });
+const coverage = measureCoverage(work);
 
 const scored = files.flatMap((file) => {
   const own = rows.filter((r) => r.file === file);
