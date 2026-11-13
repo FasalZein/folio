@@ -234,7 +234,9 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
         const line = root === document.body ? undefined : lineOf(root);
         const regionLines: Record<string, number> = {};
         for (const region of root.querySelectorAll(`[${regionAttribute}]`)) regionLines[region.getAttribute(regionAttribute) ?? ""] = linesOf(region);
-        if (first === undefined) return { line, overflow: undefined, regionLines };
+        // Only a slide has regions.
+        const lines = Object.keys(regionLines).length === 0 ? {} : { regionLines };
+        if (first === undefined) return { line, overflow: undefined, ...lines };
         const component = first.el.parentElement?.closest(`[${componentAttribute}]`);
         const region = first.el.parentElement?.closest(`[${regionAttribute}]`);
         return {
@@ -247,7 +249,7 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
             edge: first.edge,
             byMm: first.px / PX_PER_MM,
           },
-          regionLines,
+          ...lines,
         };
       });
     },
