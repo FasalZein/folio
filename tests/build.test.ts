@@ -68,11 +68,11 @@ function postScriptPrefix(family: string): string {
 }
 
 /** Copies the fixture style to the work folder, changes its data, and returns the copy's folder. */
-function brokenStyle(name: string, change: (style: { roles: Record<string, unknown> }) => void): string {
+function brokenStyle(name: string, change: (style: { roles: Record<string, unknown>; fonts: { file: string }[] }, dir: string) => void): string {
   const dir = join(workDir, "styles", name);
   cpSync(fixtureStyleDir, dir, { recursive: true });
   const style = readJson(join(dir, "style.json"));
-  change(style);
+  change(style, dir);
   writeFileSync(join(dir, "style.json"), JSON.stringify(style, null, 2));
   return dir;
 }
@@ -188,6 +188,33 @@ describe("folio build", () => {
     expect(run.stderr).toContain("unknown key: shadow");
     expect(existsSync(join(workDir, "unknown-key"))).toBe(false);
   });
+
+  // D31: a style carries TrueType or OpenType font files. Any other file fails
+  // the style check with a message that names the style file and the font
+  // entry, before anything is printed.
+  const notFonts: { name: string; file: string; bytes?: (font: Buffer) => Uint8Array; reason: string }[] = [
+    { name: "a text file", file: "fonts/OFL.txt", reason: "not a TrueType or OpenType font file" },
+    // A WOFF2 file starts with the signature "wOF2" (W3C WOFF2, section 3).
+    { name: "a WOFF2 web font", file: "fonts/web.woff2", bytes: () => Buffer.concat([Buffer.from("wOF2"), Buffer.alloc(44)]), reason: "a WOFF2 web font file" },
+    { name: "a cut-short TrueType file", file: "fonts/cut.ttf", bytes: (font) => font.subarray(0, 64), reason: "damaged" },
+  ];
+  for (const { name, file, bytes, reason } of notFonts) {
+    test(`fails and names the style file and the font entry when a style font file is ${name}`, () => {
+      const slug = name.replaceAll(" ", "-");
+      const style = brokenStyle(slug, (s, dir) => {
+        if (bytes !== undefined) writeFileSync(join(dir, file), bytes(readFileSync(join(dir, "fonts", "SpaceMono-Regular.ttf"))));
+        s.fonts[0]!.file = file;
+      });
+
+      const run = folio("build", plainSource(slug), "--style", style);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(`style file ${join(style, "style.json")}: fonts[0].file ${file}: `);
+      expect(run.stderr).toContain(reason);
+      expect(run.stderr).not.toContain("RangeError");
+      expect(existsSync(join(workDir, slug))).toBe(false);
+    });
+  }
 
   test("exits non-zero with a clear message when the source does not exist", () => {
     const missing = join(workDir, "no-such-source.md");

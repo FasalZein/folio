@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { blockRequests } from "./offline-page";
 
 // The parts of the page's DOM that the drawing code below uses. The project
 // compiles without the DOM library, and this code runs in Chrome.
@@ -35,6 +36,8 @@ export async function writePageImages(pdfPath: string, dir: string, name: string
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
+    // Only the page, the PDF and the pdf.js modules load, all from ORIGIN.
+    const checkRequests = await blockRequests(page, (url) => url.startsWith(`${ORIGIN}/`));
     await page.route(`${ORIGIN}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/") return route.fulfill({ contentType: "text/html", body: "<!doctype html><html><body></body></html>" });
@@ -62,6 +65,7 @@ export async function writePageImages(pdfPath: string, dir: string, name: string
       }
       return pngs;
     }, { scale: PAGE_IMAGE_DPI / PT_PER_INCH, pdfjsUrl: "/pdfjs.mjs" });
+    checkRequests();
     return images.map((base64, i) => {
       const path = join(dir, pageImageName(name, i + 1, images.length));
       writeFileSync(path, Buffer.from(base64, "base64"));

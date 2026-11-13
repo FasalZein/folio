@@ -2,7 +2,7 @@ import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import type { DocumentType } from "./document-types";
 import { FolioError } from "./errors";
 import type { Overflow, PageLayout } from "./fixed-pages";
-import { embeddingForbidden, readFontFile } from "./font-file";
+import { embeddingForbidden } from "./font-file";
 import type { Style } from "./style";
 
 // T3: build checks run on every build, on the printed PDF, before any output
@@ -58,7 +58,7 @@ const SUBSET_PREFIX = /^[A-Z]{6}\+/;
 const fontsEmbedded: BuildCheck = {
   name: "fonts embedded",
   run(pdf, _type, style) {
-    const files = style.fonts.map((font) => ({ path: font.path, ...readFontFile(font.path) }));
+    const files = style.fonts;
     const problems: string[] = [];
     for (const font of pdf.fonts) {
       const name = font.name.replace(SUBSET_PREFIX, "");

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { FolioError } from "./errors";
+import { NotAFontError, readFontFile, type FontFileFacts } from "./font-file";
 import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleName, type TypeField } from "./roles";
 
 // D26: a style is data only. A style file is JSON with exactly these keys.
@@ -12,7 +13,7 @@ const SHIPPED_STYLES = join(import.meta.dir, "..", "styles");
 export type TypeValue = { family: string; size: string; weight: number; "line-height": number; tracking: string };
 export type RoleValues = { [R in RoleName]: (typeof ROLES)[R] extends "type" ? TypeValue : (typeof ROLES)[R] extends "count" ? number : string };
 
-export type FontFile = { family: string; path: string; weight: string; style: "normal" | "italic" };
+export type FontFile = { family: string; path: string; weight: string; style: "normal" | "italic" } & FontFileFacts;
 
 export type Style = { name: string; fonts: FontFile[]; roles: RoleValues };
 
@@ -115,14 +116,26 @@ function fontFiles(where: string, styleDir: string, fonts: unknown): FontFile[] 
     if (typeof font.file !== "string") fail(where, `${at}.file`, "a path", font.file);
     const path = resolve(styleDir, font.file);
     if (!existsSync(path)) throw new StyleError(`${where}: font file not found: ${font.file}`);
+    const facts = fontFacts(where, `${at}.file ${font.file}`, path);
     if (font.style !== "normal" && font.style !== "italic") fail(where, `${at}.style`, '"normal" or "italic"', font.style);
     return {
       family: str(where, `${at}.family`, font.family, FAMILY, "a font family name"),
       path,
       weight: str(where, `${at}.weight`, String(font.weight), FONT_WEIGHT, "a font weight or a range like 100 900"),
       style: font.style,
+      ...facts,
     };
   });
+}
+
+/** D31: a font file must be a TrueType or OpenType font, checked before anything is printed. */
+function fontFacts(where: string, entry: string, path: string): FontFileFacts {
+  try {
+    return readFontFile(path);
+  } catch (error) {
+    if (error instanceof NotAFontError) throw new StyleError(`${where}: ${entry}: ${error.message}`);
+    throw error;
+  }
 }
 
 /**

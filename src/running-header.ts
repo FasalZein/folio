@@ -47,7 +47,10 @@ function counterStyle(titles: readonly string[]): string {
 @counter-style ${none} { system: cyclic; symbols: ""; }`;
 }
 
-const normal = (text: string) => text.replace(/\s+/g, " ").trim();
+// The PDF reader adds a space between letters that the label role spaces out
+// (letter spacing): "Tide Tables" reads as "T i d e T a b l e s". So a header
+// and a title are compared by their letters only.
+const letters = (text: string) => text.replace(/\s+/g, "");
 
 /** The text in the top page margin of every page of a PDF. */
 async function printedHeaders(pdf: PdfDocument, marginTopPt: number): Promise<string[]> {
@@ -58,7 +61,7 @@ async function printedHeaders(pdf: PdfDocument, marginTopPt: number): Promise<st
     const top = y1 - y0 - marginTopPt;
     const { items } = await page.getTextContent();
     const text = items.flatMap((item) => ("str" in item && item.transform[5] > top ? [item.str] : [])).join("");
-    headers.push(normal(text));
+    headers.push(letters(text));
   }
   return headers;
 }
@@ -87,7 +90,7 @@ export async function runningHeaderStep(page: Page, enabled: boolean): Promise<P
       const pages = await destinationPages(pdf, sections.map((s) => s.id), (id) => new RunningHeaderError(`no page found for heading "${id}" in the printed PDF`));
       const titles = headerTitles(pdf.numPages, sections.map((s, i) => ({ title: s.title, page: pages[i]! })));
       const printed = await printedHeaders(pdf, marginTopPt);
-      if (titles.every((title, i) => normal(title) === printed[i])) return undefined;
+      if (titles.every((title, i) => letters(title) === printed[i])) return undefined;
       const css = counterStyle(titles);
       return () => style.evaluate((element, text) => void (element.textContent = text), css);
     },
