@@ -3,11 +3,13 @@ import { card } from "./card";
 import { contents } from "./contents";
 import type { ComponentDefinition, ComponentForm, Schema } from "./definition";
 import { grid } from "./grid";
+import { label } from "./label";
+import { mark } from "./mark";
 import { statRow } from "./stat-row";
 
 /** Every component folio knows, by name. Add a component here and nowhere else. */
 export const COMPONENTS: ReadonlyMap<string, ComponentDefinition<Schema>> = new Map(
-  [callout, statRow, contents, card, grid].map((definition) => [definition.name, definition as ComponentDefinition<Schema>]),
+  [callout, statRow, contents, card, grid, label, mark].map((definition) => [definition.name, definition as ComponentDefinition<Schema>]),
 );
 
 /** The component of one source form with this name, if folio knows one. */
