@@ -1,0 +1,55 @@
+// D43: the thin interface the PowerPoint renderer (src/deck-pptx.ts) writes
+// through. The library behind it is pptx-ts (src/pptx-ts-writer.ts), so a later
+// swap stays small. D41: a layout or slide takes a colour only as a theme
+// colour and a font only as the theme heading or body font, so no literal
+// value can reach a layout or slide part. Literal values live in the theme only.
+
+/** The twelve colour slots of a theme. Every one is set, so no Office default survives. */
+export type ThemeSlot =
+  | "dk1" | "lt1" | "dk2" | "lt2"
+  | "accent1" | "accent2" | "accent3" | "accent4" | "accent5" | "accent6"
+  | "hlink" | "folHlink";
+
+/** A colour reference for a layout or slide: a scheme colour, never a literal. */
+export type ThemeColour = "tx1" | "tx2" | "bg1" | "bg2" | "accent1" | "accent2" | "accent3" | "accent4" | "accent5" | "accent6";
+
+/** A font reference: the theme heading (major) or body (minor) font, never a family name. */
+export type ThemeFont = "heading" | "body";
+
+export type DeckTheme = {
+  /** Each slot as a colour like #1a2b3c. */
+  colours: Readonly<Record<ThemeSlot, string>>;
+  headingFont: string;
+  bodyFont: string;
+};
+
+/** A box on the slide, in inches from the top left corner. */
+export type Box = { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+
+/**
+ * A text placeholder of a layout. PowerPoint knows a title by its type: one
+ * title per layout, idx 0; the body placeholders count up from idx 1.
+ */
+export type TextPlaceholder = {
+  name: string;
+  kind: "title" | "body";
+  idx: number;
+  box: Box;
+  font: ThemeFont;
+  sizePt: number;
+  /** D42: line spacing is written in points. */
+  lineSpacingPt: number;
+  colour: ThemeColour;
+};
+
+export type LayoutSpec = { name: string; background: ThemeColour; placeholders: readonly TextPlaceholder[] };
+
+export interface DeckWriter {
+  /** Sets the slide size in inches. */
+  setSlideSize(width: number, height: number): void;
+  setTheme(theme: DeckTheme): void;
+  defineLayout(layout: LayoutSpec): void;
+  /** Adds a slide on a defined layout. Keys are placeholder names; each value is the placeholder's paragraphs. */
+  addSlide(layout: string, text: Readonly<Record<string, readonly string[]>>): void;
+  toBytes(): Promise<Uint8Array>;
+}

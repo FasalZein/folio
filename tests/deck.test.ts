@@ -20,6 +20,15 @@ const PT_TOLERANCE = 1;
 const SLIDE_PX = { width: Math.round((40 / 3) * 150), height: Math.round(7.5 * 150) };
 const LAYOUTS = "layouts: cover, statement";
 
+/**
+ * A deck build prints a notice for each region block that its PowerPoint file
+ * holds only as plain text (src/deck-pptx.ts). Any other stderr line fails.
+ */
+const PLAIN_TEXT_NOTICE = /^folio: .+:\d+: slide \d+: region "[^"]+": the PowerPoint file holds this [\w-]+ as plain text$/;
+function expectOnlyPlainTextNotices(stderr: string): void {
+  for (const line of stderr.split("\n").filter((l) => l !== "")) expect(line).toMatch(PLAIN_TEXT_NOTICE);
+}
+
 let workDir: string;
 
 beforeAll(() => {
@@ -87,7 +96,7 @@ function pageImages(sourcePath: string, folder: string, style: string): Buffer[]
   const source = join(dir, "source.md");
   copyFileSync(sourcePath, source);
   const run = folio("build", source, "--style", style);
-  expect(run.stderr).toBe("");
+  expectOnlyPlainTextNotices(run.stderr);
   expect(run.exitCode).toBe(0);
   const out = join(dir, "source");
   const images = readdirSync(out).filter((file) => file.endsWith(".png"));
@@ -105,7 +114,7 @@ async function textSizes(sourcePath: string, folder: string): Promise<Map<string
   const source = join(dir, "source.md");
   copyFileSync(sourcePath, source);
   const run = folio("build", source, "--style", fixtureStyleDir);
-  expect(run.stderr).toBe("");
+  expectOnlyPlainTextNotices(run.stderr);
   expect(run.exitCode).toBe(0);
   const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(dir, "source", "source.pdf"))));
   const content = await (await pdf.getPage(1)).getTextContent();
@@ -177,7 +186,7 @@ describe("deck", () => {
       const slides = fixtureLines("three-slides").filter((line) => line.startsWith("::slide{")).length;
       expect(slides).toBe(3);
       const run = folio("build", source);
-      expect(run.stderr).toBe("");
+      expectOnlyPlainTextNotices(run.stderr);
       expect(run.exitCode).toBe(0);
 
       const out = join(workDir, "three-slides", "three-slides");
