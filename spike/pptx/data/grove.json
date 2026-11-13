@@ -1,7 +1,8 @@
 {
   "titles": {
     "table": "Shrubs in fruit or flower per season",
-    "chart": "Something feeds the birds in every season"
+    "chart": "Something feeds the birds in every season",
+    "diagram": "How a pilot request is decided"
   },
   "categoryHeader": "Season",
   "categories": [

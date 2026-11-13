@@ -81,7 +81,56 @@ export interface BarChartSpec {
   rule: ThemeColour;
 }
 
-export type DataObjectSpec = TableSpec | BarChartSpec;
+/** A point on the slide, in inches. */
+export interface Point { x: number; y: number }
+
+/** One edge line: a start point, then straight or cubic steps. Lines are not glued to nodes (D38). */
+export interface DiagramEdge {
+  start: Point;
+  steps: ({ kind: "line"; to: Point } | { kind: "cubic"; c1: Point; c2: Point; to: Point })[];
+  colour: ThemeColour;
+  widthPt: number;
+  /** A triangle arrow head at the last point. */
+  arrowEnd: boolean;
+}
+
+/** Text of a node or an edge label: one entry per line, as the diagram renderer wrapped it. */
+export interface DiagramText {
+  lines: string[];
+  colour: ThemeColour;
+  font: ThemeFont;
+  sizePt: number;
+  lineSpacingPt: number;
+}
+
+/** A node: one shape that holds its own label, so moving the node moves its text. */
+export interface DiagramNode {
+  box: Box;
+  /** Corner radius in inches; 0 is a plain rectangle. */
+  radius: number;
+  fill: ThemeColour;
+  line: ThemeColour;
+  lineWidthPt: number;
+  text: DiagramText;
+}
+
+/** An edge label: a text box with a background fill. */
+export interface DiagramLabel {
+  box: Box;
+  fill: ThemeColour;
+  text: DiagramText;
+}
+
+/** A diagram as one group of native shapes (folio #5, D38): edges, then edge labels, then nodes (SVG paint order). */
+export interface DiagramSpec {
+  kind: "diagram";
+  name: string;
+  edges: DiagramEdge[];
+  labels: DiagramLabel[];
+  nodes: DiagramNode[];
+}
+
+export type DataObjectSpec = TableSpec | BarChartSpec | DiagramSpec;
 
 export interface DeckWriter {
   /** Sets the slide size in inches. */

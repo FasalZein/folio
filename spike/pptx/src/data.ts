@@ -9,8 +9,8 @@ export interface DataSeries {
 }
 
 export interface DeckData {
-  /** Slide titles of the table slide and the chart slide. */
-  titles: { table: string; chart: string };
+  /** Slide titles of the table slide, the chart slide and the diagram slide (folio #5). */
+  titles: { table: string; chart: string; diagram: string };
   /** Header of the table's first column (the category column). */
   categoryHeader: string;
   categories: string[];
@@ -20,7 +20,7 @@ export interface DeckData {
 export async function loadData(path: string): Promise<DeckData> {
   const raw = (await Bun.file(path).json()) as DeckData;
   const fail = (msg: string): never => { throw new Error(`${path}: ${msg}`); };
-  if (!raw.titles?.table || !raw.titles?.chart) fail("titles.table and titles.chart are required");
+  if (!raw.titles?.table || !raw.titles?.chart || !raw.titles?.diagram) fail("titles.table, titles.chart and titles.diagram are required");
   if (!raw.categoryHeader) fail("categoryHeader is required");
   if (!Array.isArray(raw.categories) || raw.categories.length === 0) fail("categories must be a non-empty list");
   if (!Array.isArray(raw.series) || raw.series.length === 0) fail("series must be a non-empty list");

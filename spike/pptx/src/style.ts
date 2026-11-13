@@ -40,6 +40,19 @@ export interface ChartStyle {
   size: number;
 }
 
+/** Pele diagram (folio #5): colour roles of the node fill and outline, the label text, the edge lines and
+ * the edge label background, the font role and the node label size. Pele sets edge labels a little smaller. */
+export interface DiagramStyle {
+  nodeFill: ColourRole;
+  nodeLine: ColourRole;
+  text: ColourRole;
+  edge: ColourRole;
+  labelFill: ColourRole;
+  font: FontRole;
+  /** Node label size in stage pixels; Pele lays the diagram out at this size. */
+  size: number;
+}
+
 export interface Style {
   name: string;
   colours: Record<ColourRole, Hex>;
@@ -52,6 +65,7 @@ export interface Style {
   text: Record<TextRole, TextStyle>;
   table: TableStyle;
   chart: ChartStyle;
+  diagram: DiagramStyle;
 }
 
 // Line height as a multiple of the font size, the same in both renderers (D42: line spacing
@@ -87,5 +101,7 @@ export async function loadStyle(path: string): Promise<Style> {
   if (!tb || ![tb.headerFill, tb.headerText, tb.text, tb.rule].every(isRole) || ![tb.headerFont, tb.font].every(isFont) || !(tb.size > 0)) fail("table needs colour roles headerFill, headerText, text, rule, font roles headerFont, font, and size > 0");
   const ch = raw.chart;
   if (!ch || !Array.isArray(ch.series) || ch.series.length === 0 || ![...ch.series, ch.text, ch.rule].every(isRole) || !isFont(ch.font) || !(ch.size > 0)) fail("chart needs a non-empty series list of colour roles, colour roles text and rule, a font role and size > 0");
+  const dg = raw.diagram;
+  if (!dg || ![dg.nodeFill, dg.nodeLine, dg.text, dg.edge, dg.labelFill].every(isRole) || !isFont(dg.font) || !(dg.size > 0)) fail("diagram needs colour roles nodeFill, nodeLine, text, edge, labelFill, a font role and size > 0");
   return raw;
 }
