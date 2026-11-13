@@ -11,6 +11,7 @@ Markdown to designed documents and decks: a command-line pipeline and an agent s
 | Command | What it does |
 | --- | --- |
 | `heavy -- bun run verify` | Typecheck and the whole test set. Run before handoff. |
+| `FOLIO_UPDATE_REFERENCE=1 heavy -- bun test <one test file>` | Writes or updates the stored reference images of that one test file. Never run it on the whole test set: it would rewrite every stored image. |
 | `bunx playwright install --only-shell chromium` | One-time install of the Chrome build that the exact `playwright` version in `package.json` pins. Tests fail to launch Chrome without it. |
 
 - When you change the `playwright` version: keep it exact (no `^`), then rerun the install command.
@@ -24,7 +25,8 @@ Markdown to designed documents and decks: a command-line pipeline and an agent s
 - Checks that need more than one block (a card's span against its grid, one panel card per grid) run after the schema check, in the build and in the deck reader; `src/components/grid.ts` holds them.
 - On a deck every type role is its print value times the style's `slide-type-scale` (D73). `rem` on a deck stays the print body size, so spacing steps, radius and line weight do not scale.
 - In an `@page` rule Chrome reads a role variable for `background` but not for `size` or `margin`; those two are written in as values. The paper fills the page through the `@page` background.
-- When a test must read a colour from a page image: `tests/paper.test.ts` holds a PNG reader that needs no package.
+- When a test must read a colour from a page image: `decodePng` in `tests/reference-image.ts` reads a PNG with no package.
+- When a component has a look to protect (T5): call `expectReferenceImages("<folder>/<fixture>", "<name>")` from `tests/reference-image.ts`. It compares each built page with `tests/reference/<name>-page-<n>.png`, pixel by pixel, with no tolerance. A normal run never writes a stored image.
 - `spike/pptx/` is the PowerPoint spike (D44), a proof and not the product: it has its own `package.json`, and its commands and findings are in `spike/pptx/NOTE.md`. The pipeline does not import from it.
 - Chrome writes variable fonts (such as Gulf's Hanken Grotesk) into the PDF as Type3 fonts with `/FontName`, and static fonts as TrueType with `/BaseFont`. A font check must read both.
 - Workers on this repository run on Opus: `anthropic/claude-opus-5-5` or `cpa/claude-opus-5-5`. The owner asked for this.
