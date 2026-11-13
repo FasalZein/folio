@@ -73,6 +73,27 @@
       "line-height": 1,
       "tracking": "0"
     },
+    "slide-display": {
+      "family": "Space Mono",
+      "size": "48pt",
+      "weight": 400,
+      "line-height": 1.05,
+      "tracking": "0"
+    },
+    "slide-title": {
+      "family": "Space Mono",
+      "size": "36pt",
+      "weight": 400,
+      "line-height": 1.1,
+      "tracking": "0"
+    },
+    "slide-body": {
+      "family": "Space Mono",
+      "size": "20pt",
+      "weight": 400,
+      "line-height": 1.35,
+      "tracking": "0"
+    },
     "space-1": "3px",
     "space-2": "6px",
     "space-3": "10px",

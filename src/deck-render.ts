@@ -2,7 +2,7 @@ import type { Element, Root as HastRoot } from "hast";
 import type { Deck, Slide } from "./deck";
 import type { FrontMatter } from "./front-matter";
 import { BASE_CSS, componentCss, fontFaces, roleVariables, treeToHtml, typeRole } from "./render";
-import { regionsOf, STAGE, type GridBox, type Region, type TypeRoleName } from "./slide-layouts";
+import { regionsOf, STAGE, type GridBox, type Region, type SlideTypeRoleName } from "./slide-layouts";
 import type { Style } from "./style";
 
 // The HTML renderer of a deck (D13): each slide is one page of the document
@@ -41,7 +41,7 @@ async function slideElement(slide: Slide): Promise<Element> {
   };
 }
 
-const REGION_ROLES: readonly TypeRoleName[] = ["display", "title", "heading", "body", "label", "number"];
+const REGION_ROLES: readonly SlideTypeRoleName[] = ["slide-display", "slide-title", "slide-body"];
 
 // The slide fills the page; the regions sit on it, and each clips its content
 // so that the overflow build check names the region that is too full.
