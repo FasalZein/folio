@@ -10,11 +10,16 @@
 // guard, and this test protects it by loading HTML pages straight into
 // headless Chrome with loadDocument. A local listener records every request
 // it receives. The command seam keeps one assertion in tests/addresses.test.ts.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { chromium, type Browser } from "playwright";
 import { BlockedRequestError, loadDocument } from "../src/offline-page";
 
 const LOAD_TIMEOUT_MS = 30_000;
+// Chrome's local network access rule blocks a request from the page's
+// made-up public address to 127.0.0.1 on its own, so the listener could
+// never see a request, filter or not. The test browser turns that rule off,
+// so that the filter is the only guard between the page and the listener.
+const LISTENER_REACHABLE = ["--disable-features=LocalNetworkAccessChecks"];
 // A 1 by 1 transparent PNG.
 const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
@@ -23,7 +28,7 @@ let listener: ReturnType<typeof Bun.serve>;
 const received: string[] = [];
 
 beforeAll(async () => {
-  browser = await chromium.launch();
+  browser = await chromium.launch({ args: LISTENER_REACHABLE });
   // Port 0: the system picks a free port.
   listener = Bun.serve({
     port: 0,
@@ -33,6 +38,9 @@ beforeAll(async () => {
       return new Response("not an image");
     },
   });
+});
+beforeEach(() => {
+  received.length = 0;
 });
 afterAll(async () => {
   listener.stop(true);
