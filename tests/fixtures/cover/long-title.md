@@ -1,7 +1,7 @@
 ---
 type: report
 style: gulf
-title: Shorter waits at every clinic of the harbour network, with more visits seen in every month and Shorter waits at every clinic of the harbour network, with more visits seen in every month and Shorter waits at every clinic of the harbour network, with more visits seen in every month and Shorter waits at every clinic of the harbour network, with more visits seen in every month and Shorter waits at every clinic of the harbour network, with more visits seen in every month and Shorter waits at every clinic of the harbour network, with more visits seen in every month
+title: "Shorter waits at every clinic of the harbour network, with more visits seen in every month and Shorter waits at every clinic of the harbour network, with more visits seen in every month and Shorter waits at every clinic of the harbour network, with more visits seen in every month and Shorter waits at every clinic of the harbour network, with more visits seen in every month and Shorter waits at every clinic of the harbour network, with more visits seen in every month and Shorter waits at every clinic of the harbour network, with more visits seen in every month"
 date: November 2026
 status: Final
 version: "1.2"
@@ -9,6 +9,16 @@ confidentiality: Internal
 ---
 
 ```cover
+items:
+  - label: Visits
+    value: "48,200"
+    caption: in 2026, up 12%
+  - label: Median wait
+    value: 19 min
+    caption: down from 27 min
+  - label: Clinics
+    value: "6"
+    caption: two opened this year
 ```
 
 ## Front desk questions

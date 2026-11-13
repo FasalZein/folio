@@ -1,7 +1,7 @@
 ---
 type: report
 style: gulf
-title: Shorter waits at every clinic, with more visits seen
+title: "Shorter waits at every clinic, :mark[with more visits seen]"
 date: November 2026
 status: Final
 version: "1.2"
@@ -9,6 +9,18 @@ confidentiality: Internal
 ---
 
 ```cover
+label: Annual review 2026
+meta: Network board report · November 2026
+items:
+  - label: Visits
+    value: "48,200"
+    caption: in 2026, up 12%
+  - label: Median wait
+    value: 19 min
+    caption: down from 27 min
+  - label: Clinics
+    value: "6"
+    caption: two opened this year
 ```
 
 ```contents

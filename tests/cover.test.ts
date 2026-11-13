@@ -1,8 +1,9 @@
-// Ticket #31 (D18, D22, D23, D24): a report opens with a cover, a fixed full
-// page in the panel variant. T1: these tests run `folio build` on the
-// fixtures in tests/fixtures/cover and read only the outputs.
+// Ticket #31 (D18, D22, D23, D24, D77, D78): a report opens with a cover, a
+// fixed full page in the panel variant, with an optional row of tiles. T1:
+// these tests run `folio build` on the fixtures in tests/fixtures/cover and
+// read only the outputs.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getDocumentProxy } from "unpdf";
@@ -12,9 +13,11 @@ const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "cover");
 const BUILD_TIMEOUT_MS = 120_000;
 
-// The front matter values of tests/fixtures/cover/report.md.
+// The text of the approved cover page, as tests/fixtures/cover/report.md writes it.
 const TITLE = "Shorter waits at every clinic, with more visits seen";
-const COVER_VALUES = ["Internal", TITLE, "November 2026", "Final", "1.2"];
+const LABEL = "Annual review 2026";
+const META = "Network board report · November 2026";
+const TILES = ["Visits", "48,200", "in 2026, up 12%", "Median wait", "19 min", "down from 27 min", "Clinics", "6", "two opened this year"];
 const FIRST_BODY_TEXT = "Opening paragraph of the body.";
 
 let workDir: string;
@@ -32,63 +35,72 @@ function folio(...args: string[]) {
   return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
 }
 
+/** Copies a fixture (and the data file beside it, if any) into its own work folder; returns the source path. */
 function fixtureSource(name: string): string {
   const dir = join(workDir, name);
   mkdirSync(dir, { recursive: true });
   const source = join(dir, `${name}.md`);
   copyFileSync(join(fixtures, `${name}.md`), source);
+  const data = join(fixtures, `${name}.yaml`);
+  if (existsSync(data)) copyFileSync(data, join(dir, `${name}.yaml`));
   return source;
+}
+
+/** The 1-based line of the fixture that holds the marker text. */
+function lineOf(name: string, marker: string): number {
+  return readFileSync(join(fixtures, `${name}.md`), "utf8").split("\n").findIndex((line) => line.includes(marker)) + 1;
 }
 
 // The PDF reader may split words and spaces in its own places, so texts are compared without whitespace.
 const letters = (text: string) => text.replace(/\s+/g, "");
 
-/** The whole text of each page, margins included. */
-async function pageTexts(pdfPath: string): Promise<string[]> {
-  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(pdfPath)));
+/** Builds a fixture, expects success, and returns the whole text of each page (margins included) and the bookmark titles. */
+async function built(name: string): Promise<{ pages: string[]; bookmarks: string[] }> {
+  const run = folio("build", fixtureSource(name));
+  expect(run.stderr).toBe("");
+  expect(run.exitCode).toBe(0);
+  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(workDir, name, name, `${name}.pdf`))));
   try {
-    const texts: string[] = [];
+    const pages: string[] = [];
     for (let n = 1; n <= pdf.numPages; n++) {
       const { items } = await (await pdf.getPage(n)).getTextContent();
-      texts.push(items.map((item) => ("str" in item ? item.str + (item.hasEOL ? " " : "") : "")).join(""));
+      pages.push(items.map((item) => ("str" in item ? item.str + (item.hasEOL ? " " : "") : "")).join(""));
     }
-    return texts;
+    const outline = ((await pdf.getOutline()) ?? []) as { title: string; items: { title: string }[] }[];
+    return { pages, bookmarks: outline.flatMap((item) => [item.title, ...item.items.map((child) => child.title)]) };
   } finally {
     await pdf.loadingTask.destroy();
   }
 }
 
-describe("cover", () => {
+describe("cover with its own label, meta line and tiles", () => {
   let pages: string[] = [];
+  let bookmarks: string[] = [];
 
   beforeAll(async () => {
-    const source = fixtureSource("report");
-    const run = folio("build", source);
-    expect(run.stderr).toBe("");
-    expect(run.exitCode).toBe(0);
-    pages = await pageTexts(join(workDir, "report", "report", "report.pdf"));
+    ({ pages, bookmarks } = await built("report"));
   }, BUILD_TIMEOUT_MS);
 
-  test("page 1 holds the front matter values and the body starts on page 2", () => {
+  test("page 1 holds the label, the whole title, the meta line and the tiles, and nothing else; the body starts on page 2", () => {
     expect(pages.length).toBeGreaterThanOrEqual(3);
-    for (const value of COVER_VALUES) expect(letters(pages[0]!)).toContain(letters(value));
-    expect(letters(pages[0]!)).not.toContain(letters(FIRST_BODY_TEXT));
+    // Nothing else: no running header, footer or page number on the cover.
+    expect(letters(pages[0]!)).toBe(letters([LABEL, TITLE, META, ...TILES].join(" ")));
     expect(letters(pages[1]!)).toContain(letters(FIRST_BODY_TEXT));
   });
 
-  test("page 1 holds no running header, footer or page number", () => {
-    // The cover's text, and nothing else: the label, the title and the meta line.
-    expect(letters(pages[0]!)).toBe(letters(`Internal ${TITLE} November 2026 · Final · 1.2`));
-    // Page 2 carries the furniture, and its page number counts the cover.
+  test("the page furniture and the bookmark show the whole title once, without the mark", () => {
+    // Page 2 carries the furniture: the title in the footer, and a page number that counts the cover.
+    expect(pages[1]).toContain(TITLE);
+    expect(pages[1]).not.toContain(":mark");
     expect(pages[1]).toMatch(new RegExp(`2\\s*/\\s*${pages.length}`));
+    expect(bookmarks.filter((title) => title === TITLE)).toHaveLength(1);
   });
 
   test("the contents page numbers equal the real pages with the cover in place", () => {
     for (const heading of ["Front desk questions", "Evening slots"]) {
       const entry = new RegExp(`${heading}\\s*(\\d+)`).exec(pages[1]!);
       expect(entry).not.toBeNull();
-      // The section starts on the first page where its heading is followed by
-      // body text. A running header names a section only on its first page or later.
+      // The section starts on the first page where its heading is followed by body text.
       const real = pages.findIndex((text) => new RegExp(`${heading}\\s+(Opening|The keeper)`).test(text)) + 1;
       expect(Number(entry![1])).toBe(real);
     }
@@ -104,11 +116,45 @@ describe("cover", () => {
 });
 
 test(
-  "a title too long for the cover fails the overflow check",
-  () => {
-    const run = folio("build", fixtureSource("long-title"));
-    expect(run.exitCode).not.toBe(0);
-    expect(run.stderr).toMatch(/build check "overflow" failed: cover page 1 at line 11: component "cover" at line 11 is clipped by \d+\.\d mm/);
+  "with no label, meta line or items, the cover shows the confidentiality mark, date · status · version and the full panel",
+  async () => {
+    const { pages } = await built("defaults");
+    expect(letters(pages[0]!)).toBe(letters(`Internal ${TITLE} November 2026 · Final · 1.2`));
   },
   BUILD_TIMEOUT_MS,
 );
+
+test(
+  "a tile value can come from the data file",
+  async () => {
+    const { pages } = await built("data");
+    expect(letters(pages[0]!)).toContain(letters("Visits 48,200"));
+  },
+  BUILD_TIMEOUT_MS,
+);
+
+test(
+  "worst-case tiles (a long label, a long caption, a missing caption) fit and match their stored reference images",
+  () => {
+    expectReferenceImages("cover/worst-tiles", "cover-worst-tiles");
+  },
+  BUILD_TIMEOUT_MS,
+);
+
+test(
+  "a title too long for the cover with tiles fails the overflow check with the line of the title and the amount",
+  () => {
+    const run = folio("build", fixtureSource("long-title"));
+    expect(run.exitCode).not.toBe(0);
+    const cover = lineOf("long-title", "```cover");
+    expect(run.stderr).toMatch(new RegExp(`build check "overflow" failed: cover page 1 at line ${cover}: heading at line ${lineOf("long-title", "title:")} \\(inside component "cover" at line ${cover}\\) passes the bottom margin by \\d+\\.\\d mm`));
+  },
+  BUILD_TIMEOUT_MS,
+);
+
+test("a cover that is not the first block of the body fails with the file, the line and the reason", () => {
+  const source = fixtureSource("misplaced");
+  const run = folio("build", source);
+  expect(run.exitCode).not.toBe(0);
+  expect(run.stderr).toContain(`${source}:${lineOf("misplaced", "```cover")}: component "cover": a cover must be the first block of the body`);
+});

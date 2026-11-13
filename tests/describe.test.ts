@@ -32,8 +32,10 @@ function folio(...args: string[]) {
  * A whole document source around one printed example. The one place that
  * knows what a source needs besides its components (front matter, #14).
  */
-function exampleDocument(example: string): string {
+function exampleDocument(example: string, name: string): string {
   const frontMatter = ["type: report", "style: gulf", "title: Example", "date: 2026-11-13", "status: draft", "confidentiality: Internal"];
+  // A cover must be the first block of the body (D24, #31).
+  if (name === "cover") return `---\n${frontMatter.join("\n")}\n---\n\n${example}\n\n# Example\n`;
   return `---\n${frontMatter.join("\n")}\n---\n\n# Example\n\n${example}\n`;
 }
 
@@ -78,14 +80,16 @@ function bodyText(body: string): string[] {
 }
 
 /** Asserts one printed line per field: name, kind, required or optional, and allowed values. */
-function expectFields(stdout: string, fields: { readonly [field: string]: Field }): void {
-  const lines = stdout.split("\n").map((line) => line.trim());
+// Each list nests its item fields two spaces deeper, so the indent tells a
+// field from an item field of the same name (the cover's label and its tiles' label, #31).
+function expectFields(stdout: string, fields: { readonly [field: string]: Field }, indent = "  "): void {
+  const lines = stdout.split("\n");
   for (const [name, field] of Object.entries(fields)) {
-    const line = lines.find((l) => l.startsWith(`${name}: ${field.kind}, `));
+    const line = lines.find((l) => l.startsWith(`${indent}${name}: ${field.kind}, `));
     expect(line, `field "${name}"`).toBeDefined();
     expect(line).toContain(field.required ? "required" : "optional");
     if (field.kind === "choice") expect(line).toContain(`allowed: ${field.values.join(", ")}`);
-    if (field.kind === "list") expectFields(stdout, field.item);
+    if (field.kind === "list") expectFields(stdout, field.item, `${indent}  `);
   }
 }
 
@@ -125,7 +129,7 @@ describe("folio describe", () => {
         const definition = COMPONENTS.get(name);
         if (definition === undefined) throw new Error(`listed but not defined: ${name}`);
         const source = join(workDir, `${name}.md`);
-        writeFileSync(source, exampleDocument(printedExample(folio("describe", name).stdout)));
+        writeFileSync(source, exampleDocument(printedExample(folio("describe", name).stdout), name));
 
         const run = folio("build", source);
         expect(run.stderr).toBe("");
