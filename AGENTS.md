@@ -15,11 +15,14 @@ Markdown to designed documents and decks: a command-line pipeline and an agent s
 
 - When you change the `playwright` version: keep it exact (no `^`), then rerun the install command.
 - `typescript` is the native Go `tsc`, pinned at `7.1.0-beta`: the owner asked for the 7.1 line (13 Nov 2026). When you bump it, stay on 7.1.
-- Tests run `folio build` as a subprocess on sources in `tests/fixtures/` and inspect only the outputs (T1). Do not assert on HTML, class names or internal modules.
-- The role list lives only in `src/roles.ts` (D27). Style files are `styles/<name>/style.json` plus their OFL font files; `folio build --style <name or path>` picks one, default `gulf`. Adding a role means a value in every style file, test fixtures included.
+- Tests run `folio build` as a subprocess on sources in `tests/fixtures/` and inspect only the outputs (T1). Do not assert on HTML, class names or internal modules. A test calls a module directly only when no allowed input reaches the behaviour through the command, and its header comment says why (see `tests/offline.test.ts`).
+- When a test searches a report PDF for a title: read only the body text between the page margins. The top margin repeats the section title on every page.
+- The role list lives only in `src/roles.ts` (D27). Style files are `styles/<name>/style.json` plus their OFL font files; a source names its style in front matter, and `folio build --style <name or path>` overrides it. There is no default style. Adding a role means a value in every style file, test fixtures included.
 - When adding a component: write one file in `src/components/` with `defineComponent` and add it to `src/components/index.ts`. All of its styling goes in its `renderers.html.css` and names roles only (D14).
+- When you open a Chrome page in the build: load it through `loadDocument` or `blockRequests` in `src/offline-page.ts`. A build loads nothing from the network or from files.
+- `spike/pptx/` is the PowerPoint spike (D44), a proof and not the product: it has its own `package.json`, and its commands and findings are in `spike/pptx/NOTE.md`. The pipeline does not import from it.
 - Chrome writes variable fonts (such as Gulf's Hanken Grotesk) into the PDF as Type3 fonts with `/FontName`, and static fonts as TrueType with `/BaseFont`. A font check must read both.
-- Workers on this repository run on Opus: `anthropic/claude-opus-5-5`. The owner asked for this.
+- Workers on this repository run on Opus: `anthropic/claude-opus-5-5` or `cpa/claude-opus-5-5`. The owner asked for this.
 - Before you write or edit a skill file here, read the `writing-for-agents` skill and follow it (D61).
 
 ## Agent skills

@@ -268,16 +268,17 @@ A good folio test builds a real source and asserts on what comes out. It does no
 
 Risks, in order of weight:
 
-1. **PowerPoint text fit.** PowerPoint wraps text differently from Chrome. D44 exists to test this first.
-2. **PowerPoint library.** PptxGenJS has had no release since June 2025 and hard-codes the Office palette. pptx-ts fixes that but is 4 months old with one maintainer. Neither is tested on Bun.
+1. **PowerPoint text fit.** PowerPoint wraps text differently from Chrome. D44 exists to test this first. Outcome (13 Nov 2026): the spike passes all three rules of D44; 0 of 27 text boxes differ between Chrome and PowerPoint 16.115. See `docs/powerpoint-spike-verdict.md`.
+2. **PowerPoint library.** PptxGenJS has had no release since June 2025 and hard-codes the Office palette. pptx-ts fixes that but is 4 months old with one maintainer. Neither is tested on Bun. Outcome (13 Nov 2026): pptx-ts 5.0.0 runs on Bun and is the library to use; PptxGenJS was not needed and not tried. The one-maintainer risk stays.
 3. **Size of the first release.** About 95 catalogue items, each with two renderers, in six styles, with two kits and five proof documents. This is a long path before first use. The owner chose it.
 4. **Chrome gaps (D9).** The build step for running section titles, contents page numbers and footnotes is an untested idea. Outcome (13 Nov 2026): contents page numbers (#20) and running section titles (#21) are proved; each is checked against the final PDF and costs about 0.1 s per build. Page-bottom footnotes cannot be made reliable in Chrome 158, so D63 replaces them with endnotes.
 5. **Generated styles may look alike** until enough variants exist. The three designed styles set the first variants.
+6. **The look of diagrams and charts.** Added 13 Nov 2026. The owner judged the spike diagram: "the graphs are not looking good with just pele". D36, D37 and D39 say where diagrams and charts come from, not that their look is accepted. This needs the owner's decision before the diagram and chart tickets of the second stage are written.
 
 Not verified:
 
 - How Google Slides and Keynote treat embedded fonts and converted shapes. Not needed any more: the owner took both out of scope (D64).
-- Whether a PowerPoint render tool (LibreOffice) is installed on this Mac. It is needed for T4.
+- Whether a PowerPoint render tool (LibreOffice) is installed on this Mac. It is needed for T4. Verified 13 Nov 2026: LibreOffice 26.2 is installed, and Microsoft PowerPoint can be driven by script for a real render.
 - The visual quality of each Pele diagram type. All 22 probed types render in under 6 ms each; none was judged by eye.
 - No study measures which component syntax agents get wrong least. D16 rests on parser maturity and plain-Markdown readability.
 
