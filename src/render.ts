@@ -1,14 +1,34 @@
 import { readFileSync } from "node:fs";
+import type { Root } from "mdast";
 import rehypeStringify from "rehype-stringify";
-import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
+import type { ComponentNode } from "./components/definition";
+import { COMPONENTS } from "./components/index";
 import { ROLE_NAMES, TYPE_FIELDS } from "./roles";
 import type { Style } from "./style";
 
-// D16: unified and remark, so later tickets can add generic directives.
+/** The component definition for a checked component node. */
+function definitionOf(node: ComponentNode) {
+  const definition = COMPONENTS.get(node.name);
+  // parseSource made this node only for a known component.
+  if (definition === undefined) throw new Error(`no component named ${node.name}`);
+  return definition;
+}
+
+// Each checked component goes to its definition's HTML renderer.
 // remark-rehype drops raw HTML by default; rejecting it is ticket #13.
-const markdownToHtml = unified().use(remarkParse).use(remarkRehype).use(rehypeStringify);
+const treeToHtml = unified()
+  .use(remarkRehype, {
+    handlers: {
+      folioComponent: (state, node: ComponentNode) =>
+        definitionOf(node).renderers.html.render(node.content, (body) => state.all({ type: "root", children: body })),
+    },
+  })
+  .use(rehypeStringify);
+
+// Component styling lives with each component's HTML renderer (src/components/).
+const COMPONENT_CSS = [...COMPONENTS.values()].map((definition) => definition.renderers.html.css).join("\n");
 
 // Base page styling. D14: it names roles only, never a raw colour, font family
 // or size. The type shorthand sets every field of one type role.
@@ -67,9 +87,9 @@ function pageRule(style: Style): string {
   return `@page { size: A4 portrait; margin: ${r["page-margin-top"]} ${r["page-margin-right"]} ${r["page-margin-bottom"]} ${r["page-margin-left"]}; }`;
 }
 
-/** Turns a Markdown document source into a complete HTML page in the given style. */
-export async function renderDocument(markdown: string, style: Style): Promise<string> {
-  const body = String(await markdownToHtml.process(markdown));
+/** Turns a checked document tree (from parseSource) into a complete HTML page in the given style. */
+export async function renderDocument(tree: Root, style: Style): Promise<string> {
+  const body = treeToHtml.stringify(await treeToHtml.run(tree));
   return `<!doctype html>
 <html>
 <head>
@@ -79,6 +99,7 @@ ${fontFaces(style)}
 ${roleVariables(style)}
 ${pageRule(style)}
 ${BASE_CSS}
+${COMPONENT_CSS}
 </style>
 </head>
 <body>

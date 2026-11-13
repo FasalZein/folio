@@ -1,0 +1,135 @@
+// T1: the command is the test seam. These tests run `folio build` as a
+// subprocess on fixture sources with named blocks (D16) and inspect only the
+// PDF text, stderr, the exit code and the output folder.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { extractText, getDocumentProxy } from "unpdf";
+
+const cli = join(import.meta.dir, "..", "src", "cli.ts");
+const fixtures = join(import.meta.dir, "fixtures", "components");
+
+const BUILD_TIMEOUT_MS = 60_000;
+
+let workDir: string;
+
+beforeAll(() => {
+  workDir = mkdtempSync(join(tmpdir(), "folio-components-"));
+});
+
+afterAll(() => {
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+/** Copies a fixture into the work folder and returns the copy's path. */
+function fixtureSource(name: string): string {
+  const source = join(workDir, `${name}.md`);
+  copyFileSync(join(fixtures, `${name}.md`), source);
+  return source;
+}
+
+function folio(...args: string[]) {
+  const run = Bun.spawnSync(["bun", cli, ...args], { stdout: "pipe", stderr: "pipe" });
+  return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
+}
+
+/** The 1-based line of the fixture that holds the marker text. */
+function lineOf(name: string, marker: string): number {
+  const lines = readFileSync(join(fixtures, `${name}.md`), "utf8").split("\n");
+  const index = lines.findIndex((line) => line.includes(marker));
+  if (index < 0) throw new Error(`marker not in fixture ${name}: ${marker}`);
+  return index + 1;
+}
+
+/** PostScript names of the fonts in a PDF (see build.test.ts for the two keys Chrome uses). */
+function embeddedFontNames(pdfPath: string): string[] {
+  const raw = readFileSync(pdfPath).toString("latin1");
+  return [...raw.matchAll(/\/(?:BaseFont|FontName)\s*\/(?:[A-Z]{6}\+)?([A-Za-z0-9_-]+)/g)].map((m) => m[1] ?? "");
+}
+
+type Pdf = Awaited<ReturnType<typeof getDocumentProxy>>;
+
+/** Returns a lookup from the start of a text run to its x position on page 1. */
+async function textX(pdf: Pdf): Promise<(start: string) => number> {
+  const { items } = await (await pdf.getPage(1)).getTextContent();
+  return (start) => {
+    const item = items.find((i) => "str" in i && i.str.startsWith(start));
+    if (item === undefined || !("transform" in item)) throw new Error(`no text run starts with: ${start}`);
+    return item.transform[4];
+  };
+}
+
+describe("callout named block", () => {
+  test(
+    "a valid callout builds and its Markdown text (emphasis, a list) is in the PDF",
+    async () => {
+      const source = fixtureSource("callout");
+
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+
+      const pdfPath = join(workDir, "callout", "callout.pdf");
+      const pdf = await getDocumentProxy(new Uint8Array(readFileSync(pdfPath)));
+      const { text } = await extractText(pdf, { mergePages: true });
+      expect(text).toContain("The south lantern is unsafe after midnight.");
+      expect(text).toContain("Close the shutter.");
+      expect(text).toContain("Log the wick length.");
+      expect(text).toContain("The invented supplier delivers oil on Tuesdays.");
+      // The block markers and the Markdown markers are not printed as text.
+      expect(text).not.toContain(":::");
+      expect(text).not.toContain("type=");
+      expect(text).not.toContain("*");
+      expect(text).not.toContain("- Close");
+      // The only emphasis in the fixture is inside the callout: Gulf's italic
+      // face reaches the PDF only when that emphasis is rendered.
+      expect(embeddedFontNames(pdfPath).some((name) => name.includes("Italic"))).toBe(true);
+      // The list is rendered as a list: each item is its own line, indented
+      // past the paragraph above it. (Chrome draws the bullets as shapes, not text.)
+      expect(text).toMatch(/^Close the shutter\.$/m);
+      expect(text).toMatch(/^Log the wick length\.$/m);
+      const x = await textX(pdf);
+      expect(x("Close the shutter.")).toBeGreaterThan(x("The south lantern"));
+      expect(x("Log the wick length.")).toBe(x("Close the shutter."));
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test("an unknown component name fails the build with the file and the line", () => {
+    const source = fixtureSource("unknown-component");
+    const line = lineOf("unknown-component", ":::calloot");
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${line}:`);
+    expect(run.stderr).toContain(`${source}:${line}: component "calloot": unknown component`);
+    expect(existsSync(join(workDir, "unknown-component"))).toBe(false);
+  });
+
+  test("an unknown attribute fails with the file, the line, the component, the field and the reason", () => {
+    const source = fixtureSource("unknown-attribute");
+    const line = lineOf("unknown-attribute", 'tone="loud"');
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${line}: component "callout", field "tone": unknown field`);
+    expect(existsSync(join(workDir, "unknown-attribute"))).toBe(false);
+  });
+
+  test("a wrong attribute value fails with the file, the line, the component, the field and the reason", () => {
+    const source = fixtureSource("wrong-value");
+    const line = lineOf("wrong-value", 'type="danger"');
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${line}: component "callout", field "type": "danger" is not allowed`);
+    // The reason lists the allowed values from the ticket's fixed set.
+    expect(run.stderr).toContain("note");
+    expect(run.stderr).toContain("warning");
+    expect(existsSync(join(workDir, "wrong-value"))).toBe(false);
+  });
+});
