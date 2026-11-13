@@ -22,8 +22,8 @@
     "ink": "#172024",
     "muted": "#59646a",
     "line": "#d6dddd",
-    "card": "#f0eee9",
-    "tile": "#c6e6e4",
+    "card": "#ffffff",
+    "tile": "#b4e4dc",
     "panel": "#0d4f5b",
     "panel-ink": "#ffffff",
     "panel-muted": "#a7ccd1",
@@ -39,17 +39,17 @@
     "evidence-contradicted": "#b02a20",
     "display": {
       "family": "Hanken Grotesk",
-      "size": "3.5rem",
-      "weight": 350,
-      "line-height": 1.04,
+      "size": "4.5rem",
+      "weight": 400,
+      "line-height": 1,
       "tracking": "-0.03em"
     },
     "title": {
       "family": "Hanken Grotesk",
-      "size": "2.25rem",
-      "weight": 350,
-      "line-height": 1.1,
-      "tracking": "-0.025em"
+      "size": "2.75rem",
+      "weight": 400,
+      "line-height": 1.06,
+      "tracking": "-0.03em"
     },
     "heading": {
       "family": "Hanken Grotesk",
@@ -74,8 +74,8 @@
     },
     "number": {
       "family": "Hanken Grotesk",
-      "size": "2.25rem",
-      "weight": 350,
+      "size": "4rem",
+      "weight": 400,
       "line-height": 1,
       "tracking": "-0.03em"
     },
@@ -88,9 +88,9 @@
     "space-6": "2rem",
     "space-7": "3rem",
     "space-8": "4rem",
-    "radius-card": "12px",
-    "radius-chip": "4px",
-    "line-weight": "1px",
+    "radius-card": "20px",
+    "radius-chip": "999px",
+    "line-weight": "2px",
     "grid-columns": 12,
     "grid-gutter": "1.5rem",
     "page-margin-top": "14mm",
