@@ -6,36 +6,59 @@ import { FolioError } from "./errors";
 
 const USAGE = "usage: folio build <source.md> [--style <name or path>]\n       folio describe [<component>]";
 
-async function main(argv: string[]): Promise<number> {
+/** Every form in USAGE has a command word and at most one more word. */
+const MAX_WORDS = 2;
+
+type Command =
+  | { name: "describe"; component: string | undefined }
+  | { name: "build"; source: string; style: string | undefined };
+
+/**
+ * The words and the --style value, or undefined when the arguments break the
+ * USAGE syntax: an unknown option, an option with no value, or more than two words.
+ */
+function readArguments(argv: string[]): { words: string[]; style: string | undefined } | undefined {
   let parsed;
   try {
     // The style comes from front matter (D18); --style overrides it.
     parsed = parseArgs({ args: argv, allowPositionals: true, options: { style: { type: "string" } } });
   } catch {
-    console.error(USAGE);
-    return 2;
+    return undefined;
   }
-  const [command, argument, ...rest] = parsed.positionals;
-  const describes = command === "describe" && parsed.values.style === undefined;
-  const builds = command === "build" && argument !== undefined;
-  if (!(describes || builds) || rest.length > 0) {
+  if (parsed.positionals.length > MAX_WORDS) return undefined;
+  return { words: parsed.positionals, style: parsed.values.style };
+}
+
+/** The command that the arguments ask for, or undefined when they do not match USAGE. */
+function parseCommand(argv: string[]): Command | undefined {
+  const read = readArguments(argv);
+  if (read === undefined) return undefined;
+  const { words: [command, argument], style } = read;
+  if (command === "describe") return style === undefined ? { name: "describe", component: argument } : undefined;
+  if (command === "build") return argument === undefined ? undefined : { name: "build", source: argument, style };
+  return undefined;
+}
+
+/** Runs a command and returns what it prints on success. */
+async function run(command: Command): Promise<string> {
+  if (command.name === "build") return build(command.source, command.style);
+  return command.component === undefined ? describeAll() : describeComponent(command.component);
+}
+
+async function main(argv: string[]): Promise<number> {
+  const command = parseCommand(argv);
+  if (command === undefined) {
     console.error(USAGE);
     return 2;
   }
   try {
-    if (describes) {
-      console.log(argument === undefined ? describeAll() : describeComponent(argument));
-    } else if (argument !== undefined) {
-      console.log(await build(argument, parsed.values.style));
-    }
+    console.log(await run(command));
     return 0;
   } catch (error) {
-    if (error instanceof FolioError) {
-      // One line per problem; a component check can report several.
-      for (const line of error.message.split("\n")) console.error(`folio: ${line}`);
-      return 1;
-    }
-    throw error;
+    if (!(error instanceof FolioError)) throw error;
+    // One line per problem; a component check can report several.
+    for (const line of error.message.split("\n")) console.error(`folio: ${line}`);
+    return 1;
   }
 }
 

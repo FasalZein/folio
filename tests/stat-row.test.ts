@@ -2,7 +2,7 @@
 // subprocess on fixture sources with a fenced stat row (D16) and inspect only
 // the PDF text, stderr, the exit code and the output folder.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
@@ -81,6 +81,19 @@ describe("stat row fenced block", () => {
     expect(run.exitCode).toBe(1);
     expect(run.stderr).toContain(`${source}:${line}: component "stat-row": `);
     expect(existsSync(join(workDir, "stat-row-bad-body"))).toBe(false);
+  });
+
+  test("a body that is a list, not named fields, fails with the file, the block's line and the field names", () => {
+    const source = join(workDir, "stat-row-list-body.md");
+    // The items, written without their "items:" field.
+    writeFileSync(source, readFileSync(join(fixtures, "stat-row.md"), "utf8").replace(/^items:\n/m, ""));
+    const line = lineOf("stat-row", "```stat-row");
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${line}: component "stat-row": the body must be fields, one "name: value" per line (fields: items)`);
+    expect(existsSync(join(workDir, "stat-row-list-body"))).toBe(false);
   });
 
   test("a missing required field fails with the file, the line, the component, the field and the reason", () => {

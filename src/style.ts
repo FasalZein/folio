@@ -38,7 +38,8 @@ function isObject(value: unknown): value is Json {
  * folder. A relative path resolves against baseDir.
  */
 function styleFilePath(ref: string, baseDir: string): string {
-  const isPath = ref.includes("/") || ref.includes("\\") || ref.endsWith(".json");
+  // A slash, a backslash or a .json ending makes the reference a path.
+  const isPath = /[/\\]|\.json$/.test(ref);
   const path = isPath ? resolve(baseDir, ref) : join(SHIPPED_STYLES, ref, STYLE_FILE);
   const file = existsSync(path) && statSync(path).isDirectory() ? join(path, STYLE_FILE) : path;
   if (!existsSync(file)) throw new StyleError(`style not found: ${ref}`);

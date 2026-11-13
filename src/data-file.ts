@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { isMap, LineCounter, parseDocument, type ScalarTag } from "yaml";
+import { isMap, LineCounter, parseDocument, type ScalarTag, type YAMLError } from "yaml";
 import { FolioError } from "./errors";
 import { FrontMatterError } from "./front-matter";
 
@@ -47,12 +47,15 @@ export function loadDataFile(ref: string, baseDir: string, at: { file: string; l
   const lineCounter = new LineCounter();
   const doc = parseDocument(readFileSync(path, "utf8"), { schema: "failsafe", lineCounter });
   const [error] = doc.errors;
-  if (error !== undefined) {
-    const message = (error.message.split("\n")[0] ?? "").replace(/ at line \d+, column \d+:$/, "");
-    throw new DataFileError(`${path}:${error.linePos?.[0].line ?? 1}: data file: not valid YAML: ${message}`);
-  }
+  if (error !== undefined) throw notValidYaml(path, error);
   if (!isMap(doc.contents)) throw new DataFileError(`${path}:1: data file: must be keys, one "key: value" per line`);
   return { ref, values: doc.toJS() as Record<string, unknown> };
+}
+
+/** A YAML parse error as one line: the data file, the error's line, and the parser's reason without its position. */
+function notValidYaml(path: string, error: YAMLError): DataFileError {
+  const message = (error.message.split("\n")[0] ?? "").replace(/ at line \d+, column \d+:$/, "");
+  return new DataFileError(`${path}:${error.linePos?.[0].line ?? 1}: data file: not valid YAML: ${message}`);
 }
 
 /** A key's value as written, or the reason it has none. */
@@ -66,18 +69,22 @@ export type Lookup = { ok: true; value: string } | { ok: false; reason: string }
 export function lookupKey(data: DataFile | undefined, key: string): Lookup {
   const named = `data key "${key}"`;
   if (data === undefined) return { ok: false, reason: `${named}: the source names no data file (add "data: <path>" to the front matter)` };
-  const steps = key.split(".");
-  if (key === "" || steps.some((step) => step === "" || /\s/.test(step))) {
-    return { ok: false, reason: `${named}: not a key (write names joined by dots, such as season.nights)` };
-  }
-  let value: unknown = data.values;
-  for (const step of steps) {
-    value = Array.isArray(value) ? (/^\d+$/.test(step) ? value[Number(step)] : undefined) : isRecord(value) && Object.hasOwn(value, step) ? value[step] : undefined;
-    if (value === undefined) return { ok: false, reason: `${named}: not found in data file ${data.ref}` };
-  }
+  if (!KEY_PATTERN.test(key)) return { ok: false, reason: `${named}: not a key (write names joined by dots, such as season.nights)` };
+  // A step that finds nothing gives undefined, and every later step keeps it.
+  const value = key.split(".").reduce<unknown>(childOf, data.values);
+  if (value === undefined) return { ok: false, reason: `${named}: not found in data file ${data.ref}` };
   if (typeof value !== "string") return { ok: false, reason: `${named}: holds a group of values in data file ${data.ref}, not one value` };
   if (value === "") return { ok: false, reason: `${named}: has no value in data file ${data.ref}` };
   return { ok: true, value };
+}
+
+/** One or more names joined by dots; a name is not empty and holds no white space. */
+const KEY_PATTERN = /^[^.\s]+(?:\.[^.\s]+)*$/;
+
+/** One step down from a value: a list item by whole number, or a key of a group. */
+function childOf(value: unknown, step: string): unknown {
+  if (Array.isArray(value)) return /^\d+$/.test(step) ? value[Number(step)] : undefined;
+  return isRecord(value) && Object.hasOwn(value, step) ? value[step] : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
