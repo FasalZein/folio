@@ -74,15 +74,18 @@ async function printedHeaders(pdf: PdfDocument, marginTopPt: number): Promise<st
  */
 export async function runningHeaderStep(page: Page, enabled: boolean): Promise<PrintStep | undefined> {
   if (!enabled) return undefined;
+  // Stryker disable next-line all: the $$eval function runs in Chrome, which lacks Stryker's mutant switch.
   const sections = await page.$$eval(`[${SECTION_ATTRIBUTE}]`, (headings, name) => headings.map((h) => ({ id: h.id, title: h.getAttribute(name) ?? "" })), SECTION_ATTRIBUTE);
   const links = sections.map((s) => `<a href="#${s.id}"></a>`).join("");
   // The section ids are "section-n" (src/contents.ts), safe inside an attribute.
+  // Stryker disable all: the $eval functions run in Chrome, which lacks Stryker's mutant switch.
   await page.$eval("body", (body, html) => body.insertAdjacentHTML("beforeend", html), `<div hidden>${links}</div><div id="${PROBE_ID}" style="height: var(--page-margin-top)"></div>`);
   const marginTopPx = await page.$eval(`#${PROBE_ID}`, (probe) => {
     const height = probe.getBoundingClientRect().height;
     probe.remove();
     return height;
   });
+  // Stryker restore all
   const style = await page.addStyleTag({ content: counterStyle([]) });
   const marginTopPt = marginTopPx * PT_PER_CSS_PX;
   return {
@@ -92,6 +95,7 @@ export async function runningHeaderStep(page: Page, enabled: boolean): Promise<P
       const printed = await printedHeaders(pdf, marginTopPt);
       if (titles.every((title, i) => letters(title) === printed[i])) return undefined;
       const css = counterStyle(titles);
+      // Stryker disable next-line all: the evaluate function runs in Chrome, which lacks Stryker's mutant switch.
       return () => style.evaluate((element, text) => void (element.textContent = text), css);
     },
     unsettled: (passes) => new RunningHeaderError(`the page headers did not show their section titles after ${passes} passes`),

@@ -149,6 +149,7 @@ export async function measureLayout(html: string, type: DocumentType, style: Sty
  * measurement before it would be wrong.
  */
 export async function measureFixedPages(page: Page, frame: FixedPageFrame): Promise<FixedPage[]> {
+  // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
   return page.evaluate(
     async ({ frame, blockNames, lineAttribute, componentAttribute, regionAttribute }) => {
       const { document, getComputedStyle } = globalThis as unknown as BrowserGlobals;
@@ -255,4 +256,5 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
     },
     { frame, blockNames: BLOCK_NAMES, lineAttribute: SOURCE_LINE_ATTRIBUTE, componentAttribute: COMPONENT_ATTRIBUTE, regionAttribute: REGION_ATTRIBUTE },
   );
+  // Stryker restore all
 }
