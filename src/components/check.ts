@@ -37,11 +37,18 @@ export function checkFields<S extends Schema>(definition: ComponentDefinition<S>
   const values = checkRecord(definition.schema, raw, [], data, (path, reason) =>
     problems.push({ component: definition.name, field: fieldName(path), path, reason }),
   );
+  if (problems.length > 0) return { ok: false, problems };
   // Every schema field was checked against its rule.
-  return problems.length > 0 ? { ok: false, problems } : { ok: true, values: values as FieldValues<S> };
+  const checked = values as FieldValues<S>;
+  const crossField = definition.check?.(checked) ?? [];
+  if (crossField.length > 0) return { ok: false, problems: crossField.map(({ path, reason }) => ({ component: definition.name, field: fieldName(path), path, reason })) };
+  return { ok: true, values: checked };
 }
 
 type Report = (path: FieldPath, reason: string) => void;
+
+/** YYYY-MM with a month from 01 to 12 (D79). */
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 function checkRecord(rules: { readonly [field: string]: Field }, raw: Readonly<Record<string, unknown>>, at: FieldPath, data: DataFile | undefined, report: Report): Record<string, unknown> {
   const known = Object.keys(rules);
@@ -88,6 +95,24 @@ function checkValue(rule: Field, value: unknown, path: FieldPath, data: DataFile
       if (typeof value === "boolean") return value;
       report(path, `${JSON.stringify(value)} is not true or false (write true or false, without quotes)`);
       return undefined;
+    case "month":
+      if (typeof value === "string" && MONTH.test(value)) return value;
+      report(path, `${JSON.stringify(value)} is not a month (${expected(rule)})`);
+      return undefined;
+    case "text-list": {
+      if (!Array.isArray(value)) {
+        report(path, `${JSON.stringify(value)} is not a list (${expected(rule)})`);
+        return undefined;
+      }
+      if (rule.required && value.length === 0) {
+        report(path, `needs at least one line (${expected(rule)})`);
+        return undefined;
+      }
+      const bad = value.findIndex((line: unknown) => typeof line !== "string" || line === "");
+      if (bad < 0) return value as string[];
+      report([...path, bad], `${JSON.stringify(value[bad])} is not a line of text (${expected(rule)})`);
+      return undefined;
+    }
     case "list": {
       if (!Array.isArray(value)) {
         report(path, `${JSON.stringify(value)} is not a list (${expected(rule)})`);
@@ -124,6 +149,10 @@ function expected(rule: Field | ItemField): string {
       return "text";
     case "flag":
       return "true or false";
+    case "month":
+      return 'a month written YYYY-MM, such as "2027-01"';
+    case "text-list":
+      return 'a list of text lines, such as ["Post the roles", "Interview"]';
     case "list":
       return `a list of items with the fields: ${Object.keys(rule.item).join(", ")}`;
   }

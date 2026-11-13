@@ -16,14 +16,14 @@ import type { Style } from "./style";
  * build check leaves no output folder, and leaves the outputs of an earlier
  * build as they were.
  * A deck also has its PowerPoint file (pptx), written beside the PDF.
- * Returns the PDF path in the output folder.
+ * Returns the PDF path in the output folder. file is the source path, for build check problems.
  */
-export async function writeOutputs(html: string, outputDir: string, name: string, type: DocumentType, style: Style, pptx: PowerPointOutput | undefined): Promise<string> {
+export async function writeOutputs(html: string, outputDir: string, name: string, type: DocumentType, style: Style, pptx: PowerPointOutput | undefined, file: string): Promise<string> {
   const stage = mkdtempSync(join(tmpdir(), "folio-build-"));
   try {
     const stagedPdf = join(stage, `${name}.pdf`);
     await printPdf(html, stagedPdf, type);
-    await checkPdf(new Uint8Array(readFileSync(stagedPdf)), type, style, await measureLayout(html, type, style), pptx);
+    await checkPdf(new Uint8Array(readFileSync(stagedPdf)), type, style, await measureLayout(html, type, style, file), pptx);
     const images = await writePageImages(stagedPdf, stage, name);
 
     mkdirSync(outputDir, { recursive: true });

@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { FIXED_COLOUR_ROLES, type DeckTheme, type DeckWriter, type EmbeddedFont, type LayoutSpec, type SlideParagraph, type TextPlaceholder, type TextRun, type ThemeFont } from "./deck-writer";
 import { FolioError } from "./errors";
 import { embeddingForbidden } from "./font-file";
+import { timelineDiagram } from "./components/timeline";
+import { diagramTexts } from "./diagram";
 import { createPptxTsWriter } from "./pptx-ts-writer";
 import { predictLines, type TextBox, type TextBoxLines } from "./text-fit";
 import { regionsOf, STAGE, type GridBox, type Region, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
@@ -261,6 +263,8 @@ function blockParagraphs(node: Nodes, variants: ComponentVariants): string[] {
     case "folioComponent":
       if (node.content.body.length > 0) return node.content.body.flatMap(inner);
       if (node.name === "stat-row") return statRowLines((node.content.fields as { items: StatItem[] }).items, variants.get(node.name));
+      // A diagram's text in the reading order that its HTML drawing prints (D66): until native diagrams, plain lines.
+      if (node.name === "timeline") return diagramTexts(timelineDiagram(node.content.fields as Parameters<typeof timelineDiagram>[0])).map((text) => text.text);
       return fieldLines(node.content.fields);
     case "table":
       return node.children.map((row) => row.children.map(inlineText).join(" "));

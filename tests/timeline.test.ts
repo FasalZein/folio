@@ -1,0 +1,181 @@
+// T1: the command is the test seam. These tests run `folio build` and
+// `folio describe` as subprocesses on timeline fixtures (#32, D66, D79) and
+// inspect only the PDF text, the page images, stderr, the exit code and the
+// output folder.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { extractText, getDocumentProxy } from "unpdf";
+import { decodePng } from "./reference-image";
+
+const cli = join(import.meta.dir, "..", "src", "cli.ts");
+const fixtures = join(import.meta.dir, "fixtures", "timeline");
+const gulfStyle = join(import.meta.dir, "..", "styles", "gulf", "style.json");
+
+const BUILD_TIMEOUT_MS = 60_000;
+
+let workDir: string;
+
+beforeAll(() => {
+  workDir = mkdtempSync(join(tmpdir(), "folio-timeline-"));
+});
+
+afterAll(() => {
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+function fixtureSource(name: string): string {
+  const source = join(workDir, `${name}.md`);
+  copyFileSync(join(fixtures, `${name}.md`), source);
+  return source;
+}
+
+function folio(...args: string[]) {
+  const run = Bun.spawnSync(["bun", cli, ...args], { stdout: "pipe", stderr: "pipe" });
+  return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
+}
+
+/** The 1-based line of the fixture that holds the marker text; from is a line to search after. */
+function lineOf(name: string, marker: string, from = 0): number {
+  const lines = readFileSync(join(fixtures, `${name}.md`), "utf8").split("\n");
+  const index = lines.findIndex((line, i) => i >= from && line.includes(marker));
+  if (index < 0) throw new Error(`marker not in fixture ${name}: ${marker}`);
+  return index + 1;
+}
+
+async function pdfText(path: string): Promise<string> {
+  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(path)));
+  return (await extractText(pdf, { mergePages: true })).text.replace(/\s+/g, " ");
+}
+
+// The five-phases fixture: every phase name and item line, and the quarter labels of its date grid (D79).
+const PHASES = ["Hire 12 nurses", "Evening slots at North Bay", "Harbour and Old Town", "Telehealth triage line", "Board review"];
+const ITEMS = ["Post the roles", "Interview"];
+const QUARTERS = ["Q1", "Q2", "Q3", "Q4"];
+
+const PX_PER_MM = 150 / 25.4;
+const MM_PER_A4_WIDTH = 210;
+
+/** An sRGB colour "#rrggbb" as three numbers. */
+const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const near = (a: number[], b: number[], by: number) => a.every((v, i) => Math.abs(v - b[i]!) <= by);
+
+describe("timeline", () => {
+  test(
+    "five phases build in Gulf on an A4 page, with every phase name, item and date label in the PDF text",
+    async () => {
+      const source = fixtureSource("five-phases");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const text = await pdfText(join(workDir, "five-phases", "five-phases.pdf"));
+      for (const words of [...PHASES, ...ITEMS, ...QUARTERS]) expect(text).toContain(words);
+      // The phases cross no year, so the labels name no year.
+      expect(text).not.toContain("Q1 2027");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "the drawn timeline is as wide as its region, the column between the page margins, to the nearest pixel of the page image",
+    () => {
+      const source = fixtureSource("five-phases");
+      expect(folio("build", source).exitCode).toBe(0);
+      const image = decodePng(join(workDir, "five-phases", "five-phases-page-1.png"));
+      const roles = (JSON.parse(readFileSync(gulfStyle, "utf8")) as { roles: Record<string, string> }).roles;
+      const mm = (role: string) => Number(/^([\d.]+)mm$/.exec(roles[role]!)![1]);
+      const left = mm("page-margin-left") * PX_PER_MM;
+      const right = (MM_PER_A4_WIDTH - mm("page-margin-right")) * PX_PER_MM;
+
+      // The timeline's band: the pixel rows that hold a pill (tile or panel colour).
+      const paper = rgbOf(roles.paper!);
+      const pills = [rgbOf(roles.tile!), rgbOf(roles.panel!)];
+      const pixel = (x: number, y: number) => [0, 1, 2].map((c) => image.rgba[(y * image.width + x) * 4 + c]!);
+      let minX = image.width;
+      let maxX = -1;
+      let bandRows = 0;
+      for (let y = 0; y < image.height; y++) {
+        let row = false;
+        for (let x = 0; x < image.width && !row; x++) row = pills.some((p) => near(pixel(x, y), p, 6));
+        if (!row) continue;
+        bandRows++;
+        for (let x = 0; x < image.width; x++) {
+          if (near(pixel(x, y), paper, 16)) continue;
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x);
+        }
+      }
+      expect(bandRows).toBeGreaterThan(0);
+      expect(Math.abs(minX - left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(maxX + 1 - right)).toBeLessThanOrEqual(1);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a timeline whose rows are too short for text at the smallest type role fails the build with file, line and component",
+    () => {
+      const source = fixtureSource("too-many-phases");
+      const run = folio("build", source);
+      expect(run.exitCode).not.toBe(0);
+      expect(run.stderr).toMatch(
+        new RegExp(`build check "diagram text" failed: ${source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:${lineOf("too-many-phases", "\`\`\`timeline")}: component "timeline": text "Phase 1" is [\\d.]+ px, smaller than the smallest type role "label" \\([\\d.]+ px\\)`),
+      );
+      expect(existsSync(join(workDir, "too-many-phases"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  const fieldErrors = [
+    { name: "ends-before-start", marker: "end: 2027-02", field: "phases[1].end", reason: "the phase ends in 2027-02, before it starts in 2027-05" },
+    // A missing field points at the list item that should hold it.
+    { name: "missing-field", marker: "- name: Evening slots", field: "phases[1].start", reason: 'missing (a month written YYYY-MM, such as "2027-01")' },
+    { name: "bad-month", marker: "start: 2027-13", field: "phases[0].start", reason: '"2027-13" is not a month (a month written YYYY-MM, such as "2027-01")' },
+    { name: "two-current", marker: "current: true", field: "phases[1].current", reason: 'only one phase can be current, and phases[0] ("Hire 12 nurses") is current already', after: "- name: Evening slots" },
+  ] as const;
+
+  for (const error of fieldErrors) {
+    test(`${error.name}: the build fails with file, line, component, field and reason`, () => {
+      const source = fixtureSource(error.name);
+      const run = folio("build", source);
+      expect(run.exitCode).not.toBe(0);
+      const from = "after" in error ? lineOf(error.name, error.after) : 0;
+      expect(run.stderr).toBe(`folio: ${source}:${lineOf(error.name, error.marker, from)}: component "timeline", field "${error.field}": ${error.reason}\n`);
+      expect(existsSync(join(workDir, error.name))).toBe(false);
+    });
+  }
+
+  test(
+    "a deck slide with a timeline builds: the PowerPoint file holds it as plain text in the PDF text order, and the labels add the year when the phases cross one",
+    async () => {
+      const source = fixtureSource("deck");
+      const run = folio("build", source);
+      expect(run.stderr).toBe(`folio: ${source}:${lineOf("deck", "\`\`\`timeline")}: slide 1: region "statement": the PowerPoint file holds this timeline as plain text\n`);
+      expect(run.exitCode).toBe(0);
+      expect(existsSync(join(workDir, "deck", "deck.pptx"))).toBe(true);
+      const text = await pdfText(join(workDir, "deck", "deck.pdf"));
+      for (const words of ["Q1 2027", "Q4 2027", "Q1 2028", "Hire 12 nurses", "Evening slots", "Board review"]) expect(text).toContain(words);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test("folio describe documents the timeline: its phase fields, the month form and the items", () => {
+    const run = folio("describe", "timeline");
+    expect(run.stderr).toBe("");
+    expect(run.exitCode).toBe(0);
+    for (const line of [
+      "form: fenced block",
+      "  phases: list, required, each item has:",
+      "    name: text, required",
+      "    start: month, required, written YYYY-MM",
+      "    end: month, required, written YYYY-MM",
+      "    current: flag, optional, true or false",
+      "    items: text-list, optional, one line of text per entry",
+      "variants: plain",
+      "```timeline",
+    ]) {
+      expect(run.stdout).toContain(line);
+    }
+  });
+});

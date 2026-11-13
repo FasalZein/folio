@@ -14,8 +14,14 @@ export type TextField = { readonly kind: "text"; readonly required: boolean };
 /** A field whose value is true or false: a YAML yes/no value in a fenced body. */
 export type FlagField = { readonly kind: "flag"; readonly required: boolean };
 
+/** D79: a field whose value is a month, written YYYY-MM ("2027-01"). The checked value keeps that text. */
+export type MonthField = { readonly kind: "month"; readonly required: boolean };
+
+/** D79: a field whose value is a list of text lines. A required one needs at least one line; no line may be empty. */
+export type TextListField = { readonly kind: "text-list"; readonly required: boolean };
+
 /** A field that can sit inside a list item. */
-export type ItemField = ChoiceField | TextField | FlagField;
+export type ItemField = ChoiceField | TextField | FlagField | MonthField | TextListField;
 
 /**
  * A field whose value is a list of items, each with the same fields. A
@@ -35,9 +41,13 @@ type FieldValue<F extends Field> = F extends ChoiceField
     ? string
     : F extends FlagField
       ? boolean
-      : F extends ListField
-      ? Array<FieldValues<F["item"]>>
-      : never;
+      : F extends MonthField
+        ? string
+        : F extends TextListField
+          ? string[]
+          : F extends ListField
+            ? Array<FieldValues<F["item"]>>
+            : never;
 
 /** Field values that passed the schema check. */
 export type FieldValues<S extends Schema> = {
@@ -101,7 +111,16 @@ export type ComponentDefinition<S extends Schema, V extends string = string> = F
    */
   variantHelp?: { readonly [K in NoInfer<V>]: string };
   renderers: { html: HtmlRenderer<S, V> };
+  /**
+   * D17: the rules that tie fields together (a phase that ends before it
+   * starts), checked after every field passed its own rule. Each problem names
+   * the field at fault by its path, so the source form can give its line.
+   */
+  check?: (fields: NoInfer<FieldValues<S>>) => readonly FieldProblem[];
 };
+
+/** A problem that a component's own check finds in checked fields. */
+export type FieldProblem = { readonly path: readonly (string | number)[]; readonly reason: string };
 
 /** Keeps the schema's literal values and the variant names so that renderers see exact types. */
 export function defineComponent<const S extends Schema, const V extends string>(definition: ComponentDefinition<S, V>): ComponentDefinition<S, V> {
