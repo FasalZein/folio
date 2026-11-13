@@ -5,6 +5,7 @@ import type { MarkdownBody } from "./components/definition";
 import type { DataFile } from "./data-file";
 import { rejectNotes } from "./notes";
 import { rejectCovers } from "./components/cover";
+import { contents } from "./components/contents";
 import { findRawHtml } from "./raw-html";
 import { findAddressProblems } from "./source-addresses";
 import { isSlideLayoutName, regionsOf, SLIDE_LAYOUT_NAMES, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
@@ -112,10 +113,19 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
       }
       if (slide.regions.has(name)) reportOnSlide(slide, lineOf(node), `region "${name}" is filled twice`);
       checkNoAttributes(node, `region "${name}"`, (reason) => reportOnSlide(slide, lineOf(node), reason));
+      const closing = regionClosing(node, markdown);
+      if (!closing.closed) {
+        // Its body holds the lines after the missing closing line, so it is not checked.
+        reportOnSlide(slide, lineOf(node), `region "${name}" is not closed: a region ends with its own ${closing.fence} line`);
+        slide.regions.set(name, { name, line: lineOf(node), body: node.children });
+        continue;
+      }
       // D63: notes print at the end of a flow document; a slide region takes none.
       structure.push(...rejectNotes(node, markdown, file, "deck"));
       // D22, D24: a cover is a page of a flow document; a slide takes none.
       structure.push(...rejectCovers(node, file, "deck"));
+      // D19: slides are not derived from a document, so a deck has no sections to list.
+      structure.push(...rejectContents(node, file));
       const titleRegion = TITLE_ROLES.has(regionsOf(slide.layout).find(([region]) => region === name)?.[1].role ?? "body");
       const checked = checkComponents(node, markdown, file, data, { titleRegion });
       components.problems.push(...checked.problems, ...checkGrids(node, file));
@@ -173,6 +183,51 @@ function finishSlide(draft: Draft, report: ReportOnSlide): Slide[] {
   }
   // Every region name above came from this slide's layout.
   return [{ layout, number: draft.number, line: draft.line, regions, notes: draft.notes } as Slide];
+}
+
+/**
+ * #48: a region is closed only by its own closing line, as a named block is
+ * (#47, isClosed and tookClosingLine in src/components/named-block.ts, which
+ * check the blocks inside a region but not the region). The parser ends an
+ * open region at the end of the file and takes every later line into it, the
+ * next region and slide included, so the tree alone cannot tell. The source
+ * can: a closed block's last line is a fence of at least as many colons as its
+ * opening line, and that line starts after its last child ends. When the
+ * region's last child is an open block and the region's closing line has
+ * enough colons to close it, that line was written for the region's next
+ * block: the region took it, so the region is the one left open.
+ */
+function regionClosing(node: ContainerDirective, markdown: string): { closed: boolean; fence: string } {
+  const own = blockClosing(node, markdown);
+  const last = node.children.at(-1);
+  if (!own.closed || last?.type !== "containerDirective") return own;
+  const inner = blockClosing(last, markdown);
+  return { closed: inner.closed || own.lastLine.length < inner.fence.length, fence: own.fence };
+}
+
+/** Whether a block's own source ends with its closing line, its opening fence, and its last line. */
+function blockClosing(node: ContainerDirective, markdown: string): { closed: boolean; fence: string; lastLine: string } {
+  const end = node.position?.end.offset ?? 0;
+  const lines = markdown.slice(node.position?.start.offset ?? 0, end).split("\n");
+  const fence = /^\s*(:+)/.exec(lines[0] ?? "")?.[1] ?? ":::";
+  const written = lines.at(-1) ?? "";
+  const lastLine = written.trim();
+  const lastChildEnd = node.children.at(-1)?.position?.end.offset ?? 0;
+  const closed = lines.length > 1 && lastChildEnd <= end - written.length && /^:+$/.test(lastLine) && lastLine.length >= fence.length;
+  return { closed, fence, lastLine };
+}
+
+/** Each contents block below node, on its line: a deck has no contents list. */
+function rejectContents(node: ContainerDirective, file: string): ReferenceProblem[] {
+  const found: ReferenceProblem[] = [];
+  const visit = (child: RootContent) => {
+    if (child.type === "code" && child.lang === contents.name) {
+      found.push({ file, line: lineOf(child), reason: `component "${contents.name}": a deck has no contents list; a contents list is for flow documents such as a report` });
+    }
+    if ("children" in child) for (const inner of child.children) visit(inner);
+  };
+  for (const child of node.children) visit(child);
+  return found;
 }
 
 /** A region or notes block takes no {attributes} and no [label]. */

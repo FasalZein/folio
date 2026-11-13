@@ -282,4 +282,34 @@ describe("deck", () => {
     ]);
     expect(existsSync(join(workDir, "structure-errors", "structure-errors"))).toBe(false);
   });
+
+  // #48: a region is closed only by its own closing line (as a named block is,
+  // #47). The parser takes the next region, or the end of the file, into an
+  // open one, so the error names the open region on its opening line.
+  test("a region with no closing line before the next region fails on its opening line as not closed; nothing is written", () => {
+    const source = fixtureSource("unclosed-region");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const line = lineOf("unclosed-region", ":::title");
+    expect(run.stderr).toBe(`folio: ${source}:${line}: slide 1: region "title" is not closed: a region ends with its own ::: line\n`);
+    expect(existsSync(join(workDir, "unclosed-region", "unclosed-region"))).toBe(false);
+  });
+
+  test("a region left open at the end of the file fails on its opening line as not closed; nothing is written", () => {
+    const source = fixtureSource("open-at-end");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const line = lineOf("open-at-end", ":::statement");
+    expect(run.stderr).toBe(`folio: ${source}:${line}: slide 2: region "statement" is not closed: a region ends with its own ::: line\n`);
+    expect(existsSync(join(workDir, "open-at-end", "open-at-end"))).toBe(false);
+  });
+
+  test("a contents block in a deck fails on its line: a deck has no contents list; nothing is written", () => {
+    const source = fixtureSource("contents-in-deck");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const line = lineOf("contents-in-deck", "```contents");
+    expect(run.stderr).toBe(`folio: ${source}:${line}: component "contents": a deck has no contents list; a contents list is for flow documents such as a report\n`);
+    expect(existsSync(join(workDir, "contents-in-deck", "contents-in-deck"))).toBe(false);
+  });
 });
