@@ -7,7 +7,8 @@ import type { Element, Root as HtmlRoot, RootContent as HtmlContent } from "hast
 import type { ComponentNode } from "./components/definition";
 import { COMPONENTS } from "./components/index";
 import type { FrontMatter } from "./front-matter";
-import { furnitureCss } from "./furniture";
+import { COVER_CLASS } from "./components/cover";
+import { furnitureCss, NO_FURNITURE_CSS } from "./furniture";
 import { ROLE_NAMES, TYPE_FIELDS } from "./roles";
 import { markComponent, markSourceLines } from "./source-marks";
 import type { Style } from "./style";
@@ -147,7 +148,19 @@ function pageRule(style: Style, frontMatter: FrontMatter): string {
   return `@page {
 size: ${type.pageSize.widthMm}mm ${type.pageSize.heightMm}mm; margin: ${r["page-margin-top"]} ${r["page-margin-right"]} ${r["page-margin-bottom"]} ${r["page-margin-left"]}; background: var(--paper);
 ${furnitureCss(type.furniture, frontMatter)}
-}`;
+}
+${coverPageRule(style, frontMatter)}`;
+}
+
+// Ticket #31 (D22, D23): the cover is a fixed full page of a flow document,
+// on a named page with no running header, footer or page number. It is as
+// tall as the page's content area, written in as values like the @page rule.
+function coverPageRule(style: Style, frontMatter: FrontMatter): string {
+  const r = style.roles;
+  return `@page ${COVER_CLASS} {
+${NO_FURNITURE_CSS}
+}
+.${COVER_CLASS} { box-sizing: border-box; height: calc(${frontMatter.type.pageSize.heightMm}mm - ${r["page-margin-top"]} - ${r["page-margin-bottom"]}); }`;
 }
 
 // Ticket #17: in a browser window the HTML file shows the page as a paper

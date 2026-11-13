@@ -1,4 +1,5 @@
 import { chromium, type Page } from "playwright";
+import { COVER_CLASS } from "./components/cover";
 import { loadDocument } from "./offline-page";
 import type { DocumentType } from "./document-types";
 import { COMPONENT_ATTRIBUTE, REGION_ATTRIBUTE, SLIDE_ATTRIBUTE, SOURCE_LINE_ATTRIBUTE } from "./source-marks";
@@ -40,7 +41,8 @@ export type FixedPage = {
 export type FixedPageUnit = "page" | "slide";
 
 /** What the build checks know about the page layout: flow pages are not measured. */
-export type PageLayout = { model: "flow" } | { model: "fixed"; unit: FixedPageUnit; pages: FixedPage[] };
+/** A flow document is not measured, except its fixed full pages (D22): the cover (#31). */
+export type PageLayout = { model: "flow"; pages: FixedPage[] } | { model: "fixed"; unit: FixedPageUnit; pages: FixedPage[] };
 
 /**
  * The fixed pages of a document: every element that matches pageRoots holds
@@ -89,6 +91,8 @@ type BrowserGlobals = {
 // slide its own page root (src/deck-render.ts).
 const ONE_PAGE_ROOT = "body";
 const SLIDE_ROOTS = `[${SLIDE_ATTRIBUTE}]`;
+// A flow document measures only its cover pages.
+const COVER_ROOTS = `.${COVER_CLASS}`;
 
 // What an author calls the HTML that a Markdown node becomes. Inline nodes
 // (emphasis, links) are left out: their paragraph is named instead.
@@ -119,7 +123,9 @@ const BLOCK_NAMES: Record<string, string> = {
  * pages).
  */
 export async function measureLayout(html: string, type: DocumentType, style: Style): Promise<PageLayout> {
-  if (type.pageModel === "flow") return { model: "flow" };
+  const flow = type.pageModel === "flow";
+  // A flow document with no cover has nothing to measure: no Chrome launch.
+  if (flow && !html.includes(`class="${COVER_CLASS}"`)) return { model: "flow", pages: [] };
   const r = style.roles;
   const { widthMm, heightMm } = type.pageSize;
   const deck = type.name === "deck";
@@ -135,8 +141,9 @@ export async function measureLayout(html: string, type: DocumentType, style: Sty
     // Print lays the page out at the content area's width; the screen at the
     // viewport's. A scrollbar would take width from the layout.
     await page.addStyleTag({ content: `html { width: ${width}; scrollbar-width: none; }` });
-    const pages = await measureFixedPages(page, { pageRoots: deck ? SLIDE_ROOTS : ONE_PAGE_ROOT, width, height });
+    const pages = await measureFixedPages(page, { pageRoots: flow ? COVER_ROOTS : deck ? SLIDE_ROOTS : ONE_PAGE_ROOT, width, height });
     checkRequests();
+    if (flow) return { model: "flow", pages };
     return { model: "fixed", unit: deck ? "slide" : "page", pages };
   } finally {
     await browser.close();
