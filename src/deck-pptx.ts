@@ -7,7 +7,7 @@ import { embeddingForbidden } from "./font-file";
 import { createPptxTsWriter } from "./pptx-ts-writer";
 import { predictLines, type TextBox, type TextBoxLines } from "./text-fit";
 import { regionsOf, STAGE, type GridBox, type Region, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
-import type { Style } from "./style";
+import type { ComponentVariants, Style } from "./style";
 
 // The PowerPoint renderer of a deck (D11, D41). It reads the same checked
 // deck, the same style values and the same slide grid (src/slide-layouts.ts)
@@ -217,8 +217,23 @@ function fieldLines(value: unknown): string[] {
   return value === undefined || value === null ? [] : [String(value)];
 }
 
-/** A block as plain paragraphs. */
-function blockParagraphs(node: Nodes): string[] {
+type StatItem = { value: string; label: string; caption?: string | undefined };
+
+/**
+ * A stat row's text in the order its HTML variant prints it (#30,
+ * src/components/stat-row.ts): tiles print label, value, caption; plain and
+ * ruled print the value first. fill and lead are not printed, so they are left out.
+ */
+function statRowLines(items: readonly StatItem[], variant: string | undefined): string[] {
+  return items.map((item) => {
+    const words = variant === "tiles" ? [item.label, item.value, item.caption] : [item.value, item.label, item.caption];
+    return words.filter((word) => word !== undefined).join(" ");
+  });
+}
+
+/** A block as plain paragraphs. variants is the style's variant per component, for the order a component prints its fields. */
+function blockParagraphs(node: Nodes, variants: ComponentVariants): string[] {
+  const inner = (child: Nodes) => blockParagraphs(child, variants);
   switch (node.type) {
     case "paragraph":
     case "heading":
@@ -227,18 +242,20 @@ function blockParagraphs(node: Nodes): string[] {
       return node.value.split("\n");
     // A component with a Markdown body (a callout) is its body; one without (a stat row) is its field values.
     case "folioComponent":
-      return node.content.body.length > 0 ? node.content.body.flatMap(blockParagraphs) : fieldLines(node.content.fields);
+      if (node.content.body.length > 0) return node.content.body.flatMap(inner);
+      if (node.name === "stat-row") return statRowLines((node.content.fields as { items: StatItem[] }).items, variants.get(node.name));
+      return fieldLines(node.content.fields);
     case "table":
       return node.children.map((row) => row.children.map(inlineText).join(" "));
     // The HTML prints an ordered list's item numbers, so the plain text keeps them.
     case "list":
       return node.children.flatMap((item, i) => {
-        const paragraphs = blockParagraphs(item);
+        const paragraphs = inner(item);
         if (!node.ordered || paragraphs.length === 0) return paragraphs;
         return [`${(node.start ?? 1) + i}. ${paragraphs[0]!.trim()}`, ...paragraphs.slice(1)];
       });
     default:
-      return "children" in node ? node.children.flatMap(blockParagraphs) : [];
+      return "children" in node ? node.children.flatMap(inner) : [];
   }
 }
 
@@ -254,21 +271,21 @@ function blockName(node: Nodes): string {
 type Notice = (line: number, reason: string) => void;
 
 /** A region's paragraphs, as runs. Each block that is not a paragraph is written as plain text, with a notice. */
-function regionParagraphs(region: FilledRegion<SlideLayoutName>, notice: Notice): SlideParagraph[] {
+function regionParagraphs(region: FilledRegion<SlideLayoutName>, variants: ComponentVariants, notice: Notice): SlideParagraph[] {
   return region.body.flatMap((block): SlideParagraph[] => {
     if (block.type === "paragraph") {
       const runs = paragraphRuns(block);
       return runs.length === 0 ? [] : [{ runs }];
     }
     notice(block.position?.start.line ?? region.line, `region "${region.name}": the PowerPoint file holds this ${blockName(block)} as plain text`);
-    return blockParagraphs(block).map((p) => p.trim()).filter((p) => p !== "");
+    return blockParagraphs(block, variants).map((p) => p.trim()).filter((p) => p !== "");
   });
 }
 
-function slideText(slide: Slide, notice: Notice): Record<string, SlideParagraph[]> {
+function slideText(slide: Slide, variants: ComponentVariants, notice: Notice): Record<string, SlideParagraph[]> {
   const text: Record<string, SlideParagraph[]> = {};
   for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
-    const paragraphs = regionParagraphs(region, notice);
+    const paragraphs = regionParagraphs(region, variants, notice);
     if (paragraphs.length > 0) text[region.name] = paragraphs;
   }
   return text;
@@ -322,7 +339,7 @@ export async function renderDeckPptx(deck: Deck, style: Style, file: string, wri
   }
   const notices: string[] = [];
   for (const slide of deck.slides) {
-    writer.addSlide(slide.layout, slideText(slide, (line, reason) => notices.push(`${file}:${line}: slide ${slide.number}: ${reason}`)));
+    writer.addSlide(slide.layout, slideText(slide, style.variants, (line, reason) => notices.push(`${file}:${line}: slide ${slide.number}: ${reason}`)));
   }
   return { bytes: await writer.toBytes(), notices, lineCounts: await predictLines(textBoxes(deck, layouts, fonts)) };
 }

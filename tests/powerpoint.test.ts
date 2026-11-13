@@ -555,4 +555,18 @@ describe("deck inputs the PowerPoint checks must pass", () => {
     },
     BUILD_TIMEOUT_MS,
   );
+  test(
+    "a stat row with fill, lead and caption keeps its label, number and caption in the PowerPoint text and none of the fill or lead words",
+    () => {
+      const stats = "```stat-row\nitems:\n  - label: Visits\n    value: \"48,200\"\n    caption: up on last year\n    fill: panel\n    lead: true\n  - label: Wait\n    value: 19 min\n    caption: down from 27\n    fill: tile\n    lead: false\n```";
+      // The statement region is tall enough for two lead tiles; Gulf draws the tiles variant: label, number, caption.
+      const run = buildDeck("stat-row-fields", `::slide{layout="statement"}\n\n:::statement\n${stats}\n:::\n`);
+      expect(run.stderr).toMatch(/the PowerPoint file holds this stat-row as plain text\n$/);
+      expect(run.exitCode).toBe(0);
+      const text = regionText(readPackage(join(run.out, "source.pptx")), 1, "statement");
+      expect(text).toEqual(["Visits 48,200 up on last year", "Wait 19 min down from 27"]);
+      for (const word of ["panel", "tile", "true", "false"]) expect(text.join(" ")).not.toContain(word);
+    },
+    BUILD_TIMEOUT_MS,
+  );
 });
