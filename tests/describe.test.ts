@@ -138,6 +138,8 @@ describe("folio describe", () => {
         if (definition.form === "named-block") expected.push(...bodyText(definition.example.body));
         // An inline component prints its words: the text of the example with each :name[words] as its words.
         if (definition.form === "inline") expected.push(...bodyText(definition.example.body.replace(/:[a-z-]+\[([^\]]*)\]/g, "$1")));
+        // The cover has no fields: it prints front matter values (#31), and only the cover prints the date.
+        if (name === "cover") expected.push("2026-11-13");
         expect(expected.length).toBeGreaterThan(0);
         for (const value of expected) expect(text).toContain(value);
       }

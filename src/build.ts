@@ -4,6 +4,7 @@ import type { PowerPointOutput } from "./build-checks";
 import { checkGrids } from "./components/grid";
 import { parseSource, SourceCheckError } from "./components/named-block";
 import { fillContents } from "./contents";
+import { fillCover } from "./cover";
 import { loadDataFile } from "./data-file";
 import { parseDeck } from "./deck";
 import { renderDeck } from "./deck-render";
@@ -73,5 +74,6 @@ async function renderBody(body: string, sourcePath: string, data: SourceData, st
   const grids = checkGrids(tree, sourcePath);
   if (grids.length > 0) throw new SourceCheckError(grids, [], []);
   fillContents(tree);
+  fillCover(tree, frontMatter);
   return { html: await renderDocument(tree, style, frontMatter), pptx: undefined, notices: [] };
 }

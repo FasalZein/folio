@@ -13,7 +13,11 @@
 export type FurnitureContent = { title: string; confidentiality: string };
 
 /** A page margin box at the head or the foot of the page. */
-type MarginBox = "top-left" | "bottom-left" | "bottom-center" | "bottom-right";
+const MARGIN_BOXES = ["top-left", "bottom-left", "bottom-center", "bottom-right"] as const;
+type MarginBox = (typeof MARGIN_BOXES)[number];
+
+/** Margin box rules that empty every box the furniture uses: for a page with no furniture, such as the cover (#31). */
+export const NO_FURNITURE_CSS = MARGIN_BOXES.map((box) => `@${box} { content: none; }`).join("\n");
 
 /**
  * Ticket #21 (D9): Chrome has no string-set, so a margin box cannot show the

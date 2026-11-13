@@ -97,15 +97,16 @@ const mm = (n: number) => n.toFixed(1);
 const overflow: BuildCheck = {
   name: "overflow",
   run(_pdf, _type, _style, layout) {
-    if (layout.model === "flow") return [];
+    // In a flow document only the cover pages are fixed (#31).
+    const unit = layout.model === "flow" ? "cover page" : layout.unit;
     const atLine = (line: number | undefined) => (line === undefined ? "" : ` at line ${line}`);
     return layout.pages.flatMap(({ line, overflow: o }, i) => {
       if (o === undefined) return [];
       const inside = [o.inComponent && `component "${o.inComponent.name}"${atLine(o.inComponent.line)}`, o.inRegion && `region "${o.inRegion.name}"${atLine(o.inRegion.line)}`].filter(Boolean);
       const within = inside.length === 0 ? "" : ` (inside ${inside.join(", ")})`;
       // A slide has no page margins: its content passes the slide's edge.
-      const edge = layout.unit === "slide" ? EDGE_WORDS[o.edge].replace("margin", "edge of the slide") : EDGE_WORDS[o.edge];
-      return [`${layout.unit} ${i + 1}${atLine(line)}: ${o.what}${atLine(o.line)}${within} ${edge} by ${mm(o.byMm)} mm`];
+      const edge = unit === "slide" ? EDGE_WORDS[o.edge].replace("margin", "edge of the slide") : EDGE_WORDS[o.edge];
+      return [`${unit} ${i + 1}${atLine(line)}: ${o.what}${atLine(o.line)}${within} ${edge} by ${mm(o.byMm)} mm`];
     });
   },
 };
