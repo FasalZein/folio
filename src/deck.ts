@@ -1,0 +1,175 @@
+import type { RootContent } from "mdast";
+import { checkComponents, parseMarkdown, SourceCheckError, type ReferenceProblem } from "./components/named-block";
+import type { MarkdownBody } from "./components/definition";
+import type { DataFile } from "./data-file";
+import { findRawHtml } from "./raw-html";
+import { isSlideLayoutName, regionsOf, SLIDE_LAYOUT_NAMES, type RegionName, type SlideLayoutName } from "./slide-layouts";
+
+// D19: a deck is its own file; each slide names a layout. The source forms
+// are ones the parser already reads (D16), so none can be taken for prose and
+// none is an HTML comment (D15):
+//
+//   ::slide{layout="cover"}     starts a slide; it runs to the next ::slide line
+//   :::title                    a region of the slide's layout, as a named block
+//   Harbour Lantern Review
+//   :::
+//   :::notes                    speaker notes: kept as plain data, never rendered
+//   Welcome the board.
+//   :::
+//
+// A region holds Markdown and the components that work in a document; a named
+// block inside a region takes one more colon on the region's fences.
+
+/** The leaf directive that starts a slide, and its one attribute. */
+const SLIDE = "slide";
+const LAYOUT_ATTRIBUTE = "layout";
+/** The named block that holds a slide's speaker notes. */
+const NOTES = "notes";
+
+type ContainerDirective = Extract<RootContent, { type: "containerDirective" }>;
+type LeafDirective = Extract<RootContent, { type: "leafDirective" }>;
+
+/** A filled region of a slide: its name, its source line and its checked Markdown. */
+export type FilledRegion<L extends SlideLayoutName> = { name: RegionName<L>; line: number; body: MarkdownBody };
+
+type SlideOf<L extends SlideLayoutName> = {
+  layout: L;
+  /** 1-based, in source order. */
+  number: number;
+  /** The source line of the slide's ::slide line. */
+  line: number;
+  /** The filled regions, in the layout's reading order. Every required region is here. */
+  regions: FilledRegion<L>[];
+  /** D11: the speaker notes as written, for the PowerPoint renderer. No PDF or HTML output shows them. */
+  notes: string | undefined;
+};
+
+/** One checked slide. */
+export type Slide = { [L in SlideLayoutName]: SlideOf<L> }[SlideLayoutName];
+
+/** A checked deck: plain data that every renderer reads (D12). */
+export type Deck = { slides: Slide[] };
+
+/** A slide while its source is read. Its layout is undefined when the ::slide line names no known layout. */
+type Draft = { layout: SlideLayoutName | undefined; number: number; line: number; regions: Map<string, FilledRegion<SlideLayoutName>>; notes: string | undefined; hasNotes: boolean };
+
+const lineOf = (node: RootContent) => node.position?.start.line ?? 1;
+
+/**
+ * Parses a deck source body into slides, checks the slide structure and every
+ * component in a region (D17), and rejects raw HTML (D15). Throws one
+ * SourceCheckError with every problem, each on its source line.
+ */
+export function parseDeck(markdown: string, file: string, data: DataFile | undefined): Deck {
+  const tree = parseMarkdown(markdown);
+  const rawHtml = findRawHtml(tree, file);
+  const structure: ReferenceProblem[] = [];
+  const components: ReturnType<typeof checkComponents> = { problems: [], references: [] };
+  const drafts: Draft[] = [];
+  const report = (line: number, reason: string) => structure.push({ file, line, reason });
+  const reportOnSlide = (slide: Draft, line: number, reason: string) => report(line, `slide ${slide.number}: ${reason}`);
+
+  for (const node of tree.children) {
+    // Raw HTML is reported once, by findRawHtml.
+    if (node.type === "html") continue;
+    if (node.type === "leafDirective" && node.name === SLIDE) {
+      drafts.push(startSlide(node, drafts.length + 1, reportOnSlide));
+      continue;
+    }
+    const slide = drafts.at(-1);
+    if (slide === undefined) {
+      report(lineOf(node), `text outside any slide: a deck holds only slides, and each slide starts with a ::${SLIDE}{${LAYOUT_ATTRIBUTE}="..."} line (layouts: ${SLIDE_LAYOUT_NAMES.join(", ")})`);
+      continue;
+    }
+    if (node.type === "containerDirective" && node.name === NOTES) {
+      if (slide.hasNotes) reportOnSlide(slide, lineOf(node), `a second :::${NOTES} block: a slide has one`);
+      checkNoAttributes(node, `:::${NOTES}`, (reason) => reportOnSlide(slide, lineOf(node), reason));
+      slide.hasNotes = true;
+      slide.notes = notesText(node, markdown);
+      continue;
+    }
+    // A slide with an unknown layout is reported on its ::slide line; its regions cannot be checked.
+    if (slide.layout === undefined) continue;
+    const regionNames: RegionName<SlideLayoutName>[] = regionsOf(slide.layout).map(([name]) => name);
+    const known = `regions of layout "${slide.layout}": ${regionNames.join(", ")}; speaker notes go in a :::${NOTES} block`;
+    if (node.type === "containerDirective") {
+      const name = regionNames.find((region) => region === node.name);
+      if (name === undefined) {
+        reportOnSlide(slide, lineOf(node), `layout "${slide.layout}" has no region "${node.name}" (${known})`);
+        continue;
+      }
+      if (slide.regions.has(name)) reportOnSlide(slide, lineOf(node), `region "${name}" is filled twice`);
+      checkNoAttributes(node, `region "${name}"`, (reason) => reportOnSlide(slide, lineOf(node), reason));
+      const checked = checkComponents(node, markdown, file, data);
+      components.problems.push(...checked.problems);
+      components.references.push(...checked.references);
+      slide.regions.set(name, { name, line: lineOf(node), body: node.children });
+      continue;
+    }
+    reportOnSlide(slide, lineOf(node), `content outside a region: put it in a region block such as :::${regionNames[0]} ... ::: (${known})`);
+  }
+
+  if (drafts.length === 0 && structure.length === 0) report(1, `a deck has no slides: start each slide with a ::${SLIDE}{${LAYOUT_ATTRIBUTE}="..."} line (layouts: ${SLIDE_LAYOUT_NAMES.join(", ")})`);
+  const slides = drafts.flatMap((draft) => finishSlide(draft, reportOnSlide));
+  if (structure.length > 0 || components.problems.length > 0 || components.references.length > 0 || rawHtml.length > 0) {
+    throw new SourceCheckError(components.problems, [...components.references, ...structure], rawHtml);
+  }
+  return { slides };
+}
+
+type ReportOnSlide = (slide: Draft, line: number, reason: string) => void;
+
+/** Reads a ::slide line: its layout and nothing else. */
+function startSlide(node: LeafDirective, number: number, report: ReportOnSlide): Draft {
+  const line = lineOf(node);
+  const draft: Draft = { layout: undefined, number, line, regions: new Map(), notes: undefined, hasNotes: false };
+  const attributes = node.attributes ?? {};
+  const layouts = `layouts: ${SLIDE_LAYOUT_NAMES.join(", ")}`;
+  if (node.children.length > 0) report(draft, line, `a ::${SLIDE} line takes no [label]`);
+  for (const name of Object.keys(attributes)) {
+    if (name !== LAYOUT_ATTRIBUTE) report(draft, line, `unknown attribute "${name}" on the ::${SLIDE} line (allowed: ${LAYOUT_ATTRIBUTE})`);
+  }
+  const layout = attributes[LAYOUT_ATTRIBUTE];
+  if (layout === undefined || layout === null || layout === "") {
+    report(draft, line, `names no layout: write ::${SLIDE}{${LAYOUT_ATTRIBUTE}="..."} (${layouts})`);
+  } else if (!isSlideLayoutName(layout)) {
+    report(draft, line, `unknown layout "${layout}" (${layouts})`);
+  } else {
+    draft.layout = layout;
+  }
+  return draft;
+}
+
+/** A checked slide from a draft whose layout is known, after its required regions are checked. */
+function finishSlide(draft: Draft, report: ReportOnSlide): Slide[] {
+  const { layout } = draft;
+  if (layout === undefined) return [];
+  const regions: FilledRegion<SlideLayoutName>[] = [];
+  for (const [name, region] of regionsOf(layout)) {
+    const filled = draft.regions.get(name);
+    if (filled !== undefined && filled.body.length > 0) {
+      regions.push(filled);
+    } else if (region.required) {
+      if (filled === undefined) report(draft, draft.line, `region "${name}" of layout "${layout}" is required and missing: add a :::${name} block`);
+      else report(draft, filled.line, `region "${name}" of layout "${layout}" is required and empty`);
+    }
+  }
+  // Every region name above came from this slide's layout.
+  return [{ layout, number: draft.number, line: draft.line, regions, notes: draft.notes } as Slide];
+}
+
+/** A region or notes block takes no {attributes} and no [label]. */
+function checkNoAttributes(node: ContainerDirective, what: string, report: (reason: string) => void): void {
+  const [first] = node.children;
+  if (first?.type === "paragraph" && first.data?.directiveLabel === true) report(`${what} takes no [label]`);
+  const names = Object.keys(node.attributes ?? {});
+  if (names.length > 0) report(`${what} takes no attributes (found: ${names.join(", ")})`);
+}
+
+/** The speaker notes as the author wrote them, between the block's fences. */
+function notesText(node: ContainerDirective, markdown: string): string | undefined {
+  const first = node.children[0];
+  const last = node.children.at(-1);
+  const text = markdown.slice(first?.position?.start.offset ?? 0, last?.position?.end.offset ?? 0).trim();
+  return text === "" ? undefined : text;
+}

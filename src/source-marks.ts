@@ -10,6 +10,9 @@ import type { ComponentNode } from "./components/definition";
 /** The data attribute names, as the browser reads them. */
 export const SOURCE_LINE_ATTRIBUTE = "data-source-line";
 export const COMPONENT_ATTRIBUTE = "data-component";
+/** A deck marks each slide with its number and each region with its name (src/deck-render.ts). */
+export const SLIDE_ATTRIBUTE = "data-slide";
+export const REGION_ATTRIBUTE = "data-region";
 
 /**
  * Marks the element a component renderer made with the component's name and
