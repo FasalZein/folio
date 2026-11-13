@@ -13,7 +13,39 @@
     "warning": "B7791F"
   },
   "fonts": {
-    "heading": "Avenir Next",
-    "body": "Charter"
+    "heading": "Bebas Neue",
+    "body": "Crimson Text"
+  },
+  "fontFiles": {
+    "heading": "../fonts/bebasneue/BebasNeue-Regular.ttf",
+    "body": "../fonts/crimsontext/CrimsonText-Regular.ttf"
+  },
+  "radius": 0,
+  "text": {
+    "title": {
+      "font": "heading",
+      "size": 120,
+      "colour": "panelText"
+    },
+    "subtitle": {
+      "font": "body",
+      "size": 52,
+      "colour": "muted"
+    },
+    "body": {
+      "font": "body",
+      "size": 40,
+      "colour": "ink"
+    },
+    "number": {
+      "font": "heading",
+      "size": 380,
+      "colour": "accent"
+    },
+    "caption": {
+      "font": "body",
+      "size": 52,
+      "colour": "ink"
+    }
   }
 }

@@ -13,7 +13,39 @@
     "warning": "C88A12"
   },
   "fonts": {
-    "heading": "Georgia",
-    "body": "Verdana"
+    "heading": "DM Serif Display",
+    "body": "Lato"
+  },
+  "fontFiles": {
+    "heading": "../fonts/dmserifdisplay/DMSerifDisplay-Regular.ttf",
+    "body": "../fonts/lato/Lato-Regular.ttf"
+  },
+  "radius": 24,
+  "text": {
+    "title": {
+      "font": "heading",
+      "size": 96,
+      "colour": "ink"
+    },
+    "subtitle": {
+      "font": "body",
+      "size": 44,
+      "colour": "muted"
+    },
+    "body": {
+      "font": "body",
+      "size": 34,
+      "colour": "ink"
+    },
+    "number": {
+      "font": "heading",
+      "size": 300,
+      "colour": "accent"
+    },
+    "caption": {
+      "font": "body",
+      "size": 44,
+      "colour": "panelText"
+    }
   }
 }

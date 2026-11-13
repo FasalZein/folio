@@ -1,0 +1,51 @@
+{
+  "name": "grove",
+  "colours": {
+    "paper": "14261C",
+    "ink": "EAF2E3",
+    "muted": "9DB59A",
+    "line": "2F4A3A",
+    "panel": "1E3A2B",
+    "panelText": "D7EBD0",
+    "accent": "E9B949",
+    "positive": "7BD389",
+    "negative": "F07167",
+    "warning": "F4A259"
+  },
+  "fonts": {
+    "heading": "Abril Fatface",
+    "body": "Space Mono"
+  },
+  "fontFiles": {
+    "heading": "../fonts/abrilfatface/AbrilFatface-Regular.ttf",
+    "body": "../fonts/spacemono/SpaceMono-Regular.ttf"
+  },
+  "radius": 120,
+  "text": {
+    "title": {
+      "font": "heading",
+      "size": 84,
+      "colour": "accent"
+    },
+    "subtitle": {
+      "font": "body",
+      "size": 36,
+      "colour": "muted"
+    },
+    "body": {
+      "font": "body",
+      "size": 28,
+      "colour": "ink"
+    },
+    "number": {
+      "font": "heading",
+      "size": 260,
+      "colour": "ink"
+    },
+    "caption": {
+      "font": "body",
+      "size": 36,
+      "colour": "muted"
+    }
+  }
+}
