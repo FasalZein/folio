@@ -1,11 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseSource } from "./components/named-block";
+import { FolioError } from "./errors";
 import { renderDocument } from "./render";
 import { printPdf } from "./print";
 import { loadStyle } from "./style";
 
-export class SourceNotFoundError extends Error {
+export class SourceNotFoundError extends FolioError {
   constructor(path: string) {
     super(`source not found: ${path}`);
   }
