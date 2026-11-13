@@ -173,6 +173,7 @@ const TYPE_ROLES = Object.entries(ROLES)
  * Call it after measureFixedPages, which waits for the fonts.
  */
 async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "file">[]> {
+  // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
   return page.evaluate(
     ({ diagramAttribute, componentAttribute, lineAttribute, typeRoles }) => {
       type El = { nodeType: number; textContent: string | null; parentElement: El | null; childNodes: Iterable<El>; style: { cssText: string }; getAttribute(name: string): string | null; closest(selector: string): El | null; appendChild(child: El): void; remove(): void; querySelectorAll(selector: string): Iterable<El> };
@@ -192,7 +193,8 @@ async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "f
         });
         const smallest = sizes.reduce((a, b) => (b.px < a.px ? b : a));
         let worst: { text: string; px: number } | undefined;
-        for (const el of [diagram, ...diagram.querySelectorAll("*")]) {
+        // The diagram's script (src/diagram.ts) is not text on the page.
+        for (const el of [diagram, ...diagram.querySelectorAll("*:not(script)")]) {
           for (const node of el.childNodes) {
             const text = node.nodeType === TEXT_NODE ? (node.textContent ?? "").trim() : "";
             if (text === "") continue;
@@ -209,6 +211,7 @@ async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "f
     },
     { diagramAttribute: DIAGRAM_ATTRIBUTE, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, typeRoles: TYPE_ROLES },
   );
+  // Stryker restore all
 }
 
 /**

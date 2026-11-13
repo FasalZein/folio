@@ -64,13 +64,17 @@ export function diagramTexts(diagram: GridDiagram): DiagramText[] {
 /** Marks the root element of every drawn diagram; the diagram text check (D66, src/fixed-pages.ts) reads it. */
 export const DIAGRAM_ATTRIBUTE = "data-diagram";
 
+/** The height that all notes of a diagram take: one label line and its top margin each (D80). */
+const NOTE_LINES_HEIGHT = "(var(--diagram-note-lines) * (var(--label-size) * var(--label-line-height) + var(--space-1)))";
+
 /**
- * The height of one body row of a grid diagram in a deck region: the region
- * less the card's padding, the head rows (label text, one line each) and the
- * row gaps, shared equally by the other rows (DESIGN.md: "Rows share the
- * height equally").
+ * The height of one node's pill in a deck region: the region less the card's
+ * padding, the head rows (label text, one line each), the row gaps and the
+ * notes, shared equally by the node rows. The rows then share what is left
+ * over equally (DESIGN.md: "Rows share the height equally"): a row with
+ * notes is taller by its notes.
  */
-const REGION_ROW_HEIGHT = "((var(--region-height) - 2 * var(--space-6) - var(--diagram-head-rows) * var(--label-size) * var(--label-line-height) - (var(--diagram-rows) - 1) * var(--space-3)) / (var(--diagram-rows) - var(--diagram-head-rows)))";
+const REGION_PILL_HEIGHT = `((var(--region-height) - 2 * var(--space-6) - var(--diagram-head-rows) * var(--label-size) * var(--label-line-height) - (var(--diagram-rows) - 1) * var(--space-3) - ${NOTE_LINES_HEIGHT}) / (var(--diagram-rows) - var(--diagram-head-rows)))`;
 
 /**
  * The floor of a pill's text size in a region that is too short, as a share
@@ -82,38 +86,96 @@ const TOO_SMALL_TEXT_SHARE = 0.5;
 
 /**
  * The HTML drawing of a grid diagram, in roles only (D14), after DESIGN.md
- * "Diagram rules" and the approved timeline slide: the diagram is one white
- * card (card, radius-card); head-row labels sit at the start of their column;
- * nodes are full pills (radius-chip) centred in their rows, the name on one
- * line as on the approved slide. A name longer than its pill runs past the
- * pill's end; how such a name is drawn is not designed yet.
+ * "Diagram rules", the approved timeline slide (D74) and D80: the diagram is
+ * one white card (card, radius-card); head-row labels sit at the start of
+ * their column; each node is a full pill (radius-chip) on its own row, with
+ * its notes under it in the label role. A node's box runs from its first
+ * column to the card's edge, and the pill takes its share of that box
+ * (--pill-share), so the pill marks the true columns and a note line runs
+ * past the pill's end and wraps only at the card's edge.
+ *
+ * The node text sits in the pill on one line. When it does not fit, it sits
+ * just after the pill's end in ink, or just before the pill's start when the
+ * card has no room after the pill (D80). The pill is positioned for that, so
+ * its notes are positioned too: Chrome paints positioned boxes after the
+ * others, and the PDF text must keep the reading order (text parity, T4). PLACE_NAMES measures this in Chrome,
+ * at build time, once the fonts have loaded.
  *
  * In a deck region the card takes the region's whole height
  * (src/deck-render.ts sets --region-height on each region) and the rows share
- * it. A pill's text is its role size, or smaller when the row is too short for
- * the text line and the pill's padding; the diagram text check then fails the
- * build when the text falls under the smallest type role (D66). On a page the
- * card takes the column width and the height of its rows.
+ * it: the body rows are auto rows, which the grid stretches equally (the
+ * head rows are min-content, so they keep their height); their minimum is 0,
+ * so too many rows share the region instead of pushing past it. A pill's text is its
+ * role size, or smaller when the region is too short for every pill's text
+ * line and padding and every note line; the diagram text check then fails the build when the text falls
+ * under the smallest type role (D66). On a page the card takes the column
+ * width and the height of its rows.
  */
 export const DIAGRAM_CSS = `
-.diagram { position: relative; box-sizing: border-box; display: grid; grid-template-columns: repeat(var(--diagram-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--diagram-head-rows), auto); grid-auto-rows: auto; row-gap: var(--space-3); align-items: center; margin: 0 0 var(--space-5); padding: var(--space-6); background: var(--card); border-radius: var(--radius-card); break-inside: avoid; }
-[data-region] > .diagram { height: 100%; margin: 0; grid-auto-rows: minmax(0, 1fr); }
+.diagram { position: relative; box-sizing: border-box; display: grid; grid-template-columns: repeat(var(--diagram-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--diagram-head-rows), min-content); grid-auto-rows: auto; row-gap: var(--space-3); align-items: center; margin: 0 0 var(--space-5); padding: var(--space-6); background: var(--card); border-radius: var(--radius-card); break-inside: avoid; }
+[data-region] > .diagram { height: 100%; margin: 0; grid-auto-rows: minmax(0, auto); }
 .diagram-line { align-self: stretch; width: 0; border-left: var(--line-weight) solid var(--diagram-line-colour); }
 .diagram-line-end { justify-self: end; }
 .diagram p { font-size: var(--diagram-text-size); }
 .diagram-label { align-self: end; margin: 0; white-space: nowrap; }
-.diagram-node { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-.diagram .diagram-pill { --pill-text-size: var(--diagram-text-size); margin: 0; padding: var(--space-4) var(--space-6); border-radius: var(--radius-chip); font-size: var(--pill-text-size); white-space: nowrap; }
-[data-region] > .diagram .diagram-pill { --pill-text-size: max(calc(var(--label-size) * ${TOO_SMALL_TEXT_SHARE}), min(var(--diagram-text-size), calc((${REGION_ROW_HEIGHT} - 2 * var(--space-4)) / var(--diagram-line-height)))); }
-.diagram-note { margin: var(--space-1) 0 0; padding: 0 var(--space-6); }
+.diagram-node { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-width: 0; }
+.diagram .diagram-pill { --pill-text-size: var(--diagram-text-size); position: relative; box-sizing: border-box; display: flex; align-items: center; width: calc(100% * var(--pill-share)); min-height: calc(var(--pill-text-size) * var(--diagram-line-height) + 2 * var(--space-4)); border-radius: var(--radius-chip); }
+[data-region] > .diagram .diagram-pill { --pill-text-size: max(calc(var(--label-size) * ${TOO_SMALL_TEXT_SHARE}), min(var(--diagram-text-size), calc((${REGION_PILL_HEIGHT} - 2 * var(--space-4)) / var(--diagram-line-height)))); }
+.diagram .diagram-name { margin: 0; padding: var(--space-4) var(--space-6); font-size: var(--pill-text-size); white-space: nowrap; }
+.diagram [data-name-place] > .diagram-name { position: absolute; top: 0; color: var(--ink); }
+.diagram [data-name-place="after"] > .diagram-name { left: 100%; padding-inline: var(--space-3) 0; }
+.diagram [data-name-place="before"] > .diagram-name { right: 100%; padding-inline: 0 var(--space-3); }
+.diagram-note { position: relative; margin: var(--space-1) 0 0; padding: 0 var(--space-6); }
 `;
 
-// The size goes through --diagram-text-size, so the class rules below can scale node text in a region.
+/**
+ * Places each node text that does not fit in its pill (D80): just after the
+ * pill, or just before it when the card has no room after it, or on the side
+ * with more room when neither fits. It runs in Chrome where the diagram is
+ * drawn: once the diagram is parsed, again when the fonts have loaded (the
+ * PDF and the build checks measure after that), and on a resize of the
+ * browser window. The screen layout of a page is as wide as its printed
+ * column (src/render.ts screenRule), so the placement holds in print.
+ */
+const PLACE_NAMES = `(() => {
+  const diagram = document.currentScript.parentElement;
+  const place = () => {
+    const box = diagram.getBoundingClientRect();
+    const style = getComputedStyle(diagram);
+    const start = box.left + parseFloat(style.paddingLeft);
+    const end = box.right - parseFloat(style.paddingRight);
+    for (const pill of diagram.querySelectorAll(".diagram-pill")) {
+      pill.removeAttribute("data-name-place");
+      const name = pill.querySelector(".diagram-name");
+      const shape = pill.getBoundingClientRect();
+      if (name.getBoundingClientRect().width <= shape.width) continue;
+      pill.setAttribute("data-name-place", "after");
+      if (name.getBoundingClientRect().right <= end) continue;
+      pill.setAttribute("data-name-place", "before");
+      if (name.getBoundingClientRect().left >= start) continue;
+      pill.setAttribute("data-name-place", end - shape.right >= shape.left - start ? "after" : "before");
+    }
+  };
+  place();
+  document.fonts.ready.then(place);
+  addEventListener("resize", place);
+})();`;
+
+// The size goes through --diagram-text-size and the colour through --diagram-text-colour, so the class rules above can scale node text in a region and colour a node text placed outside its pill.
 const textStyle = (text: DiagramText) => `font-family: var(--${text.role}-family); --diagram-text-size: var(--${text.role}-size); font-weight: var(--${text.role}-weight); --diagram-line-height: var(--${text.role}-line-height); line-height: var(--diagram-line-height); letter-spacing: var(--${text.role}-tracking); color: var(--${text.colour});`;
 const place = (cell: Cell) => `grid-column: ${cell.column} / span ${cell.columnSpan}; grid-row: ${cell.row};`;
 
 const element = (className: string, style: string, children: ElementContent[]): Element => ({ type: "element", tagName: "div", properties: { className: [className], style }, children });
 const paragraph = (className: string, style: string, text: string): Element => ({ type: "element", tagName: "p", properties: { className: [className], style }, children: [{ type: "text", value: text }] });
+
+/** A node's box: from its first column to the last column of the grid, with the pill's share of it. */
+function nodeElement(node: DiagramNode, columns: number): Element {
+  const toEnd = columns - node.cell.column + 1;
+  return element("diagram-node", `grid-column: ${node.cell.column} / -1; grid-row: ${node.cell.row}; --pill-share: ${node.cell.columnSpan / toEnd};`, [
+    element("diagram-pill", `${textStyle(node.text)} background: var(--${node.fill});`, [paragraph("diagram-name", "", node.text.text)]),
+    ...node.notes.map((note) => paragraph("diagram-note", textStyle(note), note.text)),
+  ]);
+}
 
 function lineElement(line: DiagramLine, columns: number): Element {
   // The line after the last column sits on the right edge of that column.
@@ -122,17 +184,13 @@ function lineElement(line: DiagramLine, columns: number): Element {
   return element(end ? "diagram-line diagram-line-end" : "diagram-line", `grid-column: ${column} / span 1; grid-row: ${line.fromRow} / ${line.toRow + 1}; --diagram-line-colour: var(--${line.colour});`, []);
 }
 
-/** Draws a grid diagram as one HTML element: lines first (behind), then labels and nodes in reading order. */
+/** Draws a grid diagram as one HTML element: lines first (behind), then labels and nodes in reading order, then the script that places node texts. */
 export function renderDiagramHtml(diagram: GridDiagram, className: string): Element {
-  const root = element(`diagram ${className}`, `--diagram-columns: ${diagram.columns}; --diagram-head-rows: ${diagram.headRows}; --diagram-rows: ${diagram.rows};`, [
+  const root = element(`diagram ${className}`, `--diagram-columns: ${diagram.columns}; --diagram-head-rows: ${diagram.headRows}; --diagram-rows: ${diagram.rows}; --diagram-note-lines: ${diagram.nodes.reduce((lines, node) => lines + node.notes.length, 0)};`, [
     ...diagram.lines.map((line) => lineElement(line, diagram.columns)),
     ...diagram.labels.map((label) => paragraph("diagram-label", `${place(label.cell)} ${textStyle(label.text)}`, label.text.text)),
-    ...diagram.nodes.map((node) =>
-      element("diagram-node", place(node.cell), [
-        paragraph("diagram-pill", `${textStyle(node.text)} background: var(--${node.fill});`, node.text.text),
-        ...node.notes.map((note) => paragraph("diagram-note", textStyle(note), note.text)),
-      ]),
-    ),
+    ...diagram.nodes.map((node) => nodeElement(node, diagram.columns)),
+    { type: "element", tagName: "script", properties: {}, children: [{ type: "text", value: PLACE_NAMES }] },
   ]);
   return { ...root, properties: { ...root.properties, dataDiagram: "" } };
 }

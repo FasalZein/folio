@@ -167,6 +167,23 @@ describe("timeline", () => {
   // T5: the look of styles/gulf/DESIGN.md "Diagram rules" and the approved timeline slide (D74), on a page and in a slide region.
   test("the five-phase timeline on an A4 page in Gulf equals its stored reference image", () => expectReferenceImages("timeline/five-phases", "timeline-five-phases-gulf"), BUILD_TIMEOUT_MS);
   test("the deck timeline in Gulf equals its stored reference image", () => expectReferenceImages("timeline/deck", "timeline-deck-gulf"), BUILD_TIMEOUT_MS);
+  // D80: a name that does not fit in its pill sits after it, or before it at the card's end; item lines run past a narrow pill to the card's edge.
+  test("the worst-case timeline in Gulf equals its stored reference image", () => expectReferenceImages("timeline/worst-case", "timeline-worst-case-gulf"), BUILD_TIMEOUT_MS);
+  // D80: in a deck region the row fit counts the item lines, and the PDF keeps the reading order of the plain-text copy (text parity).
+  test("a deck timeline with items in Gulf equals its stored reference image", () => expectReferenceImages("timeline/deck-items", "timeline-deck-items-gulf"), BUILD_TIMEOUT_MS);
+
+  test(
+    "worst case: every phase name, placed in, after or before its pill, and every item line are in the PDF text",
+    async () => {
+      const source = fixtureSource("worst-case");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const text = await pdfText(join(workDir, "worst-case", "worst-case.pdf"));
+      for (const words of ["Hire 12 nurses for the evening rota", "Post the roles on the regional health board site and in the nursing journals", "Telehealth", "Évaluation du conseil d'Ørestad", "Board review of the evening clinics", "Q4 2028"]) expect(text).toContain(words);
+    },
+    BUILD_TIMEOUT_MS,
+  );
 
   test("folio describe documents the timeline: its phase fields, the month form and the items", () => {
     const run = folio("describe", "timeline");
