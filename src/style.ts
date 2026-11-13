@@ -7,12 +7,6 @@ import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleName, type TypeField } from ".
 const STYLE_KEYS = ["name", "fonts", "roles"] as const;
 const FONT_KEYS = ["family", "file", "weight", "style"] as const;
 const STYLE_FILE = "style.json";
-/**
- * D18: the style comes from front matter, so there is no default style. When
- * --style is absent, src/cli.ts passes this value to build(): no override.
- * TODO(#14 follow-up): remove it once src/cli.ts passes `parsed.values.style` alone.
- */
-export const DEFAULT_STYLE = undefined;
 const SHIPPED_STYLES = join(import.meta.dir, "..", "styles");
 
 export type TypeValue = { family: string; size: string; weight: number; "line-height": number; tracking: string };

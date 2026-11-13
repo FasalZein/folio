@@ -33,7 +33,8 @@ function folio(...args: string[]) {
  * knows what a source needs besides its components (front matter, #14).
  */
 function exampleDocument(example: string): string {
-  return `# Example\n\n${example}\n`;
+  const frontMatter = ["type: report", "style: gulf", "title: Example", "date: 2026-11-13", "status: draft", "confidentiality: Internal"];
+  return `---\n${frontMatter.join("\n")}\n---\n\n# Example\n\n${example}\n`;
 }
 
 /** The component names that `folio describe` lists, one per line. */
