@@ -5,6 +5,7 @@ import { FIXED_COLOUR_ROLES, type DeckTheme, type DeckWriter, type EmbeddedFont,
 import { FolioError } from "./errors";
 import { embeddingForbidden } from "./font-file";
 import { createPptxTsWriter } from "./pptx-ts-writer";
+import { predictLines, type TextBox, type TextBoxLines } from "./text-fit";
 import { regionsOf, STAGE, type GridBox, type Region, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
 import type { Style } from "./style";
 
@@ -210,19 +211,54 @@ function slideText(slide: Slide, notice: Notice): Record<string, string[]> {
   return text;
 }
 
-/** The PowerPoint file of a deck, and one notice per block it holds only as plain text. */
-export type PowerPointDeck = { bytes: Uint8Array; notices: string[] };
+/** Points per inch: a placeholder box is in inches. */
+const POINTS_PER_INCH = 72;
+
+/**
+ * D42: the text boxes whose line count the text fit check compares: every
+ * filled region whose blocks are all paragraphs. A block written as plain
+ * text (with a notice) has another size and box in the HTML, so its region is
+ * not compared until it is written natively.
+ */
+function textBoxes(deck: Deck, layouts: ReadonlyMap<string, { placeholders: readonly (TextPlaceholder & { family: string })[] }>, fonts: readonly EmbeddedFont[]): TextBox[] {
+  const fontFile = (family: string) => fonts.find((font) => font.family === family && font.slot === "regular")?.data;
+  return deck.slides.flatMap((slide) =>
+    (slide.regions as FilledRegion<SlideLayoutName>[]).flatMap((region) => {
+      if (!region.body.every((block) => block.type === "paragraph")) return [];
+      const paragraphs = region.body.map((block) => inlineText(block).trim()).filter((p) => p !== "");
+      const placeholder = layouts.get(slide.layout)?.placeholders.find((p) => p.name === region.name);
+      if (paragraphs.length === 0 || placeholder === undefined) return [];
+      const family = placeholder.family;
+      const data = fontFile(family);
+      if (data === undefined) return [];
+      return [{ slide: slide.number, region: region.name, paragraphs, family, fontFile: data, sizePt: placeholder.sizePt, lineSpacingPt: placeholder.lineSpacingPt, widthPt: placeholder.box.w * POINTS_PER_INCH }];
+    }),
+  );
+}
+
+/**
+ * The PowerPoint file of a deck, one notice per block it holds only as plain
+ * text, and the line count of each compared text box predicted from its font
+ * file (D42).
+ */
+export type PowerPointDeck = { bytes: Uint8Array; notices: string[]; lineCounts: TextBoxLines[] };
 
 /** Renders a checked deck as a PowerPoint file. `file` is the source path for notices. */
 export async function renderDeckPptx(deck: Deck, style: Style, file: string, writer: DeckWriter = createPptxTsWriter()): Promise<PowerPointDeck> {
   const theme = themeFromStyle(style);
   writer.setSlideSize(SLIDE_WIDTH_IN, STAGE.height / GRID_PER_INCH);
   writer.setTheme(theme);
-  for (const font of embeddedFonts(style, theme)) writer.embedFont(font);
-  for (const layout of new Set(deck.slides.map((slide) => slide.layout))) writer.defineLayout(layoutSpec(layout, style, theme));
+  const fonts = embeddedFonts(style, theme);
+  for (const font of fonts) writer.embedFont(font);
+  const layouts = new Map<string, LayoutSpec & { placeholders: readonly (TextPlaceholder & { family: string })[] }>();
+  for (const layout of new Set(deck.slides.map((slide) => slide.layout))) {
+    const spec = layoutSpec(layout, style, theme);
+    writer.defineLayout(spec);
+    layouts.set(layout, { ...spec, placeholders: spec.placeholders.map((p) => ({ ...p, family: p.font === "heading" ? theme.headingFont : theme.bodyFont })) });
+  }
   const notices: string[] = [];
   for (const slide of deck.slides) {
     writer.addSlide(slide.layout, slideText(slide, (line, reason) => notices.push(`${file}:${line}: slide ${slide.number}: ${reason}`)));
   }
-  return { bytes: await writer.toBytes(), notices };
+  return { bytes: await writer.toBytes(), notices, lineCounts: await predictLines(textBoxes(deck, layouts, fonts)) };
 }

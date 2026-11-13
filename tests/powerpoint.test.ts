@@ -324,8 +324,33 @@ describe("PowerPoint output", () => {
     const parts = unzipSync(pptx);
     parts["ppt/slides/slide2.xml"] = strToU8(strFromU8(parts["ppt/slides/slide2.xml"]!).replace("every night", "most nights"));
     const problems = await checkTextParity(pdf(), zipSync(parts));
-    expect(problems).toEqual(['slide 2: the PowerPoint text differs from the PDF text: the PDF has "every", "night" and the PowerPoint file has "most", "nights" instead']);
+    expect(problems).toEqual(['slide 2: the PowerPoint text differs from the PDF text (whitespace left out): the PDF has "everynight" where the PowerPoint file has "mostnights"']);
   });
+
+  test(
+    "D42, T4: a text box that wraps to more lines in Chrome than its font file predicts for PowerPoint fails the text fit check; nothing is written",
+    () => {
+      // Letter tracking on the body role widens the text in Chrome; the
+      // PowerPoint file does not carry tracking, so the body box wraps differently.
+      const style = join(workDir, "styles", "tracked");
+      cpSync(harbourStyle, style, { recursive: true });
+      const data = JSON.parse(readFileSync(join(style, "style.json"), "utf8")) as { roles: Record<string, { tracking: string }> };
+      data.roles.body!.tracking = "0.5em";
+      writeFileSync(join(style, "style.json"), JSON.stringify(data, null, 2));
+      const dir = join(workDir, "tracked");
+      mkdirSync(dir, { recursive: true });
+      const source = join(dir, "source.md");
+      const body = "Nine hours on each full fill of oil, with the wick trimmed twice a night, and the glass cleaned of soot each morning by the keeper.";
+      writeFileSync(source, readFileSync(join(fixtures, "three-slides.md"), "utf8").replace("Nine hours on each full fill of oil, with the wick trimmed twice a night.", body));
+      const run = folio("build", source, "--style", style);
+      expect(run.exitCode).toBe(1);
+      // The deck has a callout written as plain text; a build that writes nothing names no such notice (#40 review).
+      expect(run.stderr).toMatch(/^folio: build check "text fit" failed: slide 2: region "body" has (\d+) lines in the Chrome render, but the font file predicts 2 lines in PowerPoint\n$/);
+      expect(Number(run.stderr.match(/has (\d+) lines/)![1])).toBeGreaterThan(2);
+      expect(existsSync(join(dir, "source"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
 
   test("two styles give two different themes and the same slide structure", () => {
     expect(themeValues(gulfPkg["ppt/theme/theme1.xml"]!)).not.toEqual(themeValues(harbourPkg["ppt/theme/theme1.xml"]!));

@@ -29,7 +29,12 @@ export type Overflow = {
 };
 
 /** One measured fixed page, with the source line of its page root (a deck slide has one). */
-export type FixedPage = { line: number | undefined; overflow: Overflow | undefined };
+export type FixedPage = {
+  line: number | undefined;
+  overflow: Overflow | undefined;
+  /** D42: on a slide, the number of text lines in each region, by region name. */
+  regionLines?: Record<string, number>;
+};
 
 /** What an author calls one fixed page: a page, or a slide of a deck. */
 export type FixedPageUnit = "page" | "slide";
@@ -47,8 +52,11 @@ export type FixedPageFrame = { pageRoots: string; width: string; height: string 
 // The parts of the page's DOM that the measuring code below uses. The project
 // compiles without the DOM library, and this code runs in Chrome.
 type Box = { top: number; right: number; bottom: number; left: number; width: number; height: number };
+type DomText = { nodeType: number };
 type DomElement = {
   tagName: string;
+  nodeType: number;
+  childNodes: Iterable<DomElement | DomText>;
   parentElement: DomElement | null;
   scrollWidth: number;
   scrollHeight: number;
@@ -71,6 +79,7 @@ type BrowserGlobals = {
     documentElement: DomElement;
     fonts: { ready: Promise<unknown> };
     createElement(tag: "div"): DomElement;
+    createRange(): { selectNodeContents(node: DomText): void; getClientRects(): Iterable<Box> };
     querySelectorAll(selector: string): Iterable<DomElement>;
   };
   getComputedStyle(el: DomElement): { overflowX: string; overflowY: string };
@@ -162,6 +171,24 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
       const frameWidth = lengthPx(frame.width, "width");
       const frameHeight = lengthPx(frame.height, "height");
 
+      // D42: the text lines of a region: the distinct tops of the line boxes of its text.
+      const TEXT_NODE = 3;
+      const LINE_TOLERANCE_PX = 2;
+      const linesOf = (region: DomElement) => {
+        const tops: number[] = [];
+        const range = document.createRange();
+        for (const el of [region, ...region.querySelectorAll("*")]) {
+          for (const node of el.childNodes) {
+            if (node.nodeType !== TEXT_NODE) continue;
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+              if (rect.width > 0 && !tops.some((top) => Math.abs(top - rect.top) <= LINE_TOLERANCE_PX)) tops.push(rect.top);
+            }
+          }
+        }
+        return tops.length;
+      };
+
       const nameOf = (el: DomElement) => {
         const component = el.getAttribute(componentAttribute);
         if (component !== null) return `component "${component}"`;
@@ -205,7 +232,9 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
         // overflowing content: a list item, not its list.
         const first = found.find((f) => !found.some((g) => g.el !== f.el && f.el.contains(g.el)));
         const line = root === document.body ? undefined : lineOf(root);
-        if (first === undefined) return { line, overflow: undefined };
+        const regionLines: Record<string, number> = {};
+        for (const region of root.querySelectorAll(`[${regionAttribute}]`)) regionLines[region.getAttribute(regionAttribute) ?? ""] = linesOf(region);
+        if (first === undefined) return { line, overflow: undefined, regionLines };
         const component = first.el.parentElement?.closest(`[${componentAttribute}]`);
         const region = first.el.parentElement?.closest(`[${regionAttribute}]`);
         return {
@@ -218,6 +247,7 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
             edge: first.edge,
             byMm: first.px / PX_PER_MM,
           },
+          regionLines,
         };
       });
     },
