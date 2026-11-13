@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { extractText, getDocumentProxy } from "unpdf";
+import { getDocumentProxy } from "unpdf";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixture = join(import.meta.dir, "fixtures", "contents", "survey.md");
@@ -13,6 +13,21 @@ const fixture = join(import.meta.dir, "fixtures", "contents", "survey.md");
 const BUILD_TIMEOUT_MS = 60_000;
 // Acceptance criterion 1 asks for a fixture of at least this many pages.
 const MIN_PAGES = 8;
+// The page-margin-top role of the gulf style, the style the fixture names.
+// Text above it is the running header (#21), which repeats section titles.
+const MARGIN_TOP_PT = (14 * 72) / 25.4;
+
+/** The body text of each page: every text item below the top page margin, in order. */
+async function bodyTexts(pdf: Awaited<ReturnType<typeof getDocumentProxy>>): Promise<string[]> {
+  const texts: string[] = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n);
+    const top = (page.view[3] ?? 0) - MARGIN_TOP_PT;
+    const { items } = await page.getTextContent();
+    texts.push(items.flatMap((item) => ("str" in item && item.transform[5] <= top ? [item.str + (item.hasEOL ? "\n" : "")] : [])).join(""));
+  }
+  return texts;
+}
 
 let workDir: string;
 
@@ -56,7 +71,7 @@ type Section = { title: string; printed: number; found: number };
  */
 async function sections(pdfBytes: Uint8Array, titles: string[]): Promise<{ pages: number; sections: Section[] }> {
   const pdf = await getDocumentProxy(pdfBytes.slice());
-  const { text } = await extractText(pdf, { mergePages: false });
+  const text = await bodyTexts(pdf);
   const result = titles.map((title) => {
     const at: { page: number; after: string }[] = [];
     text.forEach((page, i) => {

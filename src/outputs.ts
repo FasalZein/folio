@@ -21,7 +21,7 @@ export async function writeOutputs(html: string, outputDir: string, name: string
   const stage = mkdtempSync(join(tmpdir(), "folio-build-"));
   try {
     const stagedPdf = join(stage, `${name}.pdf`);
-    await printPdf(html, stagedPdf);
+    await printPdf(html, stagedPdf, type);
     await checkPdf(new Uint8Array(readFileSync(stagedPdf)), type, style, await measureLayout(html, type, style));
     const images = await writePageImages(stagedPdf, stage, name);
 

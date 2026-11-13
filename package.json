@@ -11,6 +11,8 @@
     "verify": "tsc --noEmit && bun run check:layer && bun test"
   },
   "dependencies": {
+    "mdast-util-gfm-footnote": "2.1.0",
+    "micromark-extension-gfm-footnote": "2.1.0",
     "playwright": "1.65.0",
     "rehype-stringify": "10.0.1",
     "remark-directive": "4.0.0",
