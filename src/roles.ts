@@ -3,7 +3,7 @@
 // page styling reads only the CSS variables made from it (D14).
 
 /** How a role value is written in a style file. */
-export type RoleKind = "colour" | "type" | "length" | "count";
+export type RoleKind = "colour" | "type" | "length" | "count" | "factor";
 
 export const ROLES = {
   // Colour roles.
@@ -33,6 +33,8 @@ export const ROLES = {
   body: "type",
   label: "type",
   number: "type",
+  // D73: on a slide, every type role is its value times this factor.
+  "slide-type-scale": "factor",
   // Spacing steps, smallest first.
   "space-1": "length",
   "space-2": "length",

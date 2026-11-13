@@ -12,7 +12,7 @@ const STYLE_FILE = "style.json";
 const SHIPPED_STYLES = join(import.meta.dir, "..", "styles");
 
 export type TypeValue = { family: string; size: string; weight: number; "line-height": number; tracking: string };
-export type RoleValues = { [R in RoleName]: (typeof ROLES)[R] extends "type" ? TypeValue : (typeof ROLES)[R] extends "count" ? number : string };
+export type RoleValues = { [R in RoleName]: (typeof ROLES)[R] extends "type" ? TypeValue : (typeof ROLES)[R] extends "count" | "factor" ? number : string };
 
 export type FontFile = { family: string; path: string; weight: string; style: "normal" | "italic" } & FontFileFacts;
 
@@ -102,6 +102,9 @@ function roleValues(where: string, roles: Json): RoleValues {
         break;
       case "count":
         values[role] = num(where, role, value, (n) => Number.isInteger(n) && n > 0, "a positive whole number");
+        break;
+      case "factor":
+        values[role] = num(where, role, value, (n) => Number.isFinite(n) && n > 0, "a positive number");
         break;
       case "type":
         values[role] = typeValue(where, role, value);

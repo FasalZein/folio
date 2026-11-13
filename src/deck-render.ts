@@ -3,6 +3,7 @@ import type { Deck, Slide } from "./deck";
 import type { FrontMatter } from "./front-matter";
 import { BASE_CSS, componentCss, fontFaces, roleVariables, treeToHtml, typeRole } from "./render";
 import { regionsOf, STAGE, type GridBox, type Region, type TypeRoleName } from "./slide-layouts";
+import { ROLE_NAMES } from "./roles";
 import type { Style } from "./style";
 
 // The HTML renderer of a deck (D13): each slide is one page of the document
@@ -43,9 +44,31 @@ async function slideElement(slide: Slide): Promise<Element> {
 
 const REGION_ROLES: readonly TypeRoleName[] = ["display", "title", "heading", "body", "label", "number"];
 
+// A tracking of 0 or in em needs no scaling: em follows the scaled font size.
+const TRACKING_FOLLOWS_SIZE = /^0$|(^|[\d.])em$/;
+
+/**
+ * D73: on a slide every type role is its print value times the slide type
+ * scale. The type role variables are written again, scaled, after the print
+ * ones, so region text, every heading level and every component scale alike.
+ */
+function slideTypeVariables(style: Style): string {
+  const lines: string[] = [];
+  for (const role of ROLE_NAMES) {
+    const value = style.roles[role];
+    if (typeof value !== "object") continue;
+    lines.push(`--${role}-size: calc(${value.size} * var(--slide-type-scale));`);
+    if (!TRACKING_FOLLOWS_SIZE.test(value.tracking)) lines.push(`--${role}-tracking: calc(${value.tracking} * var(--slide-type-scale));`);
+  }
+  return `:root {\n${lines.join("\n")}\n}`;
+}
+
 // The slide fills the page; the regions sit on it, and each clips its content
 // so that the overflow build check names the region that is too full.
+// D73: rem keeps the print body size, so spacing steps, radius and line
+// weight given in rem do not scale with the type.
 const DECK_CSS = `
+html { font-size: calc(var(--body-size) / var(--slide-type-scale)); }
 .slide { position: relative; box-sizing: border-box; overflow: visible; background: var(--paper); }
 .slide + .slide { break-before: page; }
 .region { position: absolute; overflow: hidden; }
@@ -78,6 +101,7 @@ export async function renderDeck(deck: Deck, style: Style, frontMatter: FrontMat
 <style>
 ${fontFaces(style)}
 ${roleVariables(style)}
+${slideTypeVariables(style)}
 ${pageCss(frontMatter)}
 ${BASE_CSS}
 ${componentCss(style)}

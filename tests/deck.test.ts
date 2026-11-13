@@ -3,13 +3,15 @@
 // 1920 by 1080 stage; D22: each slide is one fixed page) and inspect the PDF,
 // the page images, the HTML file, stderr, the exit code and the output folder.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "deck");
+const fixtureStyleDir = join(import.meta.dir, "fixtures", "styles", "harbour");
+const reportSource = join(import.meta.dir, "fixtures", "report", "report.md");
 const BUILD_TIMEOUT_MS = 90_000;
 // PowerPoint's 16:9 slide for the 1920 by 1080 grid: 13.333 x 7.5 in, so 960 x 540 pt.
 const SLIDE_PT = { width: (40 / 3) * 72, height: 7.5 * 72 };
@@ -66,7 +68,108 @@ function pngSize(path: string): { width: number; height: number } {
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 }
 
+type StyleData = { roles: Record<string, unknown> };
+
+/** Copies the fixture style to the work folder, changes its data, and returns the copy's folder. */
+function changedStyle(name: string, change: (style: StyleData) => void): string {
+  const dir = join(workDir, "styles", name);
+  cpSync(fixtureStyleDir, dir, { recursive: true });
+  const style = JSON.parse(readFileSync(join(dir, "style.json"), "utf8")) as StyleData;
+  change(style);
+  writeFileSync(join(dir, "style.json"), JSON.stringify(style, null, 2));
+  return dir;
+}
+
+/** Builds a copy of a source in its own folder with the given style and returns its page images, in page order. */
+function pageImages(sourcePath: string, folder: string, style: string): Buffer[] {
+  const dir = join(workDir, folder);
+  mkdirSync(dir, { recursive: true });
+  const source = join(dir, "source.md");
+  copyFileSync(sourcePath, source);
+  const run = folio("build", source, "--style", style);
+  expect(run.stderr).toBe("");
+  expect(run.exitCode).toBe(0);
+  const out = join(dir, "source");
+  const images = readdirSync(out).filter((file) => file.endsWith(".png"));
+  expect(images.length).toBeGreaterThan(0);
+  return Array.from({ length: images.length }, (_, i) => readFileSync(join(out, `source-page-${i + 1}.png`)));
+}
+
+/**
+ * Builds a copy of a source with the fixture style and returns the font size
+ * in PDF points of each word on its first page, by the word.
+ */
+async function textSizes(sourcePath: string, folder: string): Promise<Map<string, number>> {
+  const dir = join(workDir, folder);
+  mkdirSync(dir, { recursive: true });
+  const source = join(dir, "source.md");
+  copyFileSync(sourcePath, source);
+  const run = folio("build", source, "--style", fixtureStyleDir);
+  expect(run.stderr).toBe("");
+  expect(run.exitCode).toBe(0);
+  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(dir, "source", "source.pdf"))));
+  const content = await (await pdf.getPage(1)).getTextContent();
+  const sizes = new Map<string, number>();
+  for (const item of content.items) {
+    // The vertical scale of the text matrix is the font size.
+    if ("str" in item && item.str.trim() !== "") sizes.set(item.str.trim(), Math.hypot(item.transform[2], item.transform[3]));
+  }
+  return sizes;
+}
+
 describe("deck", () => {
+  test(
+    "a deck scales its text by the slide type scale: changing only the scale changes the deck's page images and not a report's",
+    () => {
+      const base = changedStyle("slide-base", () => {});
+      const changed = changedStyle("slide-scale-changed", (s) => {
+        // Only the slide type scale changes.
+        s.roles["slide-type-scale"] = 1.25;
+      });
+
+      const deckBefore = pageImages(join(fixtures, "three-slides.md"), "deck-base", base);
+      const deckAfter = pageImages(join(fixtures, "three-slides.md"), "deck-changed", changed);
+      expect(deckAfter.length).toBe(deckBefore.length);
+      expect(deckAfter.some((image, i) => !image.equals(deckBefore[i]!))).toBe(true);
+
+      const reportBefore = pageImages(reportSource, "report-base", base);
+      const reportAfter = pageImages(reportSource, "report-changed", changed);
+      expect(reportAfter.length).toBe(reportBefore.length);
+      reportAfter.forEach((image, i) => expect(image.equals(reportBefore[i]!)).toBe(true));
+    },
+    BUILD_TIMEOUT_MS * 4,
+  );
+
+  test(
+    "a fourth-level heading and a stat row inside a slide region are drawn at their print size times the slide type scale",
+    async () => {
+      const scale = JSON.parse(readFileSync(join(fixtureStyleDir, "style.json"), "utf8")).roles["slide-type-scale"] as number;
+      expect(scale).not.toBe(1);
+      const deck = await textSizes(join(fixtures, "scaled-type.md"), "scaled-deck");
+      const report = await textSizes(join(fixtures, "scaled-type-report.md"), "scaled-report");
+      // The heading, a stat value (number role) and a stat label (label role).
+      for (const text of ["Oil", "214", "Nights"]) {
+        const print = report.get(text);
+        const slide = deck.get(text);
+        expect(print).toBeGreaterThan(0);
+        expect(slide! / print!).toBeCloseTo(scale, 2);
+      }
+    },
+    BUILD_TIMEOUT_MS * 2,
+  );
+
+  test("a style that lacks the slide type scale fails, naming the role and the style file; nothing is written", () => {
+    const style = changedStyle("no-slide-scale", (s) => delete s.roles["slide-type-scale"]);
+    const dir = join(workDir, "no-slide-scale");
+    mkdirSync(dir, { recursive: true });
+    const source = join(dir, "three-slides.md");
+    copyFileSync(join(fixtures, "three-slides.md"), source);
+    const run = folio("build", source, "--style", style);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toBe(`folio: style file ${join(style, "style.json")}: missing role: slide-type-scale\n`);
+    expect(existsSync(join(dir, "three-slides"))).toBe(false);
+  });
+
   test(
     "a three-slide deck builds to three 16:9 PDF pages and three page images, with no speaker notes in any output",
     async () => {
@@ -89,7 +192,8 @@ describe("deck", () => {
       expect(existsSync(join(out, `three-slides-page-${slides + 1}.png`))).toBe(false);
 
       // Each slide's text is on its own page, in source order.
-      const { text: pages } = await extractText(pdf, { mergePages: false });
+      // Slide text wraps inside its region, so line breaks count as spaces.
+      const pages = (await extractText(pdf, { mergePages: false })).text.map((page) => page.replace(/\s+/g, " "));
       expect(pages[0]).toContain("Harbour Lantern Review");
       expect(pages[1]).toContain("The north lantern burned every night of the quarter.");
       expect(pages[2]).toContain("Close the south shutter by hand until the hinges arrive.");
