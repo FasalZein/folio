@@ -96,7 +96,7 @@ function themeValues(themeXml: string) {
 type StyleFile = { roles: Record<string, string | { family: string }> };
 const readStyle = (path: string) => JSON.parse(readFileSync(path, "utf8")) as StyleFile;
 
-/** The theme a style must give: the role behind each of the twelve colour slots, and the heading and body fonts. */
+/** D76: the theme a style must give: the role behind each of the twelve colour slots, and the heading and body fonts. */
 function expectedTheme(style: StyleFile) {
   const role = (name: string) => style.roles[name] as string;
   const family = (name: string) => (style.roles[name] as { family: string }).family;
@@ -107,11 +107,11 @@ function expectedTheme(style: StyleFile) {
       dk2: role("panel"),
       lt2: role("card"),
       accent1: role("accent"),
-      accent2: role("muted"),
-      accent3: role("line"),
-      accent4: role("status-positive"),
-      accent5: role("status-caution"),
-      accent6: role("status-negative"),
+      accent2: role("tile"),
+      accent3: role("muted"),
+      accent4: role("line"),
+      accent5: role("panel-muted"),
+      accent6: role("panel-ink"),
       hlink: role("accent"),
       folHlink: role("muted"),
     },
@@ -119,6 +119,14 @@ function expectedTheme(style: StyleFile) {
     body: family("body"),
   };
 }
+
+/** D76: the only literal colours a layout or slide part may hold: the style's status and evidence values. */
+function fixedColourValues(style: StyleFile): Set<string> {
+  return new Set(Object.entries(style.roles).filter(([name]) => /^(status|evidence)-/.test(name)).map(([, value]) => `<a:srgbClr val="${(value as string).slice(1).toUpperCase()}"/>`));
+}
+
+/** Every literal colour element of an XML part, as written. */
+const literalColours = (xml: string) => xml.match(/<a:(srgbClr|sysClr|scrgbClr|hslClr|prstClr)\b[^>]*>/g) ?? [];
 
 /** Per slide: its layout name and its placeholders with their text. The same for any style. */
 function structure(pkg: Package) {
@@ -186,13 +194,14 @@ describe("PowerPoint output", () => {
     }
   });
 
-  test("the layout and slide parts hold no literal colour and no literal font name", () => {
-    for (const pkg of [gulfPkg, harbourPkg]) {
+  test("the layout and slide parts hold no literal colour but a status or evidence value of the style, and no literal font name", () => {
+    for (const [pkg, style] of [[gulfPkg, gulfStyle], [harbourPkg, join(harbourStyle, "style.json")]] as const) {
+      const allowed = fixedColourValues(readStyle(style));
       const parts = [...partsMatching(pkg, LAYOUT_PART), ...partsMatching(pkg, SLIDE_PART)];
       expect(parts.length).toBe(2 + SLIDES);
       for (const part of parts) {
         const xml = pkg[part]!;
-        expect({ part, colours: xml.match(/<a:(srgbClr|sysClr|scrgbClr|hslClr|prstClr)\b[^>]*>/g) ?? [] }).toEqual({ part, colours: [] });
+        expect({ part, colours: literalColours(xml).filter((colour) => !allowed.has(colour)) }).toEqual({ part, colours: [] });
         const faces = [...xml.matchAll(/<a:(?:latin|ea|cs|sym)\b[^>]*typeface="([^"]*)"/g)].map(([, face]) => face!);
         expect({ part, faces: faces.filter((face) => !face.startsWith("+")) }).toEqual({ part, faces: [] });
         // Text uses the theme fonts by reference.

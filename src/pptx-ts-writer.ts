@@ -1,6 +1,7 @@
 import PptxTs from "pptx-ts";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import type { DeckTheme, DeckWriter, LayoutSpec, TextPlaceholder, ThemeFont } from "./deck-writer";
+import type { DeckTheme, DeckWriter, LayoutSpec, SlideParagraph, TextPlaceholder, ThemeFont } from "./deck-writer";
+import { FolioError } from "./errors";
 
 // The pptx-ts 5.0.0 adapter of the writer interface (D43): the only module that
 // imports pptx-ts. Ideas from the PowerPoint spike (spike/pptx/NOTE.md); the
@@ -34,9 +35,23 @@ function placeholderOptions(p: TextPlaceholder) {
   };
 }
 
-/** One run per paragraph; each run but the last ends its paragraph. */
-const paragraphRuns = (paragraphs: readonly string[]) =>
-  paragraphs.map((text, i) => ({ text, options: { breakLine: i < paragraphs.length - 1 } }));
+/**
+ * The value of a fixed colour role, without the "#". The role type keeps a
+ * literal out at compile time; this check keeps one out that a cast lets in.
+ */
+function fixedColour(theme: DeckTheme | undefined, role: string): string {
+  if (theme === undefined) throw new FolioError("the deck writer has no theme yet: call setTheme before addSlide");
+  if (!Object.hasOwn(theme.fixedColours, role)) throw new FolioError(`not a status or evidence role: ${role}`);
+  return theme.fixedColours[role as keyof DeckTheme["fixedColours"]].replace(/^#/, "");
+}
+
+/** One run per paragraph; each run but the last ends its paragraph. A coloured paragraph's run carries its fixed colour. */
+const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme | undefined) =>
+  paragraphs.map((p, i) => {
+    const breakLine = i < paragraphs.length - 1;
+    if (typeof p === "string") return { text: p, options: { breakLine } };
+    return { text: p.text, options: { breakLine, color: fixedColour(theme, p.colour) } };
+  });
 
 // Changes to the package after the write. pptx-ts has no option for either.
 const SLIDE_OR_LAYOUT_PART = /^ppt\/(slides\/slide|slideLayouts\/slideLayout)\d+\.xml$/;
@@ -83,12 +98,14 @@ function patchPackage(bytes: Uint8Array): Uint8Array {
  */
 export function createPptxTsWriter(): DeckWriter {
   const pptx = new PptxTs();
+  let deckTheme: DeckTheme | undefined;
   return {
     setSlideSize(width, height) {
       pptx.defineLayout({ name: SLIDE_SIZE_NAME, width, height });
       pptx.layout = SLIDE_SIZE_NAME;
     },
     setTheme(theme: DeckTheme) {
+      deckTheme = theme;
       const colorScheme = Object.fromEntries(Object.entries(theme.colours).map(([slot, colour]) => [slot, colour.replace(/^#/, "")]));
       pptx.theme = { headFontFace: theme.headingFont, bodyFontFace: theme.bodyFont, colorScheme };
     },
@@ -100,8 +117,10 @@ export function createPptxTsWriter(): DeckWriter {
       });
     },
     addSlide(layout, text) {
+      // Resolve every colour first, so a rejected colour adds no slide.
+      const runs = Object.entries(text).map(([name, paragraphs]) => [name, paragraphRuns(paragraphs, deckTheme)] as const);
       const slide = pptx.addSlide({ masterTitle: layout });
-      for (const [name, paragraphs] of Object.entries(text)) slide.addText(paragraphRuns(paragraphs), { placeholder: name });
+      for (const [name, paragraphRuns] of runs) slide.addText(paragraphRuns, { placeholder: name });
     },
     // pptx-ts writeFile() throws on Bun by design; toBytes() is the Bun path.
     toBytes: async () => patchPackage(await pptx.toBytes()),

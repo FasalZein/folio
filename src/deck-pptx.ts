@@ -1,6 +1,6 @@
 import type { Nodes } from "mdast";
 import type { Deck, FilledRegion, Slide } from "./deck";
-import type { DeckTheme, DeckWriter, LayoutSpec, TextPlaceholder, ThemeFont } from "./deck-writer";
+import { FIXED_COLOUR_ROLES, type DeckTheme, type DeckWriter, type LayoutSpec, type TextPlaceholder, type ThemeFont } from "./deck-writer";
 import { FolioError } from "./errors";
 import { createPptxTsWriter } from "./pptx-ts-writer";
 import { regionsOf, STAGE, type GridBox, type Region, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
@@ -48,8 +48,12 @@ function lengthPt(value: string, remPt: number): number {
   return amount * POINTS_PER[unit as keyof typeof POINTS_PER];
 }
 
-/** D41: all twelve colour slots and both fonts from the style's roles. */
-function themeFromStyle(style: Style): DeckTheme {
+/**
+ * D41, D76: all twelve colour slots and both fonts from the style's roles.
+ * The slots carry the surface and text roles; status and evidence values go
+ * with the theme as fixed colours, not as slots.
+ */
+export function themeFromStyle(style: Style): DeckTheme {
   const r = style.roles;
   return {
     colours: {
@@ -58,14 +62,15 @@ function themeFromStyle(style: Style): DeckTheme {
       dk2: r.panel,
       lt2: r.card,
       accent1: r.accent,
-      accent2: r.muted,
-      accent3: r.line,
-      accent4: r["status-positive"],
-      accent5: r["status-caution"],
-      accent6: r["status-negative"],
+      accent2: r.tile,
+      accent3: r.muted,
+      accent4: r.line,
+      accent5: r["panel-muted"],
+      accent6: r["panel-ink"],
       hlink: r.accent,
       folHlink: r.muted,
     },
+    fixedColours: Object.fromEntries(FIXED_COLOUR_ROLES.map((role) => [role, r[role]])) as DeckTheme["fixedColours"],
     headingFont: r.title.family,
     bodyFont: r.body.family,
   };

@@ -3,6 +3,10 @@
 // swap stays small. D41: a layout or slide takes a colour only as a theme
 // colour and a font only as the theme heading or body font, so no literal
 // value can reach a layout or slide part. Literal values live in the theme only.
+// D76: the one exception is a status or evidence colour. Its meaning must not
+// change with the theme, so it is written as a fixed colour; a slide names it
+// by role and the writer looks the value up in the style.
+import { ROLE_NAMES, type RoleName } from "./roles";
 
 /** The twelve colour slots of a theme. Every one is set, so no Office default survives. */
 export type ThemeSlot =
@@ -16,9 +20,16 @@ export type ThemeColour = "tx1" | "tx2" | "bg1" | "bg2" | "accent1" | "accent2" 
 /** A font reference: the theme heading (major) or body (minor) font, never a family name. */
 export type ThemeFont = "heading" | "body";
 
+/** D76: the colour roles a slide writes as fixed colours, not as theme slots. */
+export type FixedColourRole = Extract<RoleName, `status-${string}` | `evidence-${string}`>;
+
+export const FIXED_COLOUR_ROLES: readonly FixedColourRole[] = ROLE_NAMES.filter((role): role is FixedColourRole => /^(status|evidence)-/.test(role));
+
 export type DeckTheme = {
   /** Each slot as a colour like #1a2b3c. */
   colours: Readonly<Record<ThemeSlot, string>>;
+  /** The style value of each status and evidence role, as a colour like #1a2b3c. Not theme slots (D76). */
+  fixedColours: Readonly<Record<FixedColourRole, string>>;
   headingFont: string;
   bodyFont: string;
 };
@@ -42,6 +53,9 @@ export type TextPlaceholder = {
   colour: ThemeColour;
 };
 
+/** A slide paragraph: plain text in its placeholder's colour, or text in a status or evidence colour. */
+export type SlideParagraph = string | { readonly text: string; readonly colour: FixedColourRole };
+
 export type LayoutSpec = { name: string; background: ThemeColour; placeholders: readonly TextPlaceholder[] };
 
 export interface DeckWriter {
@@ -50,6 +64,6 @@ export interface DeckWriter {
   setTheme(theme: DeckTheme): void;
   defineLayout(layout: LayoutSpec): void;
   /** Adds a slide on a defined layout. Keys are placeholder names; each value is the placeholder's paragraphs. */
-  addSlide(layout: string, text: Readonly<Record<string, readonly string[]>>): void;
+  addSlide(layout: string, text: Readonly<Record<string, readonly SlideParagraph[]>>): void;
   toBytes(): Promise<Uint8Array>;
 }
