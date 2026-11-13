@@ -47,6 +47,7 @@ export async function writePageImages(pdfPath: string, dir: string, name: string
       return route.fulfill({ contentType: "text/javascript", path: join(PDFJS_DIR, module) });
     });
     await page.goto(`${ORIGIN}/`);
+    // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
     const images = await page.evaluate(async ({ scale, pdfjsUrl }) => {
       const { document } = globalThis as unknown as BrowserGlobals;
       const pdfjs: PdfJs = await import(pdfjsUrl);
@@ -65,6 +66,7 @@ export async function writePageImages(pdfPath: string, dir: string, name: string
       }
       return pngs;
     }, { scale: PAGE_IMAGE_DPI / PT_PER_INCH, pdfjsUrl: "/pdfjs.mjs" });
+    // Stryker restore all
     checkRequests();
     return images.map((base64, i) => {
       const path = join(dir, pageImageName(name, i + 1, images.length));

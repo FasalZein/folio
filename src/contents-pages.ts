@@ -25,13 +25,16 @@ const SELECTOR = `[${PAGE_SLOT_ATTRIBUTE}]`;
  * is printed in.
  */
 export async function contentsPagesStep(page: Page): Promise<PrintStep | undefined> {
+  // Stryker disable next-line all: the $$eval function runs in Chrome, which lacks Stryker's mutant switch.
   const ids = await page.$$eval(SELECTOR, (slots, name) => slots.map((slot) => slot.getAttribute(name) ?? ""), PAGE_SLOT_ATTRIBUTE);
   if (ids.length === 0) return undefined;
   return {
     async check(pdf) {
+      // Stryker disable next-line all: the $$eval function runs in Chrome, which lacks Stryker's mutant switch.
       const printed = await page.$$eval(SELECTOR, (slots) => slots.map((slot) => slot.textContent ?? ""));
       const measured = await destinationPages(pdf, ids, (id) => new ContentsPagesError(`no page found for heading "${id}" in the printed PDF`));
       if (measured.every((n, i) => String(n) === printed[i])) return undefined;
+      // Stryker disable next-line all: the $$eval function runs in Chrome, which lacks Stryker's mutant switch.
       return (p) => p.$$eval(SELECTOR, (slots, numbers) => slots.forEach((slot, i) => (slot.textContent = String(numbers[i]))), measured);
     },
     unsettled: (passes) => new ContentsPagesError(`the page numbers did not settle after ${passes} passes`),
