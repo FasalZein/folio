@@ -121,7 +121,7 @@ describe("folio build", () => {
   );
 
   test(
-    "uses the Gulf style by default: Hanken Grotesk embedded, ink and paper from DESIGN.md",
+    "uses the style the front matter names, Gulf: Hanken Grotesk embedded, ink and paper from DESIGN.md",
     async () => {
       const run = folio("build", plainSource("gulf"));
       expect(run.stderr).toBe("");
@@ -145,7 +145,7 @@ describe("folio build", () => {
   );
 
   test(
-    "a second style file changes the font and the role colours with no code change",
+    "a second style file from --style overrides the front matter style: the font and the role colours change with no code change",
     async () => {
       const gulf = readJson(gulfStyleFile);
       const fixture = readJson(join(fixtureStyleDir, "style.json"));

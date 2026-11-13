@@ -3,14 +3,13 @@ import { parseArgs } from "node:util";
 import { build } from "./build";
 import { describeAll, describeComponent } from "./describe";
 import { FolioError } from "./errors";
-import { DEFAULT_STYLE } from "./style";
 
 const USAGE = "usage: folio build <source.md> [--style <name or path>]\n       folio describe [<component>]";
 
 async function main(argv: string[]): Promise<number> {
   let parsed;
   try {
-    // Until front matter exists (ticket #14), the style comes from --style.
+    // The style comes from front matter (D18); --style overrides it.
     parsed = parseArgs({ args: argv, allowPositionals: true, options: { style: { type: "string" } } });
   } catch {
     console.error(USAGE);
@@ -27,7 +26,7 @@ async function main(argv: string[]): Promise<number> {
     if (describes) {
       console.log(argument === undefined ? describeAll() : describeComponent(argument));
     } else if (argument !== undefined) {
-      console.log(await build(argument, parsed.values.style ?? DEFAULT_STYLE));
+      console.log(await build(argument, parsed.values.style));
     }
     return 0;
   } catch (error) {
