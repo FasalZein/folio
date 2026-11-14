@@ -12,6 +12,9 @@
 // it receives. The command seam keeps one assertion in tests/addresses.test.ts.
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { chromium, type Browser } from "playwright";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BlockedRequestError, loadDocument } from "../src/offline-page";
 
 const LOAD_TIMEOUT_MS = 30_000;
@@ -78,6 +81,28 @@ test(
     expect(received).toEqual([]);
   },
   LOAD_TIMEOUT_MS,
+);
+
+test(
+  "the HTML that folio builds from a bar chart source (#35, ECharts SVG) loads with no request",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "folio-offline-chart-"));
+    try {
+      const fixtures = join(import.meta.dir, "fixtures", "bar-chart");
+      for (const file of ["waits.md", "waits.yaml"]) copyFileSync(join(fixtures, file), join(dir, file));
+      const run = Bun.spawnSync(["bun", join(import.meta.dir, "..", "src", "cli.ts"), "build", join(dir, "waits.md")], { stdout: "pipe", stderr: "pipe" });
+      expect(run.stderr.toString()).toBe("");
+      expect(run.exitCode).toBe(0);
+      return load(readFileSync(join(dir, "waits", "waits.html"), "utf8")).then((error) => {
+        expect(error).toBeUndefined();
+        expect(received).toEqual([]);
+      });
+    } finally {
+      // The build has finished; the load reads the HTML text, not the folder.
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  LOAD_TIMEOUT_MS * 2,
 );
 
 test(

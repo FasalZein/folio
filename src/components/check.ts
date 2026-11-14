@@ -1,5 +1,5 @@
 import { DataRef, lookupKey, type DataFile } from "../data-file";
-import type { ComponentDefinition, Field, FieldValues, ItemField, Schema } from "./definition";
+import type { ComponentDefinition, Field, FieldValues, ItemField, Schema, WrittenNumber } from "./definition";
 
 // D17: every component is checked against its schema before any rendering.
 // The check takes plain field values, so each source form (the named block
@@ -49,6 +49,9 @@ type Report = (path: FieldPath, reason: string) => void;
 
 /** YYYY-MM with a month from 01 to 12 (D79). */
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** A number as a chart value takes it (#35): an optional minus, digits, and optional decimals. No group separators, no unit. */
+const NUMBER = /^-?\d+(\.\d+)?$/;
 
 function checkRecord(rules: { readonly [field: string]: Field }, raw: Readonly<Record<string, unknown>>, at: FieldPath, data: DataFile | undefined, report: Report): Record<string, unknown> {
   const known = Object.keys(rules);
@@ -116,6 +119,8 @@ function checkValue(rule: Field, value: unknown, path: FieldPath, data: DataFile
       else report([...path, bad], `${JSON.stringify(line)} is not a line of text${typeof line === "number" || typeof line === "boolean" ? ` (write it in quotes: "${line}")` : ` (${expected(rule)})`}`);
       return undefined;
     }
+    case "number-list":
+      return checkNumberList(rule.required, value, path, data, report);
     case "list": {
       if (!Array.isArray(value)) {
         report(path, `${JSON.stringify(value)} is not a list (${expected(rule)})`);
@@ -143,6 +148,38 @@ function checkValue(rule: Field, value: unknown, path: FieldPath, data: DataFile
   }
 }
 
+/**
+ * #35: a list of numbers. An entry is a YAML number, a number in quotes, or a
+ * data key (D20) whose value is a number. The checked entry keeps the text as
+ * written, so a data file value "1.50" prints as 1.50.
+ */
+function checkNumberList(required: boolean, value: unknown, path: FieldPath, data: DataFile | undefined, report: Report): WrittenNumber[] | undefined {
+  const rule = { kind: "number-list", required } as const;
+  if (!Array.isArray(value)) {
+    report(path, `${JSON.stringify(value)} is not a list (${expected(rule)})`);
+    return undefined;
+  }
+  if (required && value.length === 0) {
+    report(path, `needs at least one number (${expected(rule)})`);
+    return undefined;
+  }
+  const numbers: WrittenNumber[] = [];
+  value.forEach((entry: unknown, i) => {
+    const at = [...path, i];
+    if (entry instanceof DataRef) {
+      const found = lookupKey(data, entry.key);
+      if (!found.ok) report(at, found.reason);
+      else if (!NUMBER.test(found.value)) report(at, `data key "${entry.key}" holds ${JSON.stringify(found.value)}, which is not a number (${expected(rule)})`);
+      else numbers.push({ written: found.value, value: Number(found.value) });
+      return;
+    }
+    const written = typeof entry === "number" ? String(entry) : typeof entry === "string" ? entry : undefined;
+    if (written === undefined || !NUMBER.test(written)) report(at, `${JSON.stringify(entry)} is not a number (${expected(rule)})`);
+    else numbers.push({ written, value: Number(written) });
+  });
+  return numbers.length === value.length ? numbers : undefined;
+}
+
 /** The value a field rule expects, for a reason text. */
 function expected(rule: Field | ItemField): string {
   switch (rule.kind) {
@@ -156,6 +193,8 @@ function expected(rule: Field | ItemField): string {
       return 'a month written YYYY-MM, such as "2027-01"';
     case "text-list":
       return 'a list of text lines, such as ["Post the roles", "Interview"]';
+    case "number-list":
+      return 'a list of numbers, such as [21, 9.5, !data waits.harbour]';
     case "list":
       return `a list of items with the fields: ${Object.keys(rule.item).join(", ")}`;
   }
