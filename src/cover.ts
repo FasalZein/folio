@@ -95,7 +95,8 @@ function checkText(text: string, asTitle: boolean, file: string, line: number, d
  * (#62): the cover prints its title with break-spaces, so a tab would stay a
  * tab there and drop out of the bookmark ("One Twothree").
  */
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+// ASCII white space only: a no-break or thin space the author wrote stays (#62 review).
+const oneLine = (text: string) => text.replace(/[ \t\r\n]+/g, " ").trim();
 
 const NO_PROBLEMS = (): Problems => ({ problems: [], references: [], rawHtml: [] });
 
