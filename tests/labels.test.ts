@@ -157,6 +157,15 @@ describe("label and title highlight", () => {
     expect(run.stderr).toContain(`${source}:${lineOf("mark-in-body", ":mark[")}: mark \`:mark[by eight minutes]\`: a mark is allowed only in a heading or a slide title`);
   });
 
+  // #57: white space between the brackets is no words.
+  test("a label and a mark with only white space between the brackets fail with the file, the line and the reason", () => {
+    const source = fixtureSource("blank-words");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${source}:${lineOf("blank-words", ":label[")}: label \`:label[ ]\`: write :label[words], with words and no {attributes}`);
+    expect(run.stderr).toContain(`${source}:${lineOf("blank-words", ":mark[")}: mark \`:mark[ ]\`: write :mark[words], with words and no {attributes}`);
+  });
+
   test("a label that is not on its own line directly above a heading fails with the file, the line and the reason", () => {
     const source = fixtureSource("label-misplaced");
     const run = folio("build", source);
