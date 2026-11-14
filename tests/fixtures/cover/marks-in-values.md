@@ -4,7 +4,7 @@ style: gulf
 title: "Shorter waits"
 date: November 2026
 status: ":label[Final]"
-version: "1.2"
+version: ":mark[1.2]"
 confidentiality: ":mark[Internal]"
 ---
 

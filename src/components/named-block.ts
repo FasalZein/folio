@@ -66,9 +66,18 @@ export function parseMarkdown(markdown: string): Root {
 /**
  * Checks every component and data reference below node and replaces each in
  * place, as parseSource does; returns the problems instead of throwing.
+ * options.written turns a slice of markdown back into the text the author
+ * wrote, when markdown is a rewritten copy of it (src/cover.ts escapes the
+ * front matter); a text directive is quoted and read through it.
  */
-export function checkComponents(node: Nodes, markdown: string, file: string, data: DataFile | undefined, options: { titleRegion?: boolean } = {}): Pick<Walk, "problems" | "references"> {
-  const at: Walk = { markdown, file, data, titleRegion: options.titleRegion === true, problems: [], references: [] };
+export function checkComponents(
+  node: Nodes,
+  markdown: string,
+  file: string,
+  data: DataFile | undefined,
+  options: { titleRegion?: boolean; written?: (slice: string) => string } = {},
+): Pick<Walk, "problems" | "references"> {
+  const at: Walk = { markdown, file, data, titleRegion: options.titleRegion === true, written: options.written ?? ((slice) => slice), problems: [], references: [] };
   // Before the replacement below: it turns each checked block into a component.
   findOpenBlocks(node, true, at);
   replaceChildren(node, at, false, true);
@@ -88,6 +97,8 @@ type Walk = {
   data: DataFile | undefined;
   /** A slide title region (src/deck.ts): its own paragraphs are the slide title. */
   titleRegion: boolean;
+  /** A slice of markdown as the author wrote it (see checkComponents). */
+  written: (slice: string) => string;
   problems: LocatedProblem[];
   references: ReferenceProblem[];
 };
@@ -159,7 +170,7 @@ const MARK_PLACE = "a mark is allowed only in a heading or a slide title";
  * reason, or a written form with no words or with {attributes}.
  */
 function inlineWords(node: TextDirective, walk: Walk, misplaced: string | undefined): Paragraph | undefined {
-  const written = sourceText(node, walk.markdown);
+  const written = walk.written(sourceText(node, walk.markdown));
   const problem = (reason: string) => walk.references.push({ file: walk.file, line: node.position?.start.line ?? 1, reason: `${node.name} \`${written}\`: ${reason}` });
   const wellFormed = written.startsWith(`:${node.name}[`) && written.endsWith("]") && hasWords(node);
   if (!wellFormed) problem(`write :${node.name}[words], with words and no {attributes}`);
@@ -206,7 +217,7 @@ function replace(node: RootContent, walk: Walk, inTitle: boolean): RootContent {
     // The exceptions are a data reference, :data[key] (D20), and the inline
     // components :label[words] and :mark[words] (#29).
     case "textDirective": {
-      const written = sourceText(node, markdown);
+      const written = walk.written(sourceText(node, markdown));
       // Ticket #29. A label in its place was taken by replaceChildren, so a label here is misplaced.
       if ((node.name === label.name || node.name === mark.name) && written !== `:${node.name}`) {
         const words = inlineWords(node, walk, node.name === label.name ? LABEL_PLACE : inTitle ? undefined : MARK_PLACE);

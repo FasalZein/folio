@@ -30,7 +30,23 @@ const atProblemLine = <P extends { line: number }>(items: readonly P[], line: nu
 // words cannot hold a "]" (src/components/named-block.ts reads them the same way).
 const DIRECTIVE = /:[a-z][a-z-]*\[[^\]]*\](?:\{[^}]*\})?/g;
 const PUNCTUATION = /[!-/:-@[-`{-~]/g;
+const ESCAPED = /\\([!-/:-@[-`{-~])/g;
 const escape = (text: string) => text.replace(PUNCTUATION, "\\$&");
+const unescape = (text: string) => text.replace(ESCAPED, "$1");
+
+/** Maps the text outside each text directive and the words inside it; the directive's name, brackets and attributes stay. */
+function mapDirectiveText(text: string, map: (part: string) => string): string {
+  let out = "";
+  let from = 0;
+  for (const match of text.matchAll(DIRECTIVE)) {
+    const directive = match[0];
+    const open = directive.indexOf("[");
+    const close = directive.indexOf("]");
+    out += map(text.slice(from, match.index)) + directive.slice(0, open + 1) + map(directive.slice(open + 1, close)) + directive.slice(close);
+    from = match.index + directive.length;
+  }
+  return out + map(text.slice(from));
+}
 
 /**
  * Writes front matter text so that Markdown reads it as written: every
@@ -38,18 +54,15 @@ const escape = (text: string) => text.replace(PUNCTUATION, "\\$&");
  * its stars. Only the text directives stay directives (D77, D78), with
  * their words escaped the same way.
  */
-function asWritten(text: string): string {
-  let out = "";
-  let from = 0;
-  for (const match of text.matchAll(DIRECTIVE)) {
-    const directive = match[0];
-    const open = directive.indexOf("[");
-    const close = directive.indexOf("]");
-    out += escape(text.slice(from, match.index)) + directive.slice(0, open + 1) + escape(directive.slice(open + 1, close)) + directive.slice(close);
-    from = match.index + directive.length;
-  }
-  return out + escape(text.slice(from));
-}
+const asWritten = (text: string) => mapDirectiveText(text, escape);
+
+/**
+ * The inverse of asWritten, for a slice of its output: the check quotes a
+ * directive and reads a data key from the source text, and the author wrote
+ * ":mark[1.2]", not ":mark[1\\.2]" (#62). Every punctuation mark asWritten
+ * escaped carries one backslash, so removing one before each gives the text back.
+ */
+const fromWritten = (markdown: string) => mapDirectiveText(markdown, unescape);
 
 /**
  * Checks front matter text at one source line: each text directive is
@@ -62,7 +75,7 @@ function checkText(text: string, asTitle: boolean, file: string, line: number, d
   const prefix = asTitle ? "# " : "";
   const markdown = prefix + asWritten(text);
   const tree = parseMarkdown(markdown);
-  const checked = checkComponents(tree, markdown, file, data);
+  const checked = checkComponents(tree, markdown, file, data, { written: fromWritten });
   // Only the title is read as Markdown (for its mark), so only the title gets
   // the body's raw HTML and address checks: the other values print as
   // written, so "<restricted>" or "[v2](notes)" in them is text.
@@ -78,9 +91,11 @@ function checkText(text: string, asTitle: boolean, file: string, line: number, d
 /**
  * A heading is one line, so the line breaks of a title (a YAML block, or a
  * quoted title with "\n") fold into one space, as a soft line break in body
- * text prints as a space (#41).
+ * text prints as a space (#41). A tab or a run of spaces folds the same way
+ * (#62): the cover prints its title with break-spaces, so a tab would stay a
+ * tab there and drop out of the bookmark ("One Twothree").
  */
-const oneLine = (text: string) => text.replace(/\s*[\r\n]\s*/g, " ").trim();
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 const NO_PROBLEMS = (): Problems => ({ problems: [], references: [], rawHtml: [] });
 
