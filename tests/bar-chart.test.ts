@@ -98,7 +98,7 @@ describe("bar chart", () => {
     { name: "no-takeaway", marker: "```bar-chart", field: "takeaway", reason: "missing (text)" },
     // D20: a missing data key fails as it does in a text field.
     // D77: a mark is the takeaway's grey part only.
-    { name: "mark-elsewhere", marker: "name: Minutes saved, :mark", field: "series[0].name", reason: "a :mark is allowed only in the takeaway, where it draws the grey part of the title; write these words without it" },
+    { name: "mark-elsewhere", marker: "name: Minutes saved, :mark", field: "series[0].name", reason: "a :mark is allowed only in the takeaway, where it draws the second part of the title; write these words without it" },
     { name: "label-no-highlight", marker: "highlight-label:", field: "highlight-label", reason: 'a highlight label needs its highlight: add "highlight"' },
     { name: "missing-key", marker: "values: [21, !data", field: "series[0].values[1]", reason: 'data key "waits.riverside": not found in data file waits.yaml' },
   ];
