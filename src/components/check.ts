@@ -74,6 +74,7 @@ function checkRecord(rules: { readonly [field: string]: Field }, raw: Readonly<R
 
 /** Returns the checked value, or undefined after reporting a problem. */
 function checkValue(rule: Field, value: unknown, path: FieldPath, data: DataFile | undefined, report: Report): unknown {
+  if (value instanceof DataRef && rule.kind === "number") return checkNumber(value, path, data, report);
   if (value instanceof DataRef) {
     if (rule.kind !== "text") {
       report(path, `takes no data key (only a text field does; ${expected(rule)})`);
@@ -121,6 +122,8 @@ function checkValue(rule: Field, value: unknown, path: FieldPath, data: DataFile
     }
     case "number-list":
       return checkNumberList(rule.required, value, path, data, report);
+    case "number":
+      return checkNumber(value, path, data, report);
     case "list": {
       if (!Array.isArray(value)) {
         report(path, `${JSON.stringify(value)} is not a list (${expected(rule)})`);
@@ -180,6 +183,25 @@ function checkNumberList(required: boolean, value: unknown, path: FieldPath, dat
   return numbers.length === value.length ? numbers : undefined;
 }
 
+/**
+ * #36: one number, by the entry rule of a number list: a YAML number, a
+ * number in quotes, or a data key (D20) whose value is a number, kept as written.
+ */
+function checkNumber(value: unknown, path: FieldPath, data: DataFile | undefined, report: Report): WrittenNumber | undefined {
+  const rule = { kind: "number", required: true } as const;
+  if (value instanceof DataRef) {
+    const found = lookupKey(data, value.key);
+    if (!found.ok) report(path, found.reason);
+    else if (!NUMBER.test(found.value)) report(path, `data key "${value.key}" holds ${JSON.stringify(found.value)}, which is not a number (${expected(rule)})`);
+    else return { written: found.value, value: Number(found.value) };
+    return undefined;
+  }
+  const written = typeof value === "number" ? String(value) : typeof value === "string" ? value : undefined;
+  if (written !== undefined && NUMBER.test(written)) return { written, value: Number(written) };
+  report(path, `${JSON.stringify(value)} is not a number (${expected(rule)})`);
+  return undefined;
+}
+
 /** The value a field rule expects, for a reason text. */
 function expected(rule: Field | ItemField): string {
   switch (rule.kind) {
@@ -195,6 +217,8 @@ function expected(rule: Field | ItemField): string {
       return 'a list of text lines, such as ["Post the roles", "Interview"]';
     case "number-list":
       return 'a list of numbers, such as [21, 9.5, !data waits.harbour]';
+    case "number":
+      return "a number, such as 14900 or 9.5, or !data visits.minor-injury";
     case "list":
       return `a list of items with the fields: ${Object.keys(rule.item).join(", ")}`;
   }

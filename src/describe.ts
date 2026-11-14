@@ -59,6 +59,8 @@ function fieldLines(fields: { readonly [field: string]: Field }, indent: string)
         return [`${head}, one line of text per entry`];
       case "number-list":
         return [`${head}, one number per entry, printed as written; an entry takes a value from the data file by key: !data waits.harbour`];
+      case "number":
+        return [`${head}, printed as written; it takes a value from the data file by key: !data visits.minor-injury`];
       case "list":
         return [`${head}, each item has:`, ...fieldLines(field.item, `${indent}  `)];
     }
@@ -67,7 +69,7 @@ function fieldLines(fields: { readonly [field: string]: Field }, indent: string)
 
 /** Whether any field, or any list item field, holds text and so can take a value by key (D20). */
 function hasTextField(fields: { readonly [field: string]: Field }): boolean {
-  return Object.values(fields).some((field) => field.kind === "text" || field.kind === "number-list" || (field.kind === "list" && hasTextField(field.item)));
+  return Object.values(fields).some((field) => field.kind === "text" || field.kind === "number-list" || field.kind === "number" || (field.kind === "list" && hasTextField(field.item)));
 }
 
 /** The example in the component's source form (D16). */

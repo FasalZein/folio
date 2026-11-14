@@ -5,6 +5,7 @@ import { FIXED_COLOUR_ROLES, type DeckTheme, type DeckWriter, type EmbeddedFont,
 import { FolioError } from "./errors";
 import { embeddingForbidden } from "./font-file";
 import { barChartData } from "./components/bar-chart";
+import { rankedBarListTexts } from "./components/ranked-bar-list";
 import { timelineDiagram } from "./components/timeline";
 import { barChartTexts } from "./chart";
 import { diagramTexts } from "./diagram";
@@ -269,6 +270,8 @@ function blockParagraphs(node: Nodes, variants: ComponentVariants): string[] {
       if (node.name === "timeline") return diagramTexts(timelineDiagram(node.content.fields as Parameters<typeof timelineDiagram>[0])).map((text) => text.text);
       // A chart's text in the order its HTML drawing prints (src/chart.ts): until native charts (#45), plain lines.
       if (node.name === "bar-chart") return barChartTexts(barChartData(node.content.fields as Parameters<typeof barChartData>[0]));
+      // A ranked bar list's text in the order its HTML drawing prints (src/components/ranked-bar-list.ts): until native charts (#45), plain lines.
+      if (node.name === "ranked-bar-list") return rankedBarListTexts(node.content.fields as Parameters<typeof rankedBarListTexts>[0]);
       return fieldLines(node.content.fields);
     case "table":
       return node.children.map((row) => row.children.map(inlineText).join(" "));

@@ -28,6 +28,12 @@ export type TextListField = { readonly kind: "text-list"; readonly required: boo
 export type NumberListField = { readonly kind: "number-list"; readonly required: boolean };
 
 /**
+ * Ticket #36: a field whose value is one number, such as a ranked bar list
+ * row's value: a number, or a data key whose value is one (D20).
+ */
+export type NumberField = { readonly kind: "number"; readonly required: boolean };
+
+/**
  * A checked number: the text as the source or the data file writes it, which
  * is the text a renderer prints (D20: folio does no number formatting), and
  * its value, which places a mark on a chart.
@@ -35,7 +41,7 @@ export type NumberListField = { readonly kind: "number-list"; readonly required:
 export type WrittenNumber = { readonly written: string; readonly value: number };
 
 /** A field that can sit inside a list item. */
-export type ItemField = ChoiceField | TextField | FlagField | MonthField | TextListField | NumberListField;
+export type ItemField = ChoiceField | TextField | FlagField | MonthField | TextListField | NumberListField | NumberField;
 
 /**
  * A field whose value is a list of items, each with the same fields. A
@@ -61,6 +67,8 @@ type FieldValue<F extends Field> = F extends ChoiceField
           ? string[]
           : F extends NumberListField
             ? WrittenNumber[]
+            : F extends NumberField
+            ? WrittenNumber
             : F extends ListField
             ? Array<FieldValues<F["item"]>>
             : never;
