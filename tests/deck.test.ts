@@ -304,6 +304,40 @@ describe("deck", () => {
     expect(existsSync(join(workDir, "open-at-end", "open-at-end"))).toBe(false);
   });
 
+  // #57: the parser takes the next slide into an open notes block.
+  test("a notes block with no closing line fails on its opening line as not closed; nothing is written", () => {
+    const source = fixtureSource("open-notes");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const line = lineOf("open-notes", ":::notes");
+    expect(run.stderr).toBe(`folio: ${source}:${line}: slide 1: the :::notes block is not closed: a notes block ends with its own ::: line\n`);
+    expect(existsSync(join(workDir, "open-notes", "open-notes"))).toBe(false);
+  });
+
+  // #57 fix round 1: the next slide's region has more colons than the open
+  // block, so its closing line closes the open block; the open block is still the one named.
+  for (const [name, marker, reason] of [
+    ["open-notes-next-region4", ":::notes", "the :::notes block is not closed: a notes block ends with its own ::: line"],
+    ["open-region-next-region4", ":::statement", 'region "statement" is not closed: a region ends with its own ::: line'],
+  ] as const) {
+    test(`an open block before a slide whose region has more colons fails on the open block's line only (${name})`, () => {
+      const source = fixtureSource(name);
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe(`folio: ${source}:${lineOf(name, marker)}: slide 1: ${reason}\n`);
+      expect(existsSync(join(workDir, name, name))).toBe(false);
+    });
+  }
+
+  // #57: the one error is the missing closing line, not an empty region as well.
+  test("an open region with no content fails only as not closed", () => {
+    const source = fixtureSource("open-empty-region");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const line = lineOf("open-empty-region", ":::statement");
+    expect(run.stderr).toBe(`folio: ${source}:${line}: slide 2: region "statement" is not closed: a region ends with its own ::: line\n`);
+  });
+
   test("a contents block in a deck fails on its line: a deck has no contents list; nothing is written", () => {
     const source = fixtureSource("contents-in-deck");
     const run = folio("build", source);
