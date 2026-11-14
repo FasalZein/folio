@@ -43,7 +43,7 @@ export async function build(sourcePath: string, styleOverride: string | undefine
   // D59: outputs go in a folder beside the source, named after the source.
   const name = basename(source, extname(source));
   const outputDir = join(dirname(source), name);
-  const pdfPath = await writeOutputs(html, outputDir, name, frontMatter.type, style, pptx);
+  const pdfPath = await writeOutputs(html, outputDir, name, frontMatter.type, style, pptx, sourcePath);
   // Content the PowerPoint file holds only as plain text is named, not
   // dropped; only a build that wrote its outputs names it.
   for (const notice of notices) console.error(`folio: ${notice}`);

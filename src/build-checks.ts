@@ -125,7 +125,28 @@ const pageCount: BuildCheck = {
   },
 };
 
-const BUILD_CHECKS: readonly BuildCheck[] = [pageSize, fontsEmbedded, overflow, pageCount];
+const px = (n: number) => n.toFixed(1);
+
+// T3, D66: no diagram text is smaller than the style's smallest type role.
+const diagramText: BuildCheck = {
+  name: "diagram text",
+  run(_pdf, _type, _style, layout) {
+    return (layout.diagramText ?? []).map(
+      (s) =>
+        `${s.file}:${s.line ?? "?"}: component "${s.component}": text "${s.text}" is ${px(s.sizePx)} px, smaller than the smallest type role "${s.smallestRole}" (${px(s.smallestPx)} px); give the diagram fewer rows or more room`,
+    );
+  },
+};
+
+// T3, D22, D66: no diagram text runs past its diagram or past its grid cells (src/fixed-pages.ts measureDiagramFit).
+const diagramFit: BuildCheck = {
+  name: "diagram fit",
+  run(_pdf, _type, _style, layout) {
+    return (layout.diagramFit ?? []).map((m) => `${m.file}:${m.line ?? "?"}: component "${m.component}": text "${m.text}" ${m.reason}`);
+  },
+};
+
+const BUILD_CHECKS: readonly BuildCheck[] = [pageSize, fontsEmbedded, overflow, pageCount, diagramText, diagramFit];
 
 const SLIDE_PART = /^ppt\/slides\/slide(\d+)\.xml$/;
 const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
