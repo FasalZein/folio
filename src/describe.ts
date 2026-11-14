@@ -1,5 +1,5 @@
 import { stringify } from "yaml";
-import type { ComponentDefinition, ComponentForm, Field, Schema } from "./components/definition";
+import type { ComponentDefinition, ComponentForm, Field, Schema, WrittenNumber } from "./components/definition";
 import { COMPONENTS } from "./components/index";
 import { REFERENCE_HELP } from "./data-file";
 import { FolioError } from "./errors";
@@ -57,6 +57,8 @@ function fieldLines(fields: { readonly [field: string]: Field }, indent: string)
         return [`${head}, written YYYY-MM`];
       case "text-list":
         return [`${head}, one line of text per entry`];
+      case "number-list":
+        return [`${head}, one number per entry, printed as written; an entry takes a value from the data file by key: !data waits.harbour`];
       case "list":
         return [`${head}, each item has:`, ...fieldLines(field.item, `${indent}  `)];
     }
@@ -65,7 +67,7 @@ function fieldLines(fields: { readonly [field: string]: Field }, indent: string)
 
 /** Whether any field, or any list item field, holds text and so can take a value by key (D20). */
 function hasTextField(fields: { readonly [field: string]: Field }): boolean {
-  return Object.values(fields).some((field) => field.kind === "text" || (field.kind === "list" && hasTextField(field.item)));
+  return Object.values(fields).some((field) => field.kind === "text" || field.kind === "number-list" || (field.kind === "list" && hasTextField(field.item)));
 }
 
 /** The example in the component's source form (D16). */
@@ -86,8 +88,13 @@ function exampleSource(definition: ComponentDefinition<Schema>): string {
     case "inline":
       return definition.example.body;
     case "fenced":
-      return `\`\`\`${definition.name}\n${stringify(definition.example.fields)}\`\`\``;
+      // A checked number (#35) is written back as its number.
+      return `\`\`\`${definition.name}\n${stringify(definition.example.fields, (_key, value: unknown) => (isWrittenNumber(value) ? Number(value.written) : value))}\`\`\``;
   }
+}
+
+function isWrittenNumber(value: unknown): value is WrittenNumber {
+  return typeof value === "object" && value !== null && "written" in value && "value" in value;
 }
 
 /** An attribute value in quotes. Directive attributes have no escapes, so pick the quote the value does not hold. */

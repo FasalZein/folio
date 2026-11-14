@@ -20,8 +20,22 @@ export type MonthField = { readonly kind: "month"; readonly required: boolean };
 /** D79: a field whose value is a list of text lines. A required one needs at least one line; no line may be empty. */
 export type TextListField = { readonly kind: "text-list"; readonly required: boolean };
 
+/**
+ * Ticket #35: a field whose value is a list of numbers, such as the values of
+ * a chart series. Each entry is a number, or a data key whose value is one
+ * (D20). A required one needs at least one number.
+ */
+export type NumberListField = { readonly kind: "number-list"; readonly required: boolean };
+
+/**
+ * A checked number: the text as the source or the data file writes it, which
+ * is the text a renderer prints (D20: folio does no number formatting), and
+ * its value, which places a mark on a chart.
+ */
+export type WrittenNumber = { readonly written: string; readonly value: number };
+
 /** A field that can sit inside a list item. */
-export type ItemField = ChoiceField | TextField | FlagField | MonthField | TextListField;
+export type ItemField = ChoiceField | TextField | FlagField | MonthField | TextListField | NumberListField;
 
 /**
  * A field whose value is a list of items, each with the same fields. A
@@ -45,7 +59,9 @@ type FieldValue<F extends Field> = F extends ChoiceField
         ? string
         : F extends TextListField
           ? string[]
-          : F extends ListField
+          : F extends NumberListField
+            ? WrittenNumber[]
+            : F extends ListField
             ? Array<FieldValues<F["item"]>>
             : never;
 

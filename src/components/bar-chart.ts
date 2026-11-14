@@ -1,0 +1,86 @@
+import { BAR_CHART_CSS, renderBarChartHtml, type BarChart } from "../chart";
+import { defineComponent, type FieldProblem, type FieldValues } from "./definition";
+
+// Ticket #35: the bar chart (D16, D39, D68, D69). A fenced data block gives
+// the categories, one or more series, the takeaway (required, D69), and
+// optionally one highlighted category and a big total. A value may come from
+// the data file by key (D20). The drawing is in src/chart.ts.
+
+const SCHEMA = {
+  takeaway: { kind: "text", required: true },
+  categories: { kind: "text-list", required: true },
+  series: {
+    kind: "list",
+    item: {
+      name: { kind: "text", required: true },
+      values: { kind: "number-list", required: true },
+      unit: { kind: "text", required: false },
+    },
+    required: true,
+  },
+  highlight: { kind: "text", required: false },
+  total: { kind: "text", required: false },
+  "total-label": { kind: "text", required: false },
+} as const;
+
+type BarChartFields = FieldValues<typeof SCHEMA>;
+
+/** D17: the rules across fields: one value per category, distinct categories, a highlight that is a category, a total with its label. */
+function checkChart(fields: BarChartFields): FieldProblem[] {
+  const problems: FieldProblem[] = [];
+  const count = fields.categories.length;
+  fields.categories.forEach((category, i) => {
+    const first = fields.categories.indexOf(category);
+    if (first < i) problems.push({ path: ["categories", i], reason: `"${category}" is a category already (categories[${first}]); each category needs its own name` });
+  });
+  fields.series.forEach((series, i) => {
+    if (series.values.length !== count) problems.push({ path: ["series", i, "values"], reason: `has ${series.values.length} value${series.values.length === 1 ? "" : "s"} for ${count} categor${count === 1 ? "y" : "ies"}; give one value per category, in the order of categories` });
+  });
+  if (fields.highlight !== undefined && !fields.categories.includes(fields.highlight)) {
+    problems.push({ path: ["highlight"], reason: `"${fields.highlight}" is not one of the categories (${fields.categories.join(", ")})` });
+  }
+  if (fields.total !== undefined && fields["total-label"] === undefined) problems.push({ path: ["total"], reason: 'a total needs its label: add "total-label"' });
+  if (fields.total === undefined && fields["total-label"] !== undefined) problems.push({ path: ["total-label"], reason: 'a total label needs its total: add "total"' });
+  return problems;
+}
+
+/** The chart data of checked fields. */
+export function barChartData(fields: BarChartFields): BarChart {
+  const label = fields["total-label"];
+  return {
+    takeaway: fields.takeaway,
+    categories: fields.categories,
+    series: fields.series,
+    highlight: fields.highlight,
+    total: fields.total === undefined || label === undefined ? undefined : { value: fields.total, label },
+  };
+}
+
+export const barChart = defineComponent({
+  name: "bar-chart",
+  purpose: "Shows values by category as bars, with a required takeaway sentence, and optionally one highlighted category and a big total beside the chart.",
+  form: "fenced",
+  example: {
+    fields: {
+      takeaway: "North Bay cut its wait the most",
+      categories: ["North Bay", "Harbour", "Old Town"],
+      series: [{ name: "Minutes saved, 2025 to 2026", values: [{ written: "21", value: 21 }, { written: "9", value: 9 }, { written: "7", value: 7 }], unit: "min" }],
+      highlight: "North Bay",
+      total: "19 min",
+      "total-label": "Network median, 2026",
+    },
+  },
+  schema: SCHEMA,
+  variants: ["plain"],
+  variantHelp: {
+    plain:
+      "horizontal bars, categories top to bottom in the order written; one value per category in each series, printed on its bar with the unit after it; a single series' name is the line above the plot, several series are each named on their first bar; highlight draws that category's bar in the panel colour; the takeaway, the highlight and the total are text beside the chart",
+  },
+  check: checkChart,
+  renderers: {
+    html: {
+      render: (content) => renderBarChartHtml(barChartData(content.fields)),
+      css: { plain: BAR_CHART_CSS },
+    },
+  },
+});
