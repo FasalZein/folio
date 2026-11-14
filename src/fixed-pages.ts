@@ -60,10 +60,11 @@ export type DiagramMisfit = { file: string; component: string; line: number | un
 /**
  * T3, D22, #60: one text wider than the box it sits in: a tile, a card, a
  * table cell. where names the component (`component "stat-row"`) or the
- * table cell; line is its source line; byMm is how far the text runs past the
- * box's content edge. The text keeps the size of its role: the build fails.
+ * table cell; line is its source line; byMm is how far the text runs past
+ * edge: the content edge of its box (inside the padding) or, in a flow
+ * document, the page margin. The text keeps the size of its role: the build fails.
  */
-export type BoxMisfit = { file: string; where: string; line: number | undefined; text: string; byMm: number };
+export type BoxMisfit = { file: string; where: string; line: number | undefined; text: string; edge: "padding" | "left margin" | "right margin"; byMm: number };
 
 /** What the build checks know about the page layout: flow pages are not measured. */
 /** A flow document is not measured, except its fixed full pages (D22): the cover (#31). */
@@ -178,7 +179,7 @@ export async function measureLayout(html: string, type: DocumentType, style: Sty
     const pages = await measureFixedPages(page, { pageRoots: flow ? COVER_ROOTS : deck ? SLIDE_ROOTS : ONE_PAGE_ROOT, width, height });
     const diagramText = (await measureDiagramText(page)).map((small) => ({ ...small, file }));
     const diagramFit = (await measureDiagramFit(page)).map((misfit) => ({ ...misfit, file }));
-    const boxFit = (await measureBoxFit(page)).map((misfit) => ({ ...misfit, file }));
+    const boxFit = (await measureBoxFit(page, flow)).map((misfit) => ({ ...misfit, file }));
     checkRequests();
     if (flow) return { model: "flow", pages, diagramText, diagramFit, boxFit };
     return { model: "fixed", unit: deck ? "slide" : "page", pages, diagramText, diagramFit, boxFit };
@@ -313,13 +314,17 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
  * text's box is its closest ancestor that is not an inline box; a word with
  * no break point (such as "1,248,200") runs past the box's content edge. The
  * text keeps its role size: the check reports and does not shrink. The text
- * of drawn diagrams and charts is measureDiagramFit's. Call it after
- * measureFixedPages, which waits for the fonts.
+ * of drawn diagrams and charts is measureDiagramFit's. A box that grows to
+ * fit its text (a flex item with min-width auto, such as a plain stat) holds
+ * it, and passes the page content edge instead: measureFixedPages finds that
+ * on fixed pages; in a flow document (flow true) this function compares the
+ * text with the page's content column, outside the cover pages. Call it
+ * after measureFixedPages, which waits for the fonts.
  */
-async function measureBoxFit(page: Page): Promise<Omit<BoxMisfit, "file">[]> {
+async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit, "file">[]> {
   // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
   return page.evaluate(
-    ({ drawn, componentAttribute, lineAttribute }) => {
+    ({ drawn, componentAttribute, lineAttribute, flow, cover }) => {
       type Rect = { left: number; right: number; width: number };
       type El = { nodeType: number; tagName: string; textContent: string | null; childNodes: Iterable<El>; parentElement: El | null; getAttribute(name: string): string | null; closest(selector: string): El | null; getBoundingClientRect(): Rect };
       const { document, getComputedStyle } = globalThis as unknown as {
@@ -331,7 +336,11 @@ async function measureBoxFit(page: Page): Promise<Omit<BoxMisfit, "file">[]> {
       const PX_PER_MM = 96 / 25.4;
       const TEXT_NODE = 3;
       const range = document.createRange();
+      // The printed column: the html element is as wide as the page's content area (measureLayout).
+      const column = (document as unknown as { documentElement: El }).documentElement.getBoundingClientRect();
       const found: Omit<BoxMisfit, "file">[] = [];
+      // One margin problem per owner: when one value passes the margin, the texts after it in its row do too.
+      const pastMargin = new Set<El>();
       for (const el of document.querySelectorAll(`[${componentAttribute}], [${componentAttribute}] *, td, th, td *, th *`)) {
         if (el.closest(drawn) !== null || el.closest("svg") !== null || ["SCRIPT", "STYLE"].includes(el.tagName)) continue;
         // The closest box that holds the text's lines: an inline element is part of its parent's line.
@@ -346,18 +355,25 @@ async function measureBoxFit(page: Page): Promise<Omit<BoxMisfit, "file">[]> {
           if (text === "") continue;
           range.selectNodeContents(node);
           const ink = range.getBoundingClientRect();
-          const past = Math.max(start - ink.left, ink.right - end);
+          const pastBox = Math.max(start - ink.left, ink.right - end);
+          const pastLeft = flow && el.closest(cover) === null ? column.left - ink.left : 0;
+          const pastRight = flow && el.closest(cover) === null ? ink.right - column.right : 0;
+          const [edge, past] = pastRight > TOLERANCE_PX ? (["right margin", pastRight] as const) : pastLeft > TOLERANCE_PX ? (["left margin", pastLeft] as const) : (["padding", pastBox] as const);
           if (ink.width === 0 || past <= TOLERANCE_PX) continue;
           // The closer of the two names the text: a table in a card names its cell.
           const owner = el.closest(`[${componentAttribute}], td, th`);
+          if (edge !== "padding" && owner !== null) {
+            if (pastMargin.has(owner)) continue;
+            pastMargin.add(owner);
+          }
           const component = owner?.getAttribute(componentAttribute);
           const line = Number(owner?.getAttribute(lineAttribute));
-          found.push({ where: component === null || component === undefined ? "table cell" : `component "${component}"`, line: Number.isInteger(line) && line > 0 ? line : undefined, text, byMm: past / PX_PER_MM });
+          found.push({ where: component === null || component === undefined ? "table cell" : `component "${component}"`, line: Number.isInteger(line) && line > 0 ? line : undefined, text, edge, byMm: past / PX_PER_MM });
         }
       }
       return found;
     },
-    { drawn: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE },
+    { drawn: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, flow, cover: COVER_ROOTS },
   );
   // Stryker restore all
 }
@@ -442,8 +458,11 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
           if (worst.px <= TOLERANCE_PX || (box.width === 0 && box.height === 0)) continue;
           if (named) {
             found.push(worst);
-          } else if (worst.edge === "clipped") {
-            // A box with no source name clips: name the content it belongs to.
+          } else if (worst.edge === "clipped" || ((worst.edge === "left" || worst.edge === "right") && el.parentElement?.closest("svg") == null)) {
+            // A box with no source name clips, or passes a side of the page
+            // (a plain stat that grew to fit its value, #60): name the content it belongs to.
+            // Inside an SVG the drawing clips its shapes at its own edge (a chart's
+            // series callout starts left of the plot); text cut there is measureDiagramFit's.
             const owner = el.closest(`[${lineAttribute}]`);
             if (owner !== null && root.contains(owner) && nameOf(owner) !== undefined) found.push({ ...worst, el: owner });
           }

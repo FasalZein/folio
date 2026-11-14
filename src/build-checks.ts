@@ -102,7 +102,7 @@ const mm = (n: number) => n.toFixed(1);
 const overflow: BuildCheck = {
   name: "overflow",
   run(_pdf, _type, _style, layout) {
-    const wide = (layout.boxFit ?? []).map((b) => `${b.file}:${b.line ?? "?"}: ${b.where}: text "${b.text}" runs ${mm(b.byMm)} mm past its box; give it a shorter text or the box more room`);
+    const wide = (layout.boxFit ?? []).map((b) => `${b.file}:${b.line ?? "?"}: ${b.where}: text "${b.text}" runs ${mm(b.byMm)} mm past ${b.edge === "padding" ? "the padding of its box (its tile, card or cell)" : `the ${b.edge}`}; give it a shorter text or the box more room`);
     // Tiles of one row share their source line: the same text in each prints one problem.
     return [...new Set(wide), ...pageOverflows(layout)];
   },

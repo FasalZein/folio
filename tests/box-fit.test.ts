@@ -10,6 +10,8 @@ import { join } from "node:path";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "box-fit");
+// The harbour fixture style draws the stat row "plain": each stat grows to fit its value.
+const plainStyle = join(import.meta.dir, "fixtures", "styles", "harbour");
 const BUILD_TIMEOUT_MS = 90_000;
 
 let workDir: string;
@@ -61,9 +63,29 @@ describe("text wider than its box", () => {
         const source = fixtureSource(name);
         const run = folio("build", source);
         expect(run.exitCode).not.toBe(0);
-        expect(run.stderr).toMatch(new RegExp(`^folio: build check "overflow" failed: ${escape(source)}:${lineOf(name, marker)}: component "${component}": text "${escape(text)}" runs \\d+\\.\\d mm past its box`, "m"));
+        expect(run.stderr).toMatch(new RegExp(`^folio: build check "overflow" failed: ${escape(source)}:${lineOf(name, marker)}: component "${component}": text "${escape(text)}" runs \\d+\\.\\d mm past the padding of its box \\(its tile, card or cell\\)`, "m"));
         // One problem per text and line: the cover's three equal tiles print one.
-        expect(run.stderr.match(/past its box/g)).toHaveLength(1);
+        expect(run.stderr.match(/past the padding of its box/g)).toHaveLength(1);
+        expect(existsSync(join(workDir, name, name))).toBe(false);
+      },
+      BUILD_TIMEOUT_MS,
+    );
+  }
+
+  // A box that grows to fit its text (the plain stat row) passes the page
+  // content edge instead: the third value is cut at the page edge.
+  const plainCases = [
+    { name: "plain-one-pager", what: "a one-pager", failure: (line: number) => `page 1: component "stat-row" at line ${line} passes the right margin by \\d+\\.\\d mm` },
+    { name: "plain-report", what: "a report", failure: (line: number) => `${escape(join(workDir, "plain-report", "plain-report.md"))}:${line}: component "stat-row": text "1,248,200,000,000,000,000" runs \\d+\\.\\d mm past the right margin` },
+  ];
+  for (const { name, what, failure } of plainCases) {
+    test(
+      `${what}: a plain stat row value that grows its stat past the page content edge fails the overflow check`,
+      () => {
+        const source = fixtureSource(name);
+        const run = folio("build", source, "--style", plainStyle);
+        expect(run.exitCode).not.toBe(0);
+        expect(run.stderr).toMatch(new RegExp(`^folio: build check "overflow" failed: ${failure(lineOf(name, "\`\`\`stat-row"))}`, "m"));
         expect(existsSync(join(workDir, name, name))).toBe(false);
       },
       BUILD_TIMEOUT_MS,
