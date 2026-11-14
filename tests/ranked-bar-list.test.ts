@@ -59,10 +59,10 @@ describe("ranked bar list", () => {
       expect(run.exitCode).toBe(0);
       const text = await pdfText(join(workDir, "visits", "visits.pdf"));
       // The takeaway's marked words print in place (D77); the total and Minor injury's value come from the data file by key (D20).
-      expect(text).toContain("Chronic care brought the most visits, 14900 of 48,200");
+      expect(text).toContain("Chronic care brought the most visits, 14,900 of 48,200");
       expect(text).toContain("48,200 visits in total");
-      // The source order is Vaccination, Chronic care, Other, Minor injury, Mental health, Child health.
-      expect(text).toContain("Chronic care 14900 Minor injury 9800 Child health 8300 Vaccination 6700 Mental health 4900 Other 3600");
+      // The source order is Vaccination, Chronic care, Other, Minor injury, Mental health, Child health. D82: values with group separators rank by their number and print as written.
+      expect(text).toContain("Chronic care 14,900 Minor injury 9,800 Child health 8,300 Vaccination 6,700 Mental health 4,900 Other 3,600");
       expect(text).not.toContain(":mark");
     },
     BUILD_TIMEOUT_MS,
@@ -76,6 +76,12 @@ describe("ranked bar list", () => {
     // D77: a mark is the takeaway's grey part only.
     { name: "mark-elsewhere", marker: "total-caption:", field: "total-caption", reason: "a :mark is allowed only in the takeaway, where it draws the second part of the title; write these words without it" },
     { name: "negative", marker: "value: -40", field: "rows[1].value", reason: "-40 is below 0; a ranked bar list draws only values of 0 and more" },
+    // D82: commas must group the digits in threes.
+    { name: "bad-commas", marker: "value: 9,80", field: "rows[1].value", reason: '"9,80" is not a number: commas must group the digits in threes, such as 14,900 or 1,250,000' },
+    // D20: a data key in a number field must hold a number.
+    { name: "key-not-number", marker: "value: !data visits.reason", field: "rows[1].value", reason: 'data key "visits.reason" holds "Chronic", which is not a number (a number, such as 14,900 or 9.5, or !data visits.minor-injury)' },
+    // A value past the largest number folio can read fails at its field.
+    { name: "too-large", marker: "value: 1e400", field: "rows[1].value", reason: "is too large to draw; give a value under 1e308" },
   ];
   for (const { name, marker, field, reason } of fieldErrors) {
     test(
@@ -128,7 +134,7 @@ describe("ranked bar list", () => {
       expect(run.exitCode).toBe(0);
       expect(existsSync(join(workDir, "deck", "deck.pptx"))).toBe(true);
       // On a slide the number role is 1.5 times larger (D73) and the gap stays a spacing step, so the PDF text reader can read no space between the total and its caption.
-      expect(await pdfText(join(workDir, "deck", "deck.pdf"))).toMatch(new RegExp(`${escape("Chronic care led 27,000")} ?${escape("visits in total Chronic care 14900 Minor injury 9800")}`));
+      expect(await pdfText(join(workDir, "deck", "deck.pdf"))).toMatch(new RegExp(`${escape("Chronic care led 24,700")} ?${escape("visits in total Chronic care 14,900 Minor injury 9,800")}`));
     },
     BUILD_TIMEOUT_MS,
   );

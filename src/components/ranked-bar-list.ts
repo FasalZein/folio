@@ -133,13 +133,13 @@ export const rankedBarList = defineComponent({
   form: "fenced",
   example: {
     fields: {
-      takeaway: `Chronic care brought the most visits, :${MARK_NAME}[14900 of 48,200]`,
+      takeaway: `Chronic care brought the most visits, :${MARK_NAME}[14,900 of 48,200]`,
       total: "48,200",
       "total-caption": "visits in total",
       rows: [
-        { label: "Minor injury", value: { written: "9800", value: 9800 } },
-        { label: "Chronic care", value: { written: "14900", value: 14900 } },
-        { label: "Child health", value: { written: "8300", value: 8300 } },
+        { label: "Minor injury", value: { written: "9,800", value: 9800 } },
+        { label: "Chronic care", value: { written: "14,900", value: 14900 } },
+        { label: "Child health", value: { written: "8,300", value: 8300 } },
       ],
     },
   },

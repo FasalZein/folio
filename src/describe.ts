@@ -58,9 +58,9 @@ function fieldLines(fields: { readonly [field: string]: Field }, indent: string)
       case "text-list":
         return [`${head}, one line of text per entry`];
       case "number-list":
-        return [`${head}, one number per entry, printed as written; an entry takes a value from the data file by key: !data waits.harbour`];
+        return [`${head}, one number per entry, printed as written; commas may group the digits in threes ("14,900"); an entry takes a value from the data file by key: !data waits.harbour`];
       case "number":
-        return [`${head}, printed as written; it takes a value from the data file by key: !data visits.minor-injury`];
+        return [`${head}, printed as written; commas may group the digits in threes (14,900); it takes a value from the data file by key: !data visits.minor-injury`];
       case "list":
         return [`${head}, each item has:`, ...fieldLines(field.item, `${indent}  `)];
     }
@@ -90,8 +90,8 @@ function exampleSource(definition: ComponentDefinition<Schema>): string {
     case "inline":
       return definition.example.body;
     case "fenced":
-      // A checked number (#35) is written back as its number.
-      return `\`\`\`${definition.name}\n${stringify(definition.example.fields, (_key, value: unknown) => (isWrittenNumber(value) ? Number(value.written) : value))}\`\`\``;
+      // A checked number (#35) is written back as its number; one with group separators (D82) as its text, which YAML reads back as the same text.
+      return `\`\`\`${definition.name}\n${stringify(definition.example.fields, (_key, value: unknown) => (isWrittenNumber(value) ? (value.written.includes(",") ? value.written : Number(value.written)) : value))}\`\`\``;
   }
 }
 

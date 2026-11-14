@@ -12,12 +12,12 @@ confidentiality: Internal
 :::statement
 ```ranked-bar-list
 takeaway: Chronic care led
-total: "27,000"
+total: "24,700"
 total-caption: visits in total
 rows:
   - label: Minor injury
-    value: 9800
+    value: 9,800
   - label: Chronic care
-    value: 14900
+    value: 14,900
 ```
 :::
