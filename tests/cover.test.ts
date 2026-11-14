@@ -3,15 +3,19 @@
 // these tests run `folio build` on the fixtures in tests/fixtures/cover and
 // read only the outputs.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getDocumentProxy } from "unpdf";
-import { expectReferenceImages } from "./reference-image";
+import { decodePng, expectReferenceImages } from "./reference-image";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "cover");
 const BUILD_TIMEOUT_MS = 120_000;
+// src/page-images.ts draws page images at 150 dots per inch; a report page is A4 portrait.
+const PX_PER_MM = 150 / 25.4;
+const A4_MM = { width: 210, height: 297 };
+const gulfRoles = (JSON.parse(readFileSync(join(import.meta.dir, "..", "styles", "gulf", "style.json"), "utf8")) as { roles: Record<string, string> }).roles;
 
 // The text of the approved cover page, as tests/fixtures/cover/report.md writes it.
 const TITLE = "Shorter waits at every clinic, with more visits seen";
@@ -120,6 +124,32 @@ test(
   async () => {
     const { pages } = await built("defaults");
     expect(letters(pages[0]!)).toBe(letters(`Internal ${TITLE} November 2026 · Final · 1.2`));
+    // D78, the full panel: on the page image the panel colour reaches every
+    // side of the page area, the page minus its margins (#62).
+    const out = join(workDir, "defaults", "defaults");
+    const first = readdirSync(out).filter((file) => file.endsWith(".png")).sort()[0]!;
+    const image = decodePng(join(out, first));
+    const panel = gulfRoles.panel!.toLowerCase();
+    const box = { left: image.width, top: image.height, right: -1, bottom: -1 };
+    for (let y = 0; y < image.height; y++) {
+      for (let x = 0; x < image.width; x++) {
+        if (image.rgb(x, y) !== panel) continue;
+        box.left = Math.min(box.left, x);
+        box.right = Math.max(box.right, x + 1);
+        box.top = Math.min(box.top, y);
+        box.bottom = Math.max(box.bottom, y + 1);
+      }
+    }
+    const mm = (role: string) => Number(/^([\d.]+)mm$/.exec(gulfRoles[role]!)![1]);
+    const area = {
+      left: Math.round(mm("page-margin-left") * PX_PER_MM),
+      top: Math.round(mm("page-margin-top") * PX_PER_MM),
+      right: Math.round((A4_MM.width - mm("page-margin-right")) * PX_PER_MM),
+      bottom: Math.round((A4_MM.height - mm("page-margin-bottom")) * PX_PER_MM),
+    };
+    // Each edge to within one pixel: a box edge that falls inside a pixel blends it with the paper.
+    const off = (side: keyof typeof area) => (Math.abs(box[side] - area[side]) <= 1 ? 0 : box[side] - area[side]);
+    expect({ left: off("left"), top: off("top"), right: off("right"), bottom: off("bottom") }).toEqual({ left: 0, top: 0, right: 0, bottom: 0 });
   },
   BUILD_TIMEOUT_MS,
 );
@@ -191,6 +221,27 @@ test(
 );
 
 test(
+  "a tab in the title folds into one space, as a line break does, on the cover, in the footer and in the bookmark",
+  async () => {
+    const { pages, bookmarks } = await built("title-tab");
+    expect(letters(pages[0]!)).toBe(letters(`Internal ${TITLE} November 2026 · Final · 1.2`));
+    expect(pages[1]).toContain(TITLE);
+    expect(bookmarks.filter((title) => title === TITLE)).toHaveLength(1);
+  },
+  BUILD_TIMEOUT_MS,
+);
+
+test(
+  "a data key in the title is read as written, punctuation and all",
+  async () => {
+    const { pages, bookmarks } = await built("title-data-key");
+    expect(letters(pages[0]!)).toBe(letters("Internal Visits 48,200 November 2026 · Final · 1.2"));
+    expect(bookmarks).toContain("Visits 48,200");
+  },
+  BUILD_TIMEOUT_MS,
+);
+
+test(
   "front matter values print as written: HTML and link syntax in them is text, not a source problem",
   async () => {
     const { pages } = await built("values-as-written");
@@ -216,6 +267,8 @@ test("a mark or a label in a front matter value or a cover field fails with the 
   const values = failed("marks-in-values");
   expect(values.stderr).toContain(`${values.source}:${lineOf("marks-in-values", "status:")}: label \`:label[Final]\``);
   expect(values.stderr).toContain(`${values.source}:${lineOf("marks-in-values", "confidentiality:")}: mark \`:mark[Internal]\`: a mark is allowed only in a heading or a slide title`);
+  // The reason quotes the value as written: "1.2", with no backslash (#62).
+  expect(values.stderr).toContain(`${values.source}:${lineOf("marks-in-values", "version:")}: mark \`:mark[1.2]\`: a mark is allowed only in a heading or a slide title`);
   const fields = failed("marks-in-fields");
   const cover = lineOf("marks-in-fields", "```cover");
   expect(fields.stderr).toContain(`${fields.source}:${cover}: mark \`:mark[Annual]\`: a mark is allowed only in a heading or a slide title`);
