@@ -11,9 +11,10 @@ import type { RoleName } from "./roles";
 // box, a value on each bar, each series named in place. The takeaway, the
 // highlight and the big total are folio text beside the chart, not parts of it.
 //
-// Ticket #35 part 1 draws a plain chart. The Gulf look (styles/gulf/DESIGN.md,
-// "Chart rules", D74) replaces renderBarChartHtml, chartOption and
-// BAR_CHART_CSS; barChartTexts and the data stay.
+// Ticket #35 part 2 draws the Gulf look (styles/gulf/DESIGN.md, "Chart
+// rules", D74): ranked bars, the highlight bar in panel and the others in
+// tile, values outside the bar ends, the takeaway as the block's title and
+// the highlight and total as tiles beside the chart card.
 
 /** One series of a bar chart: its name, one value per category, and an optional unit printed after each value. */
 export type BarSeries = { readonly name: string; readonly values: readonly WrittenNumber[]; readonly unit?: string | undefined };

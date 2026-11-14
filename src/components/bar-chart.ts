@@ -74,7 +74,7 @@ export const barChart = defineComponent({
   variants: ["plain"],
   variantHelp: {
     plain:
-      "horizontal bars, categories top to bottom in the order written; one value per category in each series, printed on its bar with the unit after it; a single series' name is the line above the plot, several series are each named on their first bar; highlight draws that category's bar in the panel colour; the takeaway, the highlight and the total are text beside the chart",
+      "horizontal bars ranked largest first by the first series; one value per category in each series, printed after the bar's end with the unit after it; a single series' name is the line above the plot, several series are each named on their first bar; highlight draws that category's bar in the panel colour, the other bars take the tile colour; the takeaway is the title of the chart block; the highlight and the total are tiles beside the chart",
   },
   check: checkChart,
   renderers: {

@@ -7,7 +7,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
-import { decodePng } from "./reference-image";
+import { decodePng, expectReferenceImages } from "./reference-image";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "bar-chart");
@@ -160,4 +160,33 @@ describe("bar chart", () => {
       BUILD_TIMEOUT_MS * 2,
     );
   }
+
+  test(
+    "a chart in a place too narrow for its plot fails the diagram text check with file, line and component, and writes nothing (D66)",
+    () => {
+      const source = fixtureSource("narrow");
+      const run = folio("build", source);
+      expect(run.exitCode).not.toBe(0);
+      expect(run.stderr).toMatch(new RegExp(`build check "diagram text" failed: ${source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:${lineOf("narrow", "\`\`\`bar-chart")}: component "bar-chart": text ".+" is [\\d.]+ px, smaller than the smallest type role`));
+      expect(existsSync(join(workDir, "narrow"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "the worst case (12 categories, long names, big values) builds with every name and value in the PDF text",
+    async () => {
+      const run = folio("build", fixtureSource("worst-case"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const text = await pdfText(join(workDir, "worst-case", "worst-case.pdf"));
+      // Long names wrap on the axis (Craft floor: wrap before truncating); the PDF text joins the lines with a space.
+      for (const words of ["Saint Bartholomew's Outpatient Department", "Harbourside Community Health Centre", "Ørestad Évaluation Clinic", "1250000 visits", "7 visits", "All clinics, 2026 3594321 visits"]) expect(text).toContain(words);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  // T5: the Gulf drawing on an A4 page, with the approved slide's text (bars written out of rank order), and the worst case.
+  test("the bar chart on an A4 page in Gulf equals its stored reference image", () => expectReferenceImages("bar-chart/page", "bar-chart-page-gulf"), BUILD_TIMEOUT_MS);
+  test("the worst-case bar chart in Gulf equals its stored reference images", () => expectReferenceImages("bar-chart/worst-case", "bar-chart-worst-case-gulf"), BUILD_TIMEOUT_MS);
 });
