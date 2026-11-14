@@ -280,29 +280,39 @@ function findOpenBlocks(node: Nodes, closed: boolean, walk: Walk): void {
 }
 
 /**
- * Whether a block that opens no other block, a deck region or a notes block,
- * is left open: it has no closing line, or its last block has as many colons
- * and took that line (findOpenBlocks).
+ * Whether a deck region or a notes block is left open: it has no closing
+ * line, or its last block has at least as many colons and took that line.
+ * Unlike findOpenBlocks, a last block with more colons counts too (#57 fix
+ * round 1): after an open region or notes block, the parser nests the next
+ * slide in it, and that slide's region may open with more colons.
  */
 export function isLeftOpen(node: ContainerDirective, markdown: string): boolean {
-  return !isClosed(node, markdown) || endsInSameFence(node, markdown);
+  return !isClosed(node, markdown) || lastBlockFence(node, markdown) >= closingFence(node, markdown).length;
 }
 
 /** True when the block's last block opens with as many colons as it does. */
 function endsInSameFence(node: ContainerDirective, markdown: string): boolean {
+  return lastBlockFence(node, markdown) === closingFence(node, markdown).length;
+}
+
+/** The colons of the block's last child when it is a block, or 0. */
+function lastBlockFence(node: ContainerDirective, markdown: string): number {
   const last = node.children.at(-1);
-  return last?.type === "containerDirective" && closingFence(last, markdown).length === closingFence(node, markdown).length;
+  return last?.type === "containerDirective" ? closingFence(last, markdown).length : 0;
 }
 
 /**
- * A fenced code block that is the closed block's last child and has no
- * closing fence: the block's closing line was a line of the code block. Its
- * code line and the line of colons, or undefined. Only a direct child is
- * read: in a block quote or a list item the code lines start with a prefix,
- * so a line of colons there does not end the block.
+ * A fenced code block at the end of the closed block, as its last child or
+ * the last child of its last list item, that has no closing fence: the
+ * block's closing line was a line of the code block. Its code line and the
+ * line of colons, or undefined. A list item's code is indented by up to three
+ * spaces, and such a colon line still ends the block (#57 fix round 1). A
+ * block quote is not read: its lines start with ">", so a colon line in a
+ * quoted code block does not end the block.
  */
 function cutCodeBlock(node: ContainerDirective, markdown: string): { line: number; colonsLine: number } | undefined {
-  const last = node.children.at(-1);
+  let last: Nodes | undefined = node.children.at(-1);
+  while (last?.type === "list" || last?.type === "listItem") last = last.children.at(-1);
   if (last?.type !== "code") return undefined;
   const lines = sourceText(last, markdown).split("\n");
   const open = /^\s*(`{3,}|~{3,})/.exec(lines[0] ?? "")?.[1];

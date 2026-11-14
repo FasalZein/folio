@@ -268,6 +268,23 @@ describe("callout named block", () => {
   // #57: the ::: line in the code block ends the callout, so the code block
   // has no closing line in it. The build fails on the code block's line
   // instead of printing the rest of the code block as text.
+  // #57 fix round 1: a colon line indented as a list item's code ends the callout too.
+  for (const name of ["colons-in-list-code", "colons-in-ordered-list-code"]) {
+    test(`a line of colons in a code block in a list item in a callout fails with the file and the code block's line (${name})`, () => {
+      const source = fixtureSource(name);
+      const code = lineOf(name, "```text");
+      const colons = lineOf(name, "code") + 1;
+
+      const run = folio("build", source);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(
+        `${source}:${code}: component "callout": the code block has no closing line before the line of colons on line ${colons}, which ends the named block`,
+      );
+      expect(existsSync(join(workDir, name))).toBe(false);
+    });
+  }
+
   test("a line of colons in a code block in a callout fails with the file and the code block's line", () => {
     const source = fixtureSource("colons-in-code");
     const code = lineOf("colons-in-code", "```text");
