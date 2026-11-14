@@ -82,6 +82,31 @@ describe("bar chart", () => {
   );
 
   test(
+    "D82: values written with group separators, in the source and in the data file, rank by their number and print as written",
+    async () => {
+      const run = folio("build", fixtureSource("commas"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const text = await pdfText(join(workDir, "commas", "commas.pdf"));
+      // Source order Harbour, North Bay, Old Town; ranked by value: North Bay, Old Town (1,234.5 from the data file), Harbour.
+      expect(text).toContain("North Bay Harbour");
+      for (const words of ["1,250,000", "984,321.5", "1,234.5"]) expect(text).toContain(words);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a list in brackets with a space after each comma, [14, 900, 3], is three values and builds",
+    async () => {
+      const run = folio("build", fixtureSource("flow-spaced"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      expect(await pdfText(join(workDir, "flow-spaced", "flow-spaced.pdf"))).toContain("Harbour North Bay Old Town");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "with two series each series is named in place on its first bar",
     async () => {
       const run = folio("build", fixtureSource("two-series"));
@@ -101,6 +126,12 @@ describe("bar chart", () => {
     { name: "mark-elsewhere", marker: "name: Minutes saved, :mark", field: "series[0].name", reason: "a :mark is allowed only in the takeaway, where it draws the second part of the title; write these words without it" },
     { name: "label-no-highlight", marker: "highlight-label:", field: "highlight-label", reason: 'a highlight label needs its highlight: add "highlight"' },
     { name: "missing-key", marker: "values: [21, !data", field: "series[0].values[1]", reason: 'data key "waits.riverside": not found in data file waits.yaml' },
+    // D82: commas must group the digits in threes.
+    { name: "bad-commas", marker: '- "1,2,3"', field: "series[0].values[1]", reason: '"1,2,3" is not a number: commas must group the digits in threes, such as 14,900 or 1,250,000' },
+    // D82: in a YAML flow list an unquoted 14,900 reads as two values, 14 and 900; with three categories the count would pass and draw a wrong chart.
+    { name: "flow-comma", marker: "values: [14,900, 3]", field: "series[0].values[1]", reason: 'in a list in brackets, "14,900" reads as two values, 14 and 900; write a number with commas in quotes ("14,900") or one entry per line' },
+    // A value past the largest number folio can read fails at its field.
+    { name: "too-large", marker: "- 1e400", field: "series[0].values[1]", reason: "is too large to draw; give a value under 1e308" },
   ];
   for (const { name, marker, field, reason } of fieldErrors) {
     test(
