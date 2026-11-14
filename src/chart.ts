@@ -103,7 +103,7 @@ const totalTexts = (chart: BarChart): string[] => (chart.total === undefined ? [
  * The text of a bar chart in the order the HTML prints it: the takeaway, the
  * highlight and total tiles, the unit line, the category names (ranked),
  * then each series' bar labels. The PowerPoint plain-text copy
- * (src/deck-pptx.ts) prints from it, so the text parity check (T4) holds.
+ * (the bar chart's plainText hook) prints from it, so the text parity check (T4) holds.
  */
 export function barChartTexts(source: BarChart): string[] {
   const chart = ranked(source);

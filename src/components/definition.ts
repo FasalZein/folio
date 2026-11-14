@@ -141,6 +141,13 @@ export type ComponentDefinition<S extends Schema, V extends string = string> = F
    * the field at fault by its path, so the source form can give its line.
    */
   check?: (fields: NoInfer<FieldValues<S>>) => readonly FieldProblem[];
+  /**
+   * The PowerPoint plain-text copy of a fenced component (src/deck-pptx.ts),
+   * until it is drawn natively: its text in the order its HTML drawing
+   * prints it, so the text parity check (T4) holds. Without it, the copy is
+   * the field values.
+   */
+  plainText?: (fields: NoInfer<FieldValues<S>>) => string[];
 };
 
 /** A problem that a component's own check finds in checked fields. */

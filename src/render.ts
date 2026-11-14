@@ -63,17 +63,17 @@ export const treeToHtml = unified()
   .use(rehypeStringify);
 
 // Component styling lives with each component's HTML renderer (src/components/).
-/** The styling of every component, in the variant the style chooses (D26). */
+/** The styling of every component, in the variant the style chooses (D26). Diagrams share one copy of DIAGRAM_CSS (src/diagram.ts): each block appears once. */
 export function componentCss(style: Style): string {
-  return [...COMPONENTS.values()]
+  const blocks = [...COMPONENTS.values()]
     .map((definition) => {
       const variant = style.variants.get(definition.name);
       const css = variant === undefined ? undefined : definition.renderers.html.css[variant];
       // loadStyle chose an allowed variant for every component.
       if (css === undefined) throw new Error(`no styling for variant ${String(variant)} of ${definition.name}`);
       return css;
-    })
-    .join("\n");
+    });
+  return [...new Set(blocks)].join("\n");
 }
 
 // Base page styling. D14: it names roles only, never a raw colour, font family
