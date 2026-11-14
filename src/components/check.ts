@@ -50,8 +50,15 @@ type Report = (path: FieldPath, reason: string) => void;
 /** YYYY-MM with a month from 01 to 12 (D79). */
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-/** A number as a chart value takes it (#35): an optional minus, digits, and optional decimals. No group separators, no unit. */
-const NUMBER = /^-?\d+(\.\d+)?$/;
+/**
+ * A number as a chart value takes it (#35): an optional minus, digits, and
+ * optional decimals; no unit. D82: commas may group the whole digits in
+ * threes ("1,250,000"), with one to three digits before the first comma.
+ */
+const NUMBER = /^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
+
+/** Digits and commas with an optional minus and decimals: a number whose commas are misplaced, for its own reason (D82). */
+const LOOSE_NUMBER = /^-?[\d,]*\d[\d,]*(\.\d+)?$/;
 
 function checkRecord(rules: { readonly [field: string]: Field }, raw: Readonly<Record<string, unknown>>, at: FieldPath, data: DataFile | undefined, report: Report): Record<string, unknown> {
   const known = Object.keys(rules);
@@ -74,6 +81,7 @@ function checkRecord(rules: { readonly [field: string]: Field }, raw: Readonly<R
 
 /** Returns the checked value, or undefined after reporting a problem. */
 function checkValue(rule: Field, value: unknown, path: FieldPath, data: DataFile | undefined, report: Report): unknown {
+  if (value instanceof DataRef && rule.kind === "number") return checkNumber(value, path, data, report);
   if (value instanceof DataRef) {
     if (rule.kind !== "text") {
       report(path, `takes no data key (only a text field does; ${expected(rule)})`);
@@ -121,6 +129,8 @@ function checkValue(rule: Field, value: unknown, path: FieldPath, data: DataFile
     }
     case "number-list":
       return checkNumberList(rule.required, value, path, data, report);
+    case "number":
+      return checkNumber(value, path, data, report);
     case "list": {
       if (!Array.isArray(value)) {
         report(path, `${JSON.stringify(value)} is not a list (${expected(rule)})`);
@@ -149,9 +159,9 @@ function checkValue(rule: Field, value: unknown, path: FieldPath, data: DataFile
 }
 
 /**
- * #35: a list of numbers. An entry is a YAML number, a number in quotes, or a
- * data key (D20) whose value is a number. The checked entry keeps the text as
- * written, so a data file value "1.50" prints as 1.50.
+ * #35: a list of numbers. Each entry follows the rule of one number
+ * (writtenNumber). The checked entry keeps the text as written, so a data
+ * file value "1.50" prints as 1.50.
  */
 function checkNumberList(required: boolean, value: unknown, path: FieldPath, data: DataFile | undefined, report: Report): WrittenNumber[] | undefined {
   const rule = { kind: "number-list", required } as const;
@@ -165,20 +175,56 @@ function checkNumberList(required: boolean, value: unknown, path: FieldPath, dat
   }
   const numbers: WrittenNumber[] = [];
   value.forEach((entry: unknown, i) => {
-    const at = [...path, i];
-    if (entry instanceof DataRef) {
-      const found = lookupKey(data, entry.key);
-      if (!found.ok) report(at, found.reason);
-      else if (!NUMBER.test(found.value)) report(at, `data key "${entry.key}" holds ${JSON.stringify(found.value)}, which is not a number (${expected(rule)})`);
-      else numbers.push({ written: found.value, value: Number(found.value) });
-      return;
-    }
-    const written = typeof entry === "number" ? String(entry) : typeof entry === "string" ? entry : undefined;
-    if (written === undefined || !NUMBER.test(written)) report(at, `${JSON.stringify(entry)} is not a number (${expected(rule)})`);
-    else numbers.push({ written, value: Number(written) });
+    const checked = writtenNumber(entry, rule, [...path, i], data, report);
+    if (checked !== undefined) numbers.push(checked);
   });
   return numbers.length === value.length ? numbers : undefined;
 }
+
+/** #36: one number, by the same rule as a number list entry. */
+function checkNumber(value: unknown, path: FieldPath, data: DataFile | undefined, report: Report): WrittenNumber | undefined {
+  return writtenNumber(value, { kind: "number", required: true }, path, data, report);
+}
+
+/**
+ * One number of a chart (#35, #36): a YAML number, a number in quotes, or a
+ * data key (D20) whose value is a number. D82: commas may group the digits in
+ * threes ("14,900"); the value drops them and the text keeps them. A value
+ * that is not finite (a YAML 1e400, a 400-digit number) fails here, at its field.
+ */
+function writtenNumber(entry: unknown, rule: Field, at: FieldPath, data: DataFile | undefined, report: Report): WrittenNumber | undefined {
+  let written: string | undefined;
+  if (entry instanceof DataRef) {
+    const found = lookupKey(data, entry.key);
+    if (!found.ok) {
+      report(at, found.reason);
+      return undefined;
+    }
+    if (!NUMBER.test(found.value)) {
+      report(at, `data key "${entry.key}" holds ${JSON.stringify(found.value)}, which is not a number (${expected(rule)})`);
+      return undefined;
+    }
+    written = found.value;
+  } else {
+    written = typeof entry === "number" ? String(entry) : typeof entry === "string" ? entry : undefined;
+    if (written === undefined || !NUMBER.test(written)) {
+      // A YAML number that is not finite has no JSON text (JSON.stringify gives null); String gives "Infinity".
+      if (typeof entry === "number" && !Number.isFinite(entry)) report(at, TOO_LARGE);
+      else if (written !== undefined && written.includes(",") && LOOSE_NUMBER.test(written)) report(at, `${JSON.stringify(written)} is not a number: commas must group the digits in threes, such as 14,900 or 1,250,000`);
+      else report(at, `${JSON.stringify(entry)} is not a number (${expected(rule)})`);
+      return undefined;
+    }
+  }
+  const value = Number(written.replaceAll(",", ""));
+  if (!Number.isFinite(value)) {
+    report(at, TOO_LARGE);
+    return undefined;
+  }
+  return { written, value };
+}
+
+/** The reason for a number past the largest that JavaScript holds (about 1.8e308). */
+const TOO_LARGE = "is too large to draw; give a value under 1e308";
 
 /** The value a field rule expects, for a reason text. */
 function expected(rule: Field | ItemField): string {
@@ -194,7 +240,9 @@ function expected(rule: Field | ItemField): string {
     case "text-list":
       return 'a list of text lines, such as ["Post the roles", "Interview"]';
     case "number-list":
-      return 'a list of numbers, such as [21, 9.5, !data waits.harbour]';
+      return 'a list of numbers, such as [21, 9.5, "1,250", !data waits.harbour]';
+    case "number":
+      return "a number, such as 14,900 or 9.5, or !data visits.minor-injury";
     case "list":
       return `a list of items with the fields: ${Object.keys(rule.item).join(", ")}`;
   }
@@ -205,6 +253,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** "items[1].label": field names joined with dots, list positions (from 0) in brackets. */
-function fieldName(path: FieldPath): string {
+export function fieldName(path: FieldPath): string {
   return path.map((step, i) => (typeof step === "number" ? `[${step}]` : i === 0 ? step : `.${step}`)).join("");
 }

@@ -1,7 +1,7 @@
 import type { Code, RootContent } from "mdast";
 import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Node as YamlNode } from "yaml";
 import { DATA_REF_TAG, DataRef, type DataFile } from "../data-file";
-import { checkFields, type FieldPath, type LocatedProblem, type SourceLocation } from "./check";
+import { checkFields, fieldName, type FieldPath, type LocatedProblem, type SourceLocation } from "./check";
 import type { ComponentDefinition, ComponentNode, Schema } from "./definition";
 
 // D16: components that hold data are fenced blocks: a code fence tagged with
@@ -42,6 +42,14 @@ export function fencedComponent(node: Code, definition: ComponentDefinition<Sche
     return node;
   }
 
+  const splits = splitNumbers(doc.contents, node.value, []);
+  if (splits.length > 0) {
+    for (const { path, offset, text } of splits) {
+      problems.push({ file, line: sourceLine(lineCounter.linePos(offset).line), component, field: fieldName(path), path, reason: `in a list in brackets, "${text}" reads as two values, ${text.replace(",", " and ")}; write a number with commas in quotes ("${text}") or one entry per line` });
+    }
+    return node;
+  }
+
   const checked = checkFields(definition, body as Record<string, unknown>, data);
   if (!checked.ok) {
     for (const problem of checked.problems) {
@@ -53,6 +61,29 @@ export function fencedComponent(node: Code, definition: ComponentDefinition<Sche
   }
   const result: ComponentNode = { type: "folioComponent", name: component, content: { fields: checked.values, body: [] }, position: node.position };
   return result;
+}
+
+/**
+ * D82: commas may group the digits of a chart value, but in a YAML flow list
+ * an unquoted 14,900 is two numbers, 14 and 900, and the count of values can
+ * still match. The source text tells them apart: two number items joined by
+ * a comma with no space, the second exactly three digits. "[14, 900, 3]"
+ * (with spaces) is three values. Each split names the item where its second
+ * part starts, and the offset of its first part.
+ */
+function splitNumbers(node: unknown, source: string, path: FieldPath): { path: FieldPath; offset: number; text: string }[] {
+  if (isMap(node)) return node.items.flatMap((pair) => (isScalar(pair.key) ? splitNumbers(pair.value, source, [...path, String(pair.key.value)]) : []));
+  if (!isSeq(node)) return [];
+  const found = node.items.flatMap((item, i) => splitNumbers(item, source, [...path, i]));
+  if (!node.flow) return found;
+  node.items.forEach((item, i) => {
+    const next = node.items[i + 1];
+    if (!isScalar(item) || !isScalar(next) || typeof item.value !== "number" || typeof next.value !== "number" || !item.range || !next.range) return;
+    const between = source.slice(item.range[1], next.range[0]);
+    const second = source.slice(next.range[0], next.range[1]);
+    if (between === "," && /^\d{3}$/.test(second)) found.push({ path: [...path, i + 1], offset: item.range[0], text: `${source.slice(item.range[0], item.range[1])},${second}` });
+  });
+  return found;
 }
 
 /**

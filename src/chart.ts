@@ -45,8 +45,8 @@ const role = (name: RoleName) => `var(--${name})`;
  */
 export const MARK = /:mark\[([^\]]*)\]/g;
 
-/** The takeaway in parts, each plain or marked, in order. */
-function takeawayParts(takeaway: string): { text: string; marked: boolean }[] {
+/** The takeaway in parts, each plain or marked, in order. The ranked bar list (src/components/ranked-bar-list.ts) draws its takeaway with it too. */
+export function takeawayParts(takeaway: string): { text: string; marked: boolean }[] {
   const parts: { text: string; marked: boolean }[] = [];
   let from = 0;
   for (const match of takeaway.matchAll(MARK)) {
@@ -59,7 +59,7 @@ function takeawayParts(takeaway: string): { text: string; marked: boolean }[] {
 }
 
 /** The takeaway as it prints: each mark's words in place. */
-const takeawayText = (takeaway: string): string => takeaway.replace(MARK, "$1");
+export const takeawayText = (takeaway: string): string => takeaway.replace(MARK, "$1");
 
 /** The value label of one bar: the value as written, then the unit. */
 function valueText(series: BarSeries, index: number): string {
