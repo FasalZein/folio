@@ -57,10 +57,19 @@ export type SmallDiagramText = { file: string; component: string; line: number |
  */
 export type DiagramMisfit = { file: string; component: string; line: number | undefined; text: string; reason: string };
 
+/**
+ * T3, D22, #60: one text wider than the box it sits in: a tile, a card, a
+ * table cell. where names the component (`component "stat-row"`) or the
+ * table cell; line is its source line; byMm is how far the text runs past the
+ * box's content edge. The text keeps the size of its role: the build fails.
+ */
+export type BoxMisfit = { file: string; where: string; line: number | undefined; text: string; byMm: number };
+
 /** What the build checks know about the page layout: flow pages are not measured. */
 /** A flow document is not measured, except its fixed full pages (D22): the cover (#31). */
 /** Every document's diagrams are measured for their text size (D66); absent when it has none. */
-export type PageLayout = ({ model: "flow"; pages: FixedPage[] } | { model: "fixed"; unit: FixedPageUnit; pages: FixedPage[] }) & { diagramText?: SmallDiagramText[]; diagramFit?: DiagramMisfit[] };
+/** Every document's components and table cells are measured for text wider than its box (#60). */
+export type PageLayout = ({ model: "flow"; pages: FixedPage[] } | { model: "fixed"; unit: FixedPageUnit; pages: FixedPage[] }) & { diagramText?: SmallDiagramText[]; diagramFit?: DiagramMisfit[]; boxFit?: BoxMisfit[] };
 
 /**
  * The fixed pages of a document: every element that matches pageRoots holds
@@ -143,8 +152,9 @@ const BLOCK_NAMES: Record<string, string> = {
  */
 export async function measureLayout(html: string, type: DocumentType, style: Style, file: string): Promise<PageLayout> {
   const flow = type.pageModel === "flow";
-  // A flow document with no cover, no diagram and no chart has nothing to measure: no Chrome launch.
-  if (flow && !html.includes(`class="${COVER_CLASS}"`) && !html.includes(`${DIAGRAM_ATTRIBUTE}=`) && !html.includes(`${CHART_ATTRIBUTE}=`)) return { model: "flow", pages: [] };
+  // A flow document with no cover, no diagram, no chart, no other component and no table has nothing to measure: no Chrome launch.
+  const measured = [`class="${COVER_CLASS}"`, `${DIAGRAM_ATTRIBUTE}=`, `${CHART_ATTRIBUTE}=`, `${COMPONENT_ATTRIBUTE}=`, "<td", "<th"];
+  if (flow && !measured.some((mark) => html.includes(mark))) return { model: "flow", pages: [] };
   const r = style.roles;
   const { widthMm, heightMm } = type.pageSize;
   const deck = type.name === "deck";
@@ -168,9 +178,10 @@ export async function measureLayout(html: string, type: DocumentType, style: Sty
     const pages = await measureFixedPages(page, { pageRoots: flow ? COVER_ROOTS : deck ? SLIDE_ROOTS : ONE_PAGE_ROOT, width, height });
     const diagramText = (await measureDiagramText(page)).map((small) => ({ ...small, file }));
     const diagramFit = (await measureDiagramFit(page)).map((misfit) => ({ ...misfit, file }));
+    const boxFit = (await measureBoxFit(page)).map((misfit) => ({ ...misfit, file }));
     checkRequests();
-    if (flow) return { model: "flow", pages, diagramText, diagramFit };
-    return { model: "fixed", unit: deck ? "slide" : "page", pages, diagramText, diagramFit };
+    if (flow) return { model: "flow", pages, diagramText, diagramFit, boxFit };
+    return { model: "fixed", unit: deck ? "slide" : "page", pages, diagramText, diagramFit, boxFit };
   } finally {
     await browser.close();
   }
@@ -246,7 +257,7 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
   // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
   return page.evaluate(
     ({ diagrams, componentAttribute, lineAttribute, labelClass }) => {
-      type Rect = { left: number; right: number; width: number };
+      type Rect = { left: number; right: number; top: number; bottom: number; width: number };
       type El = { nodeType: number; textContent: string | null; childNodes: Iterable<El>; classList: { contains(name: string): boolean }; getAttribute(name: string): string | null; closest(selector: string): El | null; querySelectorAll(selector: string): Iterable<El>; getBoundingClientRect(): Rect };
       const { document, getComputedStyle } = globalThis as unknown as {
         document: { querySelectorAll(selector: string): Iterable<El>; createRange(): { selectNodeContents(node: El): void; getBoundingClientRect(): Rect } };
@@ -274,8 +285,12 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
             if (text === "") continue;
             range.selectNodeContents(node);
             const ink = range.getBoundingClientRect();
+            // #35: a chart's SVG clips what passes its drawing, inside the figure's padding.
+            const drawing = el.closest("svg")?.getBoundingClientRect();
+            const clipped = drawing === undefined ? 0 : Math.max(drawing.left - ink.left, ink.right - drawing.right, drawing.top - ink.top, ink.bottom - drawing.bottom);
             const past = Math.max(start - ink.left, ink.right - end);
-            if (past > TOLERANCE_PX) found.push({ ...where, text, reason: `runs ${past.toFixed(1)} px past the diagram's edge; give it a shorter text or the diagram more room` });
+            if (clipped > TOLERANCE_PX) found.push({ ...where, text, reason: `runs ${clipped.toFixed(1)} px past the edge of its drawing; give it a shorter text or the chart more room` });
+            else if (past > TOLERANCE_PX) found.push({ ...where, text, reason: `runs ${past.toFixed(1)} px past the diagram's edge; give it a shorter text or the diagram more room` });
             else if (el.classList.contains(labelClass) && ink.width > el.getBoundingClientRect().width + TOLERANCE_PX) wideLabels.push({ text, width: ink.width, cell: el.getBoundingClientRect().width });
           }
         }
@@ -288,6 +303,61 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
       return found;
     },
     { diagrams: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, labelClass: DIAGRAM_LABEL_CLASS },
+  );
+  // Stryker restore all
+}
+
+/**
+ * T3, D22, #60: the texts in a component or a table cell that are wider than
+ * the box they sit in (a tile, a card, a cell), on every document type. A
+ * text's box is its closest ancestor that is not an inline box; a word with
+ * no break point (such as "1,248,200") runs past the box's content edge. The
+ * text keeps its role size: the check reports and does not shrink. The text
+ * of drawn diagrams and charts is measureDiagramFit's. Call it after
+ * measureFixedPages, which waits for the fonts.
+ */
+async function measureBoxFit(page: Page): Promise<Omit<BoxMisfit, "file">[]> {
+  // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
+  return page.evaluate(
+    ({ drawn, componentAttribute, lineAttribute }) => {
+      type Rect = { left: number; right: number; width: number };
+      type El = { nodeType: number; tagName: string; textContent: string | null; childNodes: Iterable<El>; parentElement: El | null; getAttribute(name: string): string | null; closest(selector: string): El | null; getBoundingClientRect(): Rect };
+      const { document, getComputedStyle } = globalThis as unknown as {
+        document: { querySelectorAll(selector: string): Iterable<El>; createRange(): { selectNodeContents(node: El): void; getBoundingClientRect(): Rect } };
+        getComputedStyle(el: El): { display: string; paddingLeft: string; paddingRight: string; borderLeftWidth: string; borderRightWidth: string };
+      };
+      // Sub-pixel rounding is not overflow.
+      const TOLERANCE_PX = 0.5;
+      const PX_PER_MM = 96 / 25.4;
+      const TEXT_NODE = 3;
+      const range = document.createRange();
+      const found: Omit<BoxMisfit, "file">[] = [];
+      for (const el of document.querySelectorAll(`[${componentAttribute}], [${componentAttribute}] *, td, th, td *, th *`)) {
+        if (el.closest(drawn) !== null || el.closest("svg") !== null || ["SCRIPT", "STYLE"].includes(el.tagName)) continue;
+        // The closest box that holds the text's lines: an inline element is part of its parent's line.
+        let box: El = el;
+        while (["inline", "contents"].includes(getComputedStyle(box).display) && box.parentElement !== null) box = box.parentElement;
+        const style = getComputedStyle(box);
+        const edges = box.getBoundingClientRect();
+        const start = edges.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+        const end = edges.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+        for (const node of el.childNodes) {
+          const text = node.nodeType === TEXT_NODE ? (node.textContent ?? "").trim() : "";
+          if (text === "") continue;
+          range.selectNodeContents(node);
+          const ink = range.getBoundingClientRect();
+          const past = Math.max(start - ink.left, ink.right - end);
+          if (ink.width === 0 || past <= TOLERANCE_PX) continue;
+          // The closer of the two names the text: a table in a card names its cell.
+          const owner = el.closest(`[${componentAttribute}], td, th`);
+          const component = owner?.getAttribute(componentAttribute);
+          const line = Number(owner?.getAttribute(lineAttribute));
+          found.push({ where: component === null || component === undefined ? "table cell" : `component "${component}"`, line: Number.isInteger(line) && line > 0 ? line : undefined, text, byMm: past / PX_PER_MM });
+        }
+      }
+      return found;
+    },
+    { drawn: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE },
   );
   // Stryker restore all
 }

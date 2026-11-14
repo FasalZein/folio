@@ -96,23 +96,32 @@ const EDGE_WORDS: Record<Overflow["edge"], string> = {
 
 const mm = (n: number) => n.toFixed(1);
 
-// T3, D22: no content of a fixed page passes the page margins or is clipped.
+// T3, D22: no content of a fixed page passes the page margins or is clipped,
+// and no text in a component or table cell of any document is wider than its
+// box (#60; src/fixed-pages.ts measureBoxFit). The text keeps its role size.
 const overflow: BuildCheck = {
   name: "overflow",
   run(_pdf, _type, _style, layout) {
-    // In a flow document only the cover pages are fixed (#31).
-    const unit = layout.model === "flow" ? "cover page" : layout.unit;
-    const atLine = (line: number | undefined) => (line === undefined ? "" : ` at line ${line}`);
-    return layout.pages.flatMap(({ line, overflow: o }, i) => {
-      if (o === undefined) return [];
-      const inside = [o.inComponent && `component "${o.inComponent.name}"${atLine(o.inComponent.line)}`, o.inRegion && `region "${o.inRegion.name}"${atLine(o.inRegion.line)}`].filter(Boolean);
-      const within = inside.length === 0 ? "" : ` (inside ${inside.join(", ")})`;
-      // A slide has no page margins: its content passes the slide's edge.
-      const edge = unit === "slide" ? EDGE_WORDS[o.edge].replace("margin", "edge of the slide") : EDGE_WORDS[o.edge];
-      return [`${unit} ${i + 1}${atLine(line)}: ${o.what}${atLine(o.line)}${within} ${edge} by ${mm(o.byMm)} mm`];
-    });
+    const wide = (layout.boxFit ?? []).map((b) => `${b.file}:${b.line ?? "?"}: ${b.where}: text "${b.text}" runs ${mm(b.byMm)} mm past its box; give it a shorter text or the box more room`);
+    // Tiles of one row share their source line: the same text in each prints one problem.
+    return [...new Set(wide), ...pageOverflows(layout)];
   },
 };
+
+/** The first overflow of each fixed page, past its margins or clipped. */
+function pageOverflows(layout: PageLayout): string[] {
+  // In a flow document only the cover pages are fixed (#31).
+  const unit = layout.model === "flow" ? "cover page" : layout.unit;
+  const atLine = (line: number | undefined) => (line === undefined ? "" : ` at line ${line}`);
+  return layout.pages.flatMap(({ line, overflow: o }, i) => {
+    if (o === undefined) return [];
+    const inside = [o.inComponent && `component "${o.inComponent.name}"${atLine(o.inComponent.line)}`, o.inRegion && `region "${o.inRegion.name}"${atLine(o.inRegion.line)}`].filter(Boolean);
+    const within = inside.length === 0 ? "" : ` (inside ${inside.join(", ")})`;
+    // A slide has no page margins: its content passes the slide's edge.
+    const edge = unit === "slide" ? EDGE_WORDS[o.edge].replace("margin", "edge of the slide") : EDGE_WORDS[o.edge];
+    return [`${unit} ${i + 1}${atLine(line)}: ${o.what}${atLine(o.line)}${within} ${edge} by ${mm(o.byMm)} mm`];
+  });
+}
 
 // T3: a fixed-page document prints one PDF page per fixed page (one for a one-pager).
 const pageCount: BuildCheck = {
