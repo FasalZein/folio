@@ -26,6 +26,8 @@ export type BarChart = {
   readonly series: readonly BarSeries[];
   /** One of the categories, or none. */
   readonly highlight?: string | undefined;
+  /** The highlight tile's label; when absent, the highlighted category's name. */
+  readonly highlightLabel?: string | undefined;
   /** The big total: its value as written and its label, or none. */
   readonly total?: { readonly value: string; readonly label: string } | undefined;
 };
@@ -34,6 +36,30 @@ export type BarChart = {
 export const CHART_ATTRIBUTE = "data-chart";
 
 const role = (name: RoleName) => `var(--${name})`;
+
+/**
+ * D77, D78: the takeaway may mark words, `:mark[words]`; the chart block
+ * draws them as the title's grey part (the mark component's styling). Only
+ * the takeaway reads marks: src/components/bar-chart.ts fails one in any
+ * other field. The words cannot hold a "]", as in a title.
+ */
+export const MARK = /:mark\[([^\]]*)\]/g;
+
+/** The takeaway in parts, each plain or marked, in order. */
+function takeawayParts(takeaway: string): { text: string; marked: boolean }[] {
+  const parts: { text: string; marked: boolean }[] = [];
+  let from = 0;
+  for (const match of takeaway.matchAll(MARK)) {
+    if (match.index > from) parts.push({ text: takeaway.slice(from, match.index), marked: false });
+    parts.push({ text: match[1]!, marked: true });
+    from = match.index + match[0].length;
+  }
+  if (from < takeaway.length) parts.push({ text: takeaway.slice(from), marked: false });
+  return parts;
+}
+
+/** The takeaway as it prints: each mark's words in place. */
+const takeawayText = (takeaway: string): string => takeaway.replace(MARK, "$1");
 
 /** The value label of one bar: the value as written, then the unit. */
 function valueText(series: BarSeries, index: number): string {
@@ -63,11 +89,11 @@ function ranked(chart: BarChart): BarChart {
   };
 }
 
-/** The highlight tile: the highlighted category as its label, then its value in each series. */
+/** The highlight tile: its label (default: the highlighted category), then the category's value in each series. */
 function highlightTexts(chart: BarChart): string[] {
   if (chart.highlight === undefined) return [];
   const index = chart.categories.indexOf(chart.highlight);
-  return [chart.highlight, ...chart.series.map((series) => valueText(series, index))];
+  return [chart.highlightLabel ?? chart.highlight, ...chart.series.map((series) => valueText(series, index))];
 }
 
 /** The total tile: its label, then its value (the tile reading order: label, number). */
@@ -83,7 +109,7 @@ export function barChartTexts(source: BarChart): string[] {
   const chart = ranked(source);
   const unit = unitLine(chart);
   return [
-    chart.takeaway,
+    takeawayText(chart.takeaway),
     ...highlightTexts(chart),
     ...totalTexts(chart),
     ...(unit === undefined ? [] : [unit]),
@@ -254,7 +280,11 @@ export function renderBarChartHtml(source: BarChart): Element {
     tagName: "figure",
     properties: { className: ["bar-chart"], [CHART_ATTRIBUTE]: "" },
     children: [
-      paragraph("bar-chart-takeaway", chart.takeaway),
+      element(
+        "p",
+        "bar-chart-takeaway",
+        takeawayParts(chart.takeaway).map(({ text, marked }): ElementContent => (marked ? element("span", "mark", [{ type: "text", value: text }]) : { type: "text", value: text })),
+      ),
       ...(tiles.length === 0 ? [] : [element("div", "bar-chart-tiles", tiles)]),
       element("div", "bar-chart-card", [...(unit === undefined ? [] : [paragraph("bar-chart-unit", unit)]), plotSvg(chart)]),
     ],

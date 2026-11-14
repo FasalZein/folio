@@ -97,6 +97,9 @@ describe("bar chart", () => {
     // D69: a chart with no takeaway fails the schema check; a missing top-level field points at the fence.
     { name: "no-takeaway", marker: "```bar-chart", field: "takeaway", reason: "missing (text)" },
     // D20: a missing data key fails as it does in a text field.
+    // D77: a mark is the takeaway's grey part only.
+    { name: "mark-elsewhere", marker: "name: Minutes saved, :mark", field: "series[0].name", reason: "a :mark is allowed only in the takeaway, where it draws the grey part of the title; write these words without it" },
+    { name: "label-no-highlight", marker: "highlight-label:", field: "highlight-label", reason: 'a highlight label needs its highlight: add "highlight"' },
     { name: "missing-key", marker: "values: [21, !data", field: "series[0].values[1]", reason: 'data key "waits.riverside": not found in data file waits.yaml' },
   ];
   for (const { name, marker, field, reason } of fieldErrors) {
@@ -114,14 +117,26 @@ describe("bar chart", () => {
   }
 
   test(
-    "a bar chart in a deck region builds; its PowerPoint form is the plain-text copy and the build's text parity check passes",
+    "D81: a bar chart in a region of another deck layout is not shrunk; the build fails the overflow check with slide, line and region, and writes nothing",
     () => {
       const run = folio("build", fixtureSource("deck"));
-      // The only stderr line is the plain-text notice; a text parity or overflow failure would be a stderr line and a non-zero exit.
-      const lines = run.stderr.split("\n").filter((line) => line !== "");
-      expect(lines).toEqual([`folio: ${join(workDir, "deck.md")}:${lineOf("deck", "```bar-chart")}: slide 1: region "statement": the PowerPoint file holds this bar-chart as plain text`]);
+      expect(run.exitCode).not.toBe(0);
+      expect(run.stderr).toMatch(new RegExp(`^folio: build check "overflow" failed: slide 1 at line ${lineOf("deck", "::slide")}: region "statement" at line ${lineOf("deck", ":::statement")} is clipped by \\d+\\.\\d mm$`, "m"));
+      expect(existsSync(join(workDir, "deck"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "the takeaway's marked words print in place, and the highlight tile takes its highlight-label (D77, D78)",
+    async () => {
+      const run = folio("build", fixtureSource("page"));
+      expect(run.stderr).toBe("");
       expect(run.exitCode).toBe(0);
-      expect(existsSync(join(workDir, "deck", "deck.pptx"))).toBe(true);
+      const text = await pdfText(join(workDir, "page", "page.pdf"));
+      expect(text).toContain("North Bay cut its wait the most: 43 to 22 minutes");
+      expect(text).toContain("Saved at North Bay 21 min");
+      expect(text).not.toContain(":mark");
     },
     BUILD_TIMEOUT_MS,
   );

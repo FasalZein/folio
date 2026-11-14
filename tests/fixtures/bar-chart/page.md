@@ -10,13 +10,14 @@ confidentiality: Internal
 # Waiting times
 
 ```bar-chart
-takeaway: "North Bay cut its wait the most: 43 to 22 minutes"
+takeaway: "North Bay cut its wait the most: :mark[43 to 22 minutes]"
 categories: [Harbour, North Bay, Old Town, Riverside, Hillcrest, East Quay]
 series:
   - name: Minutes saved, 2025 to 2026
     values: [9, 21, 7, 6, 5, 3]
     unit: min
 highlight: North Bay
+highlight-label: Saved at North Bay
 total: 19 min
 total-label: Network median, 2026
 ```
