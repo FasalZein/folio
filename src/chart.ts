@@ -48,46 +48,96 @@ function barLabel(chart: BarChart, series: BarSeries, index: number): string {
 /** The one series line above the plot: a single series has no in-place name, so its name names the values. */
 const unitLine = (chart: BarChart): string | undefined => (chart.series.length === 1 ? chart.series[0]!.name : undefined);
 
-/** The highlighted category's values, one per series. */
+/**
+ * Gulf "Chart rules": the bars are ranked, largest first by the first
+ * series. A sort that keeps equal values in source order; the drawing and
+ * barChartTexts both read the chart in this order.
+ */
+function ranked(chart: BarChart): BarChart {
+  const order = chart.categories.map((_, i) => i).sort((a, b) => chart.series[0]!.values[b]!.value - chart.series[0]!.values[a]!.value);
+  return {
+    ...chart,
+    categories: order.map((i) => chart.categories[i]!),
+    series: chart.series.map((series) => ({ ...series, values: order.map((i) => series.values[i]!) })),
+  };
+}
+
+/** The highlight tile: the highlighted category as its label, then its value in each series. */
 function highlightTexts(chart: BarChart): string[] {
   if (chart.highlight === undefined) return [];
   const index = chart.categories.indexOf(chart.highlight);
   return [chart.highlight, ...chart.series.map((series) => valueText(series, index))];
 }
 
+/** The total tile: its label, then its value (the tile reading order: label, number). */
+const totalTexts = (chart: BarChart): string[] => (chart.total === undefined ? [] : [chart.total.label, chart.total.value]);
+
 /**
  * The text of a bar chart in the order the HTML prints it: the takeaway, the
- * unit line, the category names, each series' bar labels, then the highlight
- * and the total. The PowerPoint plain-text copy (src/deck-pptx.ts) prints
- * from it, so the text parity check (T4) holds.
+ * highlight and total tiles, the unit line, the category names (ranked),
+ * then each series' bar labels. The PowerPoint plain-text copy
+ * (src/deck-pptx.ts) prints from it, so the text parity check (T4) holds.
  */
-export function barChartTexts(chart: BarChart): string[] {
+export function barChartTexts(source: BarChart): string[] {
+  const chart = ranked(source);
   const unit = unitLine(chart);
   return [
     chart.takeaway,
+    ...highlightTexts(chart),
+    ...totalTexts(chart),
     ...(unit === undefined ? [] : [unit]),
     ...chart.categories,
     ...chart.series.flatMap((series) => series.values.map((_, i) => barLabel(chart, series, i))),
-    ...highlightTexts(chart),
-    ...(chart.total === undefined ? [] : [chart.total.value, chart.total.label]),
   ];
 }
 
-// The plain drawing lays the chart out in a box of these user units; the SVG
-// then scales to the column width. A bar row is BAR_ROW_HEIGHT per series.
-const DRAWING_WIDTH = 640;
-const BAR_ROW_HEIGHT = 32;
-const PLOT_PADDING = 8;
-// ECharts measures text to make room for the labels. Its SSR mode has no font
-// metrics, so it measures at this size; the printed size is a type role (CSS).
+// ECharts lays the plot out in user units. Its SSR mode has no font metrics:
+// it estimates text widths at LAYOUT_TEXT_SIZE, and the SVG text keeps that
+// size in user units. The CSS then sets the plot's width to
+// DRAWING_WIDTH / LAYOUT_TEXT_SIZE body sizes (BAR_CHART_CSS), so one user unit
+// prints at body-size / LAYOUT_TEXT_SIZE and the chart text prints at the body
+// role size (D66), in a page and in a deck (D73). Where the place is narrower,
+// the plot shrinks and the diagram text check (src/fixed-pages.ts
+// measureDiagramText) fails the build.
+const DRAWING_WIDTH = 420;
 const LAYOUT_TEXT_SIZE = 14;
-const LABEL_GAP = 6;
+/** The plot's printed width in body sizes; BAR_CHART_CSS writes it as a unitless factor of --body-size. */
+const BODY_SIZES_WIDE = DRAWING_WIDTH / LAYOUT_TEXT_SIZE;
+const ROW_HEIGHT = 44;
+const BAR_THICKNESS = 20;
+const PLOT_PADDING = 4;
+const LABEL_GAP = 10;
+// A category name wraps at this width (Craft floor: wrap before truncating); its row grows by a line per wrap.
+const NAME_WIDTH = 130;
+const NAME_LINE_HEIGHT = 18;
+// The SSR text estimate of zrender for a sans face, per character, in text sizes; used only to count wrapped name lines.
+const CHARACTER_WIDTH = 0.56;
 
-/** The ECharts option of the plain drawing: horizontal bars, categories top to bottom in source order. */
+/** A text's estimated width in user units at LAYOUT_TEXT_SIZE. */
+const textWidth = (text: string): number => text.length * CHARACTER_WIDTH * LAYOUT_TEXT_SIZE;
+
+/** The lines a category name takes at NAME_WIDTH, by the character estimate. */
+const nameLines = (name: string): number => Math.max(1, Math.ceil(textWidth(name) / NAME_WIDTH));
+
+/** One bar row's height: room for the bars of every series and for the wrapped category name. */
+function rowHeight(chart: BarChart): number {
+  const lines = Math.max(...chart.categories.map(nameLines));
+  return Math.max(ROW_HEIGHT * chart.series.length, lines * NAME_LINE_HEIGHT + 2 * LABEL_GAP);
+}
+
+/** The ECharts option of the Gulf drawing: horizontal bars, ranked top to bottom, values outside the bar ends. */
 function chartOption(chart: BarChart): echarts.EChartsCoreOption {
   return {
     animation: false,
-    grid: { left: PLOT_PADDING, right: PLOT_PADDING * 8, top: PLOT_PADDING, bottom: PLOT_PADDING, containLabel: true },
+    // The grid leaves room for the names at the left and the value labels at the right (by the estimate, as ECharts' own containLabel does, which misses labels outside the bars).
+    grid: {
+      left: PLOT_PADDING + LABEL_GAP + Math.min(NAME_WIDTH, Math.max(...chart.categories.map(textWidth))),
+      right: PLOT_PADDING + LABEL_GAP + Math.max(...chart.series.flatMap((series) => series.values.map((_, i) => textWidth(barLabel(chart, series, i))))),
+      top: PLOT_PADDING,
+      bottom: PLOT_PADDING,
+      // ECharts 6 grows the grid's outer bounds around the axis labels by default; these margins already hold them.
+      outerBoundsMode: "none",
+    },
     // D68: no value axis, no grid lines, no legend box.
     xAxis: { type: "value", show: false, splitLine: { show: false } },
     yAxis: {
@@ -95,18 +145,21 @@ function chartOption(chart: BarChart): echarts.EChartsCoreOption {
       inverse: true,
       data: [...chart.categories],
       axisTick: { show: false },
+      // The axis line is muted at the line weight (CSS: .bar-chart-plot path stroke width).
       axisLine: { lineStyle: { color: role("muted") } },
-      axisLabel: { color: role("ink"), fontSize: LAYOUT_TEXT_SIZE, margin: LABEL_GAP * 2 },
+      axisLabel: { color: role("ink"), fontSize: LAYOUT_TEXT_SIZE, margin: LABEL_GAP, width: NAME_WIDTH, overflow: "break", lineHeight: NAME_LINE_HEIGHT },
       splitLine: { show: false },
     },
     legend: { show: false },
     series: chart.series.map((series) => ({
       type: "bar",
       name: series.name,
+      barWidth: BAR_THICKNESS,
+      // Square bar ends (DESIGN: a native PowerPoint chart cannot round them).
       data: series.values.map((value, i) => ({
         value: value.value,
-        // The highlighted category's bar takes the panel colour; the others the accent.
-        itemStyle: { color: role(chart.categories[i] === chart.highlight ? "panel" : "accent") },
+        // The highlighted category's bar takes the panel colour; the others the tile colour (D74).
+        itemStyle: { color: role(chart.categories[i] === chart.highlight ? "panel" : "tile") },
       })),
       label: {
         show: true,
@@ -130,8 +183,9 @@ type SvgPainter = { renderToVNode(options: { animation: boolean; willUpdate: boo
 const DROPPED_ATTRIBUTE = /^(ecmeta_|class$|pointer-events$|xmlns|xml:|version$|baseProfile$)/;
 
 /**
- * One SVG node as an HTML node. Text drops ECharts' inline font, so the CSS
- * sets it from a type role; ECharts' <style> (hover rules) is dropped.
+ * One SVG node as an HTML node. Text drops ECharts' inline font and keeps
+ * its layout size as a user-unit attribute (the CSS sets the face and weight
+ * from roles); ECharts' <style> (hover rules) is dropped.
  */
 function svgToHast(node: SvgNode, root: { width: number; height: number } | undefined): ElementContent | undefined {
   if (node.tag === "style") return undefined;
@@ -142,12 +196,12 @@ function svgToHast(node: SvgNode, root: { width: number; height: number } | unde
     if (DROPPED_ATTRIBUTE.test(name)) continue;
     properties[name] = String(value);
   }
+  if (node.tag === "text") properties.fontSize = String(LAYOUT_TEXT_SIZE);
   if (root !== undefined) {
-    // The plot scales to the width of its column (CSS); the view box keeps ECharts' layout in proportion.
+    // The view box keeps ECharts' layout; the CSS sets the printed width.
     delete properties.width;
     delete properties.height;
     properties.viewBox = `0 0 ${root.width} ${root.height}`;
-    // In a deck region the plot shrinks to the height left (CSS); it keeps its proportion at the left.
     properties.preserveAspectRatio = "xMinYMin meet";
     properties.className = ["bar-chart-plot"];
   }
@@ -161,7 +215,7 @@ function svgToHast(node: SvgNode, root: { width: number; height: number } | unde
 
 /** The chart plot as SVG, drawn by ECharts on the server side. */
 function plotSvg(chart: BarChart): Element {
-  const height = chart.categories.length * chart.series.length * BAR_ROW_HEIGHT + 2 * PLOT_PADDING;
+  const height = chart.categories.length * rowHeight(chart) + 2 * PLOT_PADDING;
   const instance = echarts.init(null, null, { renderer: "svg", ssr: true, width: DRAWING_WIDTH, height });
   try {
     instance.setOption(chartOption(chart));
@@ -174,38 +228,59 @@ function plotSvg(chart: BarChart): Element {
   }
 }
 
-const paragraph = (className: string, text: string): ElementContent => ({
-  type: "element",
-  tagName: "p",
-  properties: { className: [className] },
-  children: [{ type: "text", value: text }],
-});
+const element = (tagName: string, className: string, children: ElementContent[]): Element => ({ type: "element", tagName, properties: { className: [className] }, children });
+const paragraph = (className: string, text: string): Element => element("p", className, [{ type: "text", value: text }]);
 
-/** The plain chart block: the takeaway, the unit line, the plot, then the highlight and the total as text. */
-export function renderBarChartHtml(chart: BarChart): Element {
+/** One tile beside the chart: its label, then its value in the number role. */
+const tile = (className: string, label: string, value: string): Element =>
+  element("div", `bar-chart-tile ${className}`, [paragraph("bar-chart-tile-label", label), paragraph("bar-chart-tile-value", value)]);
+
+/**
+ * The Gulf chart block (styles/gulf/DESIGN.md "Chart rules", D74): the
+ * takeaway as its title, the highlight (tint) and total (white) tiles beside
+ * the chart, and the chart card with its unit line and plot.
+ */
+export function renderBarChartHtml(source: BarChart): Element {
+  const chart = ranked(source);
   const unit = unitLine(chart);
   const highlight = highlightTexts(chart);
+  const tiles = [
+    ...(highlight.length === 0 ? [] : [tile("bar-chart-tile-highlight", highlight[0]!, highlight.slice(1).join(" "))]),
+    ...(chart.total === undefined ? [] : [tile("bar-chart-tile-total", chart.total.label, chart.total.value)]),
+  ];
   return {
     type: "element",
     tagName: "figure",
     properties: { className: ["bar-chart"], [CHART_ATTRIBUTE]: "" },
     children: [
       paragraph("bar-chart-takeaway", chart.takeaway),
-      ...(unit === undefined ? [] : [paragraph("bar-chart-unit", unit)]),
-      plotSvg(chart),
-      ...(highlight.length === 0 ? [] : [paragraph("bar-chart-highlight", highlight.join(" "))]),
-      ...(chart.total === undefined ? [] : [paragraph("bar-chart-total", `${chart.total.value} ${chart.total.label}`)]),
+      ...(tiles.length === 0 ? [] : [element("div", "bar-chart-tiles", tiles)]),
+      element("div", "bar-chart-card", [...(unit === undefined ? [] : [paragraph("bar-chart-unit", unit)]), plotSvg(chart)]),
     ],
   };
 }
 
-/** The plain look: roles only (D14). Chart text takes the label role; bar values take the body weight of the number role. */
+/**
+ * The Gulf look: roles only (D14). The takeaway takes the title role; the
+ * tiles follow the stat tiles (label, then the number role); the card is the
+ * one card of the style. Plot text takes the body face; values weight 650
+ * (DESIGN "Chart rules"). With tiles, the chart block is two columns: the
+ * tiles beside the chart card, as on the approved slide.
+ */
 export const BAR_CHART_CSS = `
-.bar-chart { margin: 0 0 var(--space-5); break-inside: avoid; }
-.bar-chart-takeaway { margin: 0 0 var(--space-3); font-family: var(--heading-family); font-size: var(--heading-size); font-weight: var(--heading-weight); line-height: var(--heading-line-height); letter-spacing: var(--heading-tracking); }
-.bar-chart-unit, .bar-chart-highlight, .bar-chart-total { margin: var(--space-2) 0; font-family: var(--label-family); font-size: var(--label-size); font-weight: var(--label-weight); line-height: var(--label-line-height); letter-spacing: var(--label-tracking); color: var(--muted); }
-.bar-chart-plot { display: block; width: 100%; height: auto; }
-[data-region] > .bar-chart { display: flex; flex-direction: column; height: 100%; margin: 0; }
-[data-region] > .bar-chart > .bar-chart-plot { flex: 1 1 0; min-height: 0; }
-.bar-chart-plot text { font-family: var(--label-family); font-size: var(--label-size); font-weight: var(--label-weight); letter-spacing: var(--label-tracking); }
+.bar-chart { margin: 0 0 var(--space-5); break-inside: avoid; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); grid-template-areas: "title title" "tiles card"; gap: var(--space-4) var(--grid-gutter); align-items: start; }
+.bar-chart:not(:has(.bar-chart-tiles)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "card"; }
+.bar-chart-takeaway { grid-area: title; margin: 0; font-family: var(--title-family); font-size: var(--title-size); font-weight: var(--title-weight); line-height: var(--title-line-height); letter-spacing: var(--title-tracking); text-wrap: balance; }
+.bar-chart-tiles { grid-area: tiles; display: grid; gap: var(--grid-gutter); }
+.bar-chart-tile { border-radius: var(--radius-card); padding: var(--space-5); background: var(--card); color: var(--ink); }
+.bar-chart-tile-highlight { background: var(--tile); }
+.bar-chart-tile-label { margin: 0; font-family: var(--label-family); font-size: var(--label-size); font-weight: var(--label-weight); line-height: var(--label-line-height); letter-spacing: var(--label-tracking); }
+.bar-chart-tile-value { margin: var(--space-3) 0 0; font-family: var(--number-family); font-size: var(--number-size); font-weight: var(--number-weight); line-height: var(--number-line-height); letter-spacing: var(--number-tracking); font-variant-numeric: tabular-nums lining-nums; }
+.bar-chart-card { grid-area: card; min-width: 0; border-radius: var(--radius-card); padding: var(--space-5); background: var(--card); }
+.bar-chart-unit { margin: 0 0 var(--space-4); font-family: var(--body-family); font-size: var(--body-size); font-weight: var(--body-weight); line-height: var(--body-line-height); letter-spacing: var(--body-tracking); color: var(--muted); }
+.bar-chart-plot { display: block; width: calc(var(--body-size) * ${BODY_SIZES_WIDE}); max-width: 100%; height: auto; }
+.bar-chart-plot text { font-family: var(--body-family); font-weight: var(--body-weight); letter-spacing: var(--body-tracking); }
+.bar-chart-plot text[text-anchor="start"], .bar-chart-plot text:not([text-anchor]) { font-weight: 650; }
+.bar-chart-plot path[stroke]:not([stroke="none"]) { stroke-width: var(--line-weight); }
+[data-region] > .bar-chart { height: 100%; margin: 0; }
 `;

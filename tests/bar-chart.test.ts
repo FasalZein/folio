@@ -76,7 +76,7 @@ describe("bar chart", () => {
       expect(run.stderr).toBe("");
       expect(run.exitCode).toBe(0);
       const text = await pdfText(join(workDir, "waits", "waits.pdf"));
-      for (const words of [...CATEGORIES, ...VALUES, TAKEAWAY, "19 min Network median, 2026"]) expect(text).toContain(words);
+      for (const words of [...CATEGORIES, ...VALUES, TAKEAWAY, "Network median, 2026 19 min"]) expect(text).toContain(words);
     },
     BUILD_TIMEOUT_MS,
   );
@@ -126,31 +126,38 @@ describe("bar chart", () => {
     BUILD_TIMEOUT_MS,
   );
 
-  test(
-    "a style with another accent value draws the bars in that colour, with no change to the source (D14)",
-    () => {
-      const gulf = JSON.parse(readFileSync(join(gulfDir, "style.json"), "utf8")) as { name: string; roles: Record<string, string> };
-      const red = "#c0392b";
-      const styleDir = join(workDir, "red-accent");
-      mkdirSync(styleDir);
-      cpSync(join(gulfDir, "fonts"), join(styleDir, "fonts"), { recursive: true });
-      writeFileSync(join(styleDir, "style.json"), JSON.stringify({ ...gulf, roles: { ...gulf.roles, accent: red } }));
+  // Criterion 4, read from D74 (main session): Gulf bars use the panel and tile roles, not accent.
+  for (const { roleName, bars } of [
+    { roleName: "panel", bars: "the highlight bar" },
+    { roleName: "tile", bars: "the other bars" },
+  ]) {
+    test(
+      `a style with another ${roleName} value draws ${bars} in that colour, with no change to the source (D14)`,
+      () => {
+        const gulf = JSON.parse(readFileSync(join(gulfDir, "style.json"), "utf8")) as { name: string; roles: Record<string, string> };
+        // Ink sits on the tile colour (the highlight tile), so the tile stand-in is a light colour that keeps the contrast check.
+        const red = roleName === "tile" ? "#f2c4b8" : "#c0392b";
+        const styleDir = join(workDir, `red-${roleName}`);
+        mkdirSync(styleDir);
+        cpSync(join(gulfDir, "fonts"), join(styleDir, "fonts"), { recursive: true });
+        writeFileSync(join(styleDir, "style.json"), JSON.stringify({ ...gulf, roles: { ...gulf.roles, [roleName]: red } }));
 
-      const source = fixtureSource("waits");
-      expect(folio("build", source).exitCode).toBe(0);
-      const gulfImage = join(workDir, "waits", "waits-page-1.png");
-      const gulfAccent = pixelsOf(gulfImage, gulf.roles.accent!);
-      expect(pixelsOf(gulfImage, red)).toBe(0);
+        const source = fixtureSource("waits");
+        expect(folio("build", source).exitCode).toBe(0);
+        const gulfImage = join(workDir, "waits", "waits-page-1.png");
+        const gulfPixels = pixelsOf(gulfImage, gulf.roles[roleName]!);
+        expect(pixelsOf(gulfImage, red)).toBe(0);
 
-      const run = folio("build", source, "--style", styleDir);
-      expect(run.stderr).toBe("");
-      expect(run.exitCode).toBe(0);
-      const redImage = join(workDir, "waits", "waits-page-1.png");
-      // The five plain bars (the sixth is the highlight, in the panel colour) change colour with the role.
-      expect(gulfAccent).toBeGreaterThan(1000);
-      expect(pixelsOf(redImage, red)).toBe(gulfAccent);
-      expect(pixelsOf(redImage, gulf.roles.accent!)).toBe(0);
-    },
-    BUILD_TIMEOUT_MS * 2,
-  );
+        const run = folio("build", source, "--style", styleDir);
+        expect(run.stderr).toBe("");
+        expect(run.exitCode).toBe(0);
+        const redImage = join(workDir, "waits", "waits-page-1.png");
+        // The bars (and, for tile, the highlight tile) change colour with the role.
+        expect(gulfPixels).toBeGreaterThan(1000);
+        expect(pixelsOf(redImage, red)).toBe(gulfPixels);
+        expect(pixelsOf(redImage, gulf.roles[roleName]!)).toBe(0);
+      },
+      BUILD_TIMEOUT_MS * 2,
+    );
+  }
 });
