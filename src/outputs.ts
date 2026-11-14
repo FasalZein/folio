@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { checkPdf, type PowerPointOutput } from "./build-checks";
@@ -51,11 +51,15 @@ export type OutputFile = { name: string; from: string } | { name: string; bytes:
  * (the page images of extra pages, the .pptx of a source that was a deck) does
  * not stay. The two work folders have fixed names, so a build that was stopped
  * part way leaves at most those two, and the next build clears them.
+ * A file or a link at the output folder name is refused, not replaced: it is
+ * not a folder that a build wrote (an extensionless source is its own output
+ * folder name).
  */
 export function replaceOutputFolder(outputDir: string, files: readonly OutputFile[]): void {
   // Beside the output folder, so that a rename moves it and never copies it.
   const fresh = join(dirname(outputDir), `.${basename(outputDir)}.folio-new`);
   const aside = join(dirname(outputDir), `.${basename(outputDir)}.folio-old`);
+  refuseNonFolder(outputDir);
   try {
     clearStoppedBuild(outputDir, fresh, aside);
     mkdirSync(fresh);
@@ -68,7 +72,20 @@ export function replaceOutputFolder(outputDir: string, files: readonly OutputFil
     rmSync(fresh, { recursive: true, force: true });
     throw new FolioError(`could not write the output folder ${outputDir}: ${(error as Error).message}; the outputs of the earlier build are unchanged`);
   }
-  rmSync(aside, { recursive: true, force: true });
+  try {
+    rmSync(aside, { recursive: true, force: true });
+  } catch {
+    // The new outputs are in place, so the build has succeeded. The old folder
+    // stays aside, and clearStoppedBuild of the next build removes it.
+  }
+}
+
+/** Fails, before anything is written or moved, when the output folder path is a file or a link. */
+function refuseNonFolder(outputDir: string): void {
+  // lstat: a link to a folder is refused too; a rename would replace the link, not write through it.
+  const entry = lstatSync(outputDir, { throwIfNoEntry: false });
+  if (entry === undefined || entry.isDirectory()) return;
+  throw new FolioError(`could not write the output folder ${outputDir}: it is a file or a link, not a folder; move it or rename the source`);
 }
 
 /**

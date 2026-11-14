@@ -11,7 +11,7 @@
 // and the first image are copied. The command seam keeps the rebuild tests in
 // tests/page-images-checks.test.ts and tests/powerpoint.test.ts.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FolioError } from "../src/errors";
@@ -86,6 +86,46 @@ test("a complete new set replaces the output folder, which then holds only the n
     "report.html": "new html",
     "report.pdf": "new report.pdf",
   });
+  expect(readdirSync(sourceDir).sort()).toEqual(["report", "report.md"]);
+});
+
+test("a build after one that stopped while it wrote its new folder replaces the old outputs and leaves no work folder", () => {
+  // Stopped before the swap: the old output folder is whole and the new folder is half-written.
+  const unfinished = join(sourceDir, ".report.folio-new");
+  mkdirSync(unfinished);
+  writeFileSync(join(unfinished, "report-page-8.png"), "half-written page 8");
+
+  replaceOutputFolder(outputDir, [{ name: "report.pdf", from: join(stage, "report.pdf") }]);
+  expect(contents(outputDir)).toEqual({ "report.pdf": "new report.pdf" });
+  expect(readdirSync(sourceDir).sort()).toEqual(["report", "report.md"]);
+});
+
+test("a build after one that stopped after its swap, before it removed the old folder, holds only its own files", () => {
+  // Stopped after the second rename: the stopped build's outputs are in place and the old folder is still aside.
+  const aside = join(sourceDir, ".report.folio-old");
+  mkdirSync(aside);
+  writeFileSync(join(aside, "report-page-9.png"), "old page 9");
+
+  replaceOutputFolder(outputDir, [{ name: "report.pdf", from: join(stage, "report.pdf") }]);
+  expect(contents(outputDir)).toEqual({ "report.pdf": "new report.pdf" });
+  expect(readdirSync(sourceDir).sort()).toEqual(["report", "report.md"]);
+});
+
+test("an old folder that cannot be removed after the swap leaves the new outputs in place, and the next build removes it", () => {
+  // A folder of the old outputs that the user made read-only: its file cannot be removed.
+  const locked = join(outputDir, "locked");
+  mkdirSync(locked);
+  writeFileSync(join(locked, "kept.txt"), "kept");
+  chmodSync(locked, 0o555);
+  const aside = join(sourceDir, ".report.folio-old");
+  try {
+    replaceOutputFolder(outputDir, [{ name: "report.pdf", from: join(stage, "report.pdf") }]);
+    expect(contents(outputDir)).toEqual({ "report.pdf": "new report.pdf" });
+    expect(existsSync(aside)).toBe(true);
+  } finally {
+    chmodSync(join(aside, "locked"), 0o755);
+  }
+  replaceOutputFolder(outputDir, [{ name: "report.pdf", from: join(stage, "report.pdf") }]);
   expect(readdirSync(sourceDir).sort()).toEqual(["report", "report.md"]);
 });
 

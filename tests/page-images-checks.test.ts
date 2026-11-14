@@ -2,7 +2,7 @@
 // subprocess and inspect the outputs: the page images beside the PDF (#8), and
 // the build checks that fail a build (T3: page size, fonts embedded).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -134,6 +134,61 @@ describe("page images", () => {
       expect(run.exitCode).toBe(0);
       expect(await pdfPageCount(join(outputDir, "report.pdf"))).toBe(1);
       expect(readdirSync(outputDir).filter((file) => file.endsWith(".png"))).toEqual(["report-page-1.png"]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+});
+
+// Ticket #50 review P1: the build replaces the output folder whole, so it must
+// never take a file or a link at that name for an old output folder.
+describe("a path at the output folder name that is not a folder", () => {
+  const REFUSED = /^folio: could not write the output folder .+: it is a file or a link, not a folder; move it or rename the source\n$/;
+
+  test(
+    "a source with no file name extension is its own output folder name: the build fails and the source stays",
+    () => {
+      const source = copyFixture("report/report.md", "no-extension", "report");
+      const text = readFileSync(source, "utf8");
+      const run = folio("build", source);
+      expect(run.stderr).toMatch(REFUSED);
+      expect(run.exitCode).toBe(1);
+      expect(readFileSync(source, "utf8")).toBe(text);
+      expect(readdirSync(join(workDir, "no-extension"))).toEqual(["report"]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a file beside the source with the output folder name fails the build and stays as it was",
+    () => {
+      const source = copyFixture("report/report.md", "file-named-like-output");
+      const file = join(workDir, "file-named-like-output", "report");
+      writeFileSync(file, "my notes");
+      const run = folio("build", source);
+      expect(run.stderr).toMatch(REFUSED);
+      expect(run.exitCode).toBe(1);
+      expect(readFileSync(file, "utf8")).toBe("my notes");
+      expect(readdirSync(join(workDir, "file-named-like-output")).sort()).toEqual(["report", "report.md"]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "an output folder that is a link fails the build; the link and the folder it names stay as they were",
+    () => {
+      const source = copyFixture("report/report.md", "linked-output");
+      const target = join(workDir, "linked-output", "elsewhere");
+      mkdirSync(target);
+      writeFileSync(join(target, "mine.txt"), "mine");
+      const link = join(workDir, "linked-output", "report");
+      symlinkSync(target, link);
+      const run = folio("build", source);
+      expect(run.stderr).toMatch(REFUSED);
+      expect(run.exitCode).toBe(1);
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(readlinkSync(link)).toBe(target);
+      expect(readdirSync(target)).toEqual(["mine.txt"]);
+      expect(readdirSync(join(workDir, "linked-output")).sort()).toEqual(["elsewhere", "report", "report.md"]);
     },
     BUILD_TIMEOUT_MS,
   );
