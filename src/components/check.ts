@@ -253,6 +253,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** "items[1].label": field names joined with dots, list positions (from 0) in brackets. */
-function fieldName(path: FieldPath): string {
+export function fieldName(path: FieldPath): string {
   return path.map((step, i) => (typeof step === "number" ? `[${step}]` : i === 0 ? step : `.${step}`)).join("");
 }

@@ -96,6 +96,17 @@ describe("bar chart", () => {
   );
 
   test(
+    "a list in brackets with a space after each comma, [14, 900, 3], is three values and builds",
+    async () => {
+      const run = folio("build", fixtureSource("flow-spaced"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      expect(await pdfText(join(workDir, "flow-spaced", "flow-spaced.pdf"))).toContain("Harbour North Bay Old Town");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "with two series each series is named in place on its first bar",
     async () => {
       const run = folio("build", fixtureSource("two-series"));
@@ -117,6 +128,8 @@ describe("bar chart", () => {
     { name: "missing-key", marker: "values: [21, !data", field: "series[0].values[1]", reason: 'data key "waits.riverside": not found in data file waits.yaml' },
     // D82: commas must group the digits in threes.
     { name: "bad-commas", marker: '- "1,2,3"', field: "series[0].values[1]", reason: '"1,2,3" is not a number: commas must group the digits in threes, such as 14,900 or 1,250,000' },
+    // D82: in a YAML flow list an unquoted 14,900 reads as two values, 14 and 900; with three categories the count would pass and draw a wrong chart.
+    { name: "flow-comma", marker: "values: [14,900, 3]", field: "series[0].values[1]", reason: 'in a list in brackets, "14,900" reads as two values, 14 and 900; write a number with commas in quotes ("14,900") or one entry per line' },
     // A value past the largest number folio can read fails at its field.
     { name: "too-large", marker: "- 1e400", field: "series[0].values[1]", reason: "is too large to draw; give a value under 1e308" },
   ];
