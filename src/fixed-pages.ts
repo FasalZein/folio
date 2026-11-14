@@ -1,5 +1,6 @@
 import { chromium, type Page } from "playwright";
 import { COVER_CLASS } from "./components/cover";
+import { CHART_ATTRIBUTE } from "./chart";
 import { DIAGRAM_ATTRIBUTE, DIAGRAM_LABEL_CLASS } from "./diagram";
 import { loadDocument } from "./offline-page";
 import { ROLES } from "./roles";
@@ -142,8 +143,8 @@ const BLOCK_NAMES: Record<string, string> = {
  */
 export async function measureLayout(html: string, type: DocumentType, style: Style, file: string): Promise<PageLayout> {
   const flow = type.pageModel === "flow";
-  // A flow document with no cover and no diagram has nothing to measure: no Chrome launch.
-  if (flow && !html.includes(`class="${COVER_CLASS}"`) && !html.includes(`${DIAGRAM_ATTRIBUTE}=`)) return { model: "flow", pages: [] };
+  // A flow document with no cover, no diagram and no chart has nothing to measure: no Chrome launch.
+  if (flow && !html.includes(`class="${COVER_CLASS}"`) && !html.includes(`${DIAGRAM_ATTRIBUTE}=`) && !html.includes(`${CHART_ATTRIBUTE}=`)) return { model: "flow", pages: [] };
   const r = style.roles;
   const { widthMm, heightMm } = type.pageSize;
   const deck = type.name === "deck";
@@ -175,6 +176,9 @@ export async function measureLayout(html: string, type: DocumentType, style: Sty
   }
 }
 
+/** The roots of drawn diagrams and charts (D66: the diagram text and fit checks read both). */
+const DRAWN_ROOTS = `[${DIAGRAM_ATTRIBUTE}], [${CHART_ATTRIBUTE}]`;
+
 const TYPE_ROLES = Object.entries(ROLES)
   .filter(([, kind]) => kind === "type")
   .map(([role]) => role);
@@ -188,14 +192,14 @@ const TYPE_ROLES = Object.entries(ROLES)
 async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "file">[]> {
   // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
   return page.evaluate(
-    ({ diagramAttribute, componentAttribute, lineAttribute, typeRoles }) => {
-      type El = { nodeType: number; textContent: string | null; parentElement: El | null; childNodes: Iterable<El>; style: { cssText: string }; getAttribute(name: string): string | null; closest(selector: string): El | null; appendChild(child: El): void; remove(): void; querySelectorAll(selector: string): Iterable<El> };
+    ({ diagrams, componentAttribute, lineAttribute, typeRoles }) => {
+      type El = { nodeType: number; textContent: string | null; parentElement: El | null; childNodes: Iterable<El>; style: { cssText: string }; getAttribute(name: string): string | null; closest(selector: string): El | null; appendChild(child: El): void; remove(): void; querySelectorAll(selector: string): Iterable<El>; getScreenCTM?: () => { a: number; b: number } | null };
       const { document, getComputedStyle } = globalThis as unknown as { document: { querySelectorAll(selector: string): Iterable<El>; createElement(tag: "span"): El }; getComputedStyle(el: El): { fontSize: string } };
       // Sub-pixel rounding of a computed size is not a smaller size.
       const TOLERANCE_PX = 0.01;
       const TEXT_NODE = 3;
       const found: Omit<SmallDiagramText, "file">[] = [];
-      for (const diagram of document.querySelectorAll(`[${diagramAttribute}]`)) {
+      for (const diagram of document.querySelectorAll(diagrams)) {
         const sizes = typeRoles.map((role) => {
           const probe = document.createElement("span");
           probe.style.cssText = `font-size: var(--${role}-size);`;
@@ -211,7 +215,9 @@ async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "f
           for (const node of el.childNodes) {
             const text = node.nodeType === TEXT_NODE ? (node.textContent ?? "").trim() : "";
             if (text === "") continue;
-            const px = parseFloat(getComputedStyle(el).fontSize);
+            // SVG text (a chart's plot) prints at its font size times the SVG's scale.
+            const ctm = el.getScreenCTM?.();
+            const px = parseFloat(getComputedStyle(el).fontSize) * (ctm ? Math.hypot(ctm.a, ctm.b) : 1);
             if (worst === undefined || px < worst.px) worst = { text, px };
           }
         }
@@ -222,7 +228,7 @@ async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "f
       }
       return found;
     },
-    { diagramAttribute: DIAGRAM_ATTRIBUTE, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, typeRoles: TYPE_ROLES },
+    { diagrams: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, typeRoles: TYPE_ROLES },
   );
   // Stryker restore all
 }
@@ -239,7 +245,7 @@ async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "f
 async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file">[]> {
   // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
   return page.evaluate(
-    ({ diagramAttribute, componentAttribute, lineAttribute, labelClass }) => {
+    ({ diagrams, componentAttribute, lineAttribute, labelClass }) => {
       type Rect = { left: number; right: number; width: number };
       type El = { nodeType: number; textContent: string | null; childNodes: Iterable<El>; classList: { contains(name: string): boolean }; getAttribute(name: string): string | null; closest(selector: string): El | null; querySelectorAll(selector: string): Iterable<El>; getBoundingClientRect(): Rect };
       const { document, getComputedStyle } = globalThis as unknown as {
@@ -251,7 +257,7 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
       const TEXT_NODE = 3;
       const range = document.createRange();
       const found: Omit<DiagramMisfit, "file">[] = [];
-      for (const diagram of document.querySelectorAll(`[${diagramAttribute}]`)) {
+      for (const diagram of document.querySelectorAll(diagrams)) {
         const component = diagram.closest(`[${componentAttribute}]`);
         const line = Number(component?.getAttribute(lineAttribute));
         const where = { component: component?.getAttribute(componentAttribute) ?? "diagram", line: Number.isInteger(line) && line > 0 ? line : undefined };
@@ -281,7 +287,7 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
       }
       return found;
     },
-    { diagramAttribute: DIAGRAM_ATTRIBUTE, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, labelClass: DIAGRAM_LABEL_CLASS },
+    { diagrams: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, labelClass: DIAGRAM_LABEL_CLASS },
   );
   // Stryker restore all
 }

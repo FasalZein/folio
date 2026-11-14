@@ -145,7 +145,8 @@ describe("folio describe", () => {
         // The cover has no fields: it prints front matter values (#31), and only the cover prints the date.
         if (name === "cover") expected.push("2026-11-13");
         expect(expected.length).toBeGreaterThan(0);
-        for (const value of expected) expect(text).toContain(value);
+        // A field that may mark words (the bar chart takeaway, D77) prints each :mark[words] as its words.
+        for (const value of expected) expect(text).toContain(value.replace(/:mark\[([^\]]*)\]/g, "$1"));
       }
     },
     BUILD_TIMEOUT_MS * COMPONENTS.size,
