@@ -477,6 +477,24 @@ describe("PowerPoint output", () => {
     },
     BUILD_TIMEOUT_MS,
   );
+
+  // Ticket #50 (from the slice review of #40): the output folder holds only
+  // what the last build wrote.
+  test(
+    "a deck source rebuilt as a report leaves no PowerPoint file of the deck build",
+    () => {
+      const deck = buildDeck("deck-then-report", statementSlide("The north lantern.", "It burned every night."));
+      expect(deck.exitCode).toBe(0);
+      expect(existsSync(join(deck.out, "source.pptx"))).toBe(true);
+
+      copyFileSync(reportSource, join(workDir, "deck-then-report", "source.md"));
+      const report = folio("build", join(workDir, "deck-then-report", "source.md"));
+      expect(report.stderr).toBe("");
+      expect(report.exitCode).toBe(0);
+      expect(readdirSync(deck.out).filter((file) => file.endsWith(".pptx"))).toEqual([]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
 });
 
 /** Writes a deck source in Gulf with the given slides and builds it. */

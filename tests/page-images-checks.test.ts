@@ -117,6 +117,26 @@ describe("page images", () => {
     },
     BUILD_TIMEOUT_MS,
   );
+
+  test(
+    "a rebuild with fewer pages than before leaves no image of the old extra pages",
+    async () => {
+      const source = copyFixture("report/report.md", "fewer");
+      expect(folio("build", source).exitCode).toBe(0);
+      const outputDir = join(workDir, "fewer", "report");
+      expect(await pdfPageCount(join(outputDir, "report.pdf"))).toBeGreaterThan(1);
+
+      // The same source, cut to one short section: one page.
+      const front = readFileSync(source, "utf8").split("\n---\n")[0];
+      writeFileSync(source, `${front}\n---\n\n# One page\n\nA short report.\n`);
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      expect(await pdfPageCount(join(outputDir, "report.pdf"))).toBe(1);
+      expect(readdirSync(outputDir).filter((file) => file.endsWith(".png"))).toEqual(["report-page-1.png"]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
 });
 
 describe("build checks", () => {
