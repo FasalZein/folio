@@ -1,6 +1,6 @@
 ---
 name: folio
-description: Writes and builds designed documents and decks from Markdown with the folio command, then checks every page image. Use when making a report, one-pager or deck as PDF or PowerPoint, rebuilding one, writing a deck from a document, asking for a new component, or converting a press document.
+description: "folio: designed documents and decks from Markdown, as PDF and PowerPoint. Use when making or rebuilding a report, one-pager or deck, writing a deck from a document, needing a component or variant folio lacks, or converting a press document."
 ---
 
 # folio
@@ -21,13 +21,13 @@ Read the reference file of your branch before step 2, then come back to the step
 
 Run `folio doctor`.
 
-Done when it exits 0 and every line starts with `ok:`. A line that starts with `folio:` ends with the command that fixes it: run that command, then run `folio doctor` again.
+Done when it exits 0 and every line starts with `ok:`. When the shell finds no `folio` command, run `bun <this skill's folder>/../src/cli.ts doctor` instead: its first line names the command that puts `folio` on PATH. A line that starts with `folio:` names what failed; when it ends with a command, run that command, then run `folio doctor` again. A line with no command goes into the report; stop there.
 
 ### 2. Choose the document type and the style
 
 The **document type** sets the page model. A report is a flow document: content runs on and folio breaks the pages. A one-pager is one fixed page; a deck is one fixed page per slide: the author decides what is on each page, and a page that overflows fails the build. The shipped styles are the `style` lines of `folio doctor`. To show the owner a style, run `folio sample <style>`: it builds the style's **sample sheet** in `./<style>-sample/`.
 
-Done when the owner's brief or the owner's answer names the type and the style. Ask the owner once when the brief names neither.
+Done when the type and the style are both named, by the owner's brief or by the owner's answer. Ask the owner once, in one question, for each one the brief leaves out.
 
 ### 3. Write the source
 
@@ -60,23 +60,22 @@ Done when `folio build` exits 0.
 
 ### 5. Look at every page image
 
-Read every `<name>-page-<n>.png` in the output folder, in page order, with your image reader. The build has already checked fonts, page size, overflow, contrast and empty values; the page image shows what those checks cannot. On each page, look for:
+List the output folder first. Read every `<name>-page-<n>.png` in it, in page order, with your image reader. The build has already checked fonts, page size, overflow, contrast and empty values; the page image shows what those checks cannot. On each page, look for:
 
 - a heading at the foot of a page with its text on the next page;
 - a last page that holds only a few lines, or a fixed page with a large empty band;
 - a chart whose **takeaway** does not say what the bars show;
-- a number that differs from the owner's material;
 - one fact said twice in a row: a heading right above a takeaway that says the same, or a cover tile repeated in a stat row;
 - **page furniture** (running header, footer, page number) that is missing or names the wrong title;
 - each rule of the craft floor.
 
-Done when you have read every page image of the last build, and you hold a list of problems with the page number of each, or the words "no problems".
+Done when you have read each `<name>-page-<n>.png` the folder lists, the count of images read equals the count listed, and you hold a list of problems with the page number of each, or the words "no problems".
 
 ### 6. Fix
 
-Fix each problem in the source: cut or move content, change the order, choose another component, or split a fixed page into two. The style and the type sizes stay as they are. Then go back to step 4.
+Fix each problem in the source: cut or move content, change the order, choose another component, or split a fixed page into two. Then go back to step 4.
 
-Done when a full pass of step 5 finds no problems, or each problem left needs a component or a variant that the **catalogue** lacks (see Branches).
+Done when a full pass of step 5 finds no problems, or each problem left is one that the source cannot fix (most often a component or variant that the **catalogue** lacks: see Branches), and you have a note on why for the report.
 
 ### 7. Report
 
@@ -93,5 +92,5 @@ Each rule names the design skill it came from (D48).
 - **One lead number.** In a set of stats, let the one number that carries the message lead, with its context beside it. (design-craft: Craft floor, one prominent metric with context)
 - **The page explains itself.** Each heading and each sentence adds a fact that the page does not already show. (design-craft: Let the UI explain itself)
 - **Plain words.** Choose words a tired reader gets on the first pass; delete each word that does no work. (better-writing: Plain words over clever ones)
-- **Headings in order.** Use heading levels in sequence, each part one level under its section. (better-typography: Heading sizes descend with level)
-- **Fit by cutting.** When a fixed page overflows, cut words or move content to a new page or slide; the style keeps its type sizes. (better-layout: Plan for growth and clipping)
+- **Headings in order.** Use heading levels in sequence, each part one level under its section. (better-accessibility: Structure is navigation)
+- **Fit by cutting.** When a fixed page overflows, cut words or move content to a new page or slide; the style keeps its type sizes. (branded-docs: Fixed canvas)
