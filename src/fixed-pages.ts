@@ -152,18 +152,27 @@ const BLOCK_NAMES: Record<string, string> = {
  * source path, for the diagram text problems. A flow document is not measured (D22: Chrome breaks its
  * pages).
  */
+/**
+ * The content area print lays a page out in, as CSS lengths: the page inside
+ * its margins, or the whole slide (a deck page has no margins). The page
+ * geometry roles are CSS lengths, so Chrome works out the area. The overflow
+ * measure (measureLayout) and the contrast measure (src/print.ts) both lay the
+ * page out at this width.
+ */
+export function contentArea(type: DocumentType, style: Style): { width: string; height: string } {
+  const r = style.roles;
+  const { widthMm, heightMm } = type.pageSize;
+  if (type.name === "deck") return { width: `${widthMm}mm`, height: `${heightMm}mm` };
+  return { width: `calc(${widthMm}mm - ${r["page-margin-left"]} - ${r["page-margin-right"]})`, height: `calc(${heightMm}mm - ${r["page-margin-top"]} - ${r["page-margin-bottom"]})` };
+}
+
 export async function measureLayout(html: string, type: DocumentType, style: Style, file: string): Promise<PageLayout> {
   const flow = type.pageModel === "flow";
   // A flow document with no cover, no diagram, no chart, no other component and no table has nothing to measure: no Chrome launch.
   const measured = [`class="${COVER_CLASS}"`, `${DIAGRAM_ATTRIBUTE}=`, `${CHART_ATTRIBUTE}=`, `${COMPONENT_ATTRIBUTE}=`, "<td", "<th"];
   if (flow && !measured.some((mark) => html.includes(mark))) return { model: "flow", pages: [] };
-  const r = style.roles;
-  const { widthMm, heightMm } = type.pageSize;
   const deck = type.name === "deck";
-  // The page geometry roles are CSS lengths, so Chrome works out the content
-  // area. A deck page has no margins: the slide is the whole page.
-  const width = deck ? `${widthMm}mm` : `calc(${widthMm}mm - ${r["page-margin-left"]} - ${r["page-margin-right"]})`;
-  const height = deck ? `${heightMm}mm` : `calc(${heightMm}mm - ${r["page-margin-top"]} - ${r["page-margin-bottom"]})`;
+  const { width, height } = contentArea(type, style);
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();

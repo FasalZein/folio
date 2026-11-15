@@ -3,16 +3,12 @@ import { chromium } from "playwright";
 import { contentsPagesStep } from "./contents-pages";
 import { measureShownColours, type ShownColours } from "./contrast";
 import type { DocumentType } from "./document-types";
+import { contentArea } from "./fixed-pages";
 import { loadDocument } from "./offline-page";
 import { printSettled, type PrintStep } from "./print-steps";
 import { runningHeaderStep } from "./running-header";
 import type { Style } from "./style";
 
-/** The width print lays the page out at: the page inside its margins, or the whole slide (as in measureLayout, src/fixed-pages.ts). */
-function contentWidth(type: DocumentType, style: Style): string {
-  const { widthMm } = type.pageSize;
-  return type.name === "deck" ? `${widthMm}mm` : `calc(${widthMm}mm - ${style.roles["page-margin-left"]} - ${style.roles["page-margin-right"]})`;
-}
 
 /**
  * Prints an HTML page to PDF with the headless Chrome build that the exact
@@ -30,7 +26,7 @@ export async function printPdf(html: string, pdfPath: string, type: DocumentType
     const pdf = await printSettled(page, { preferCSSPageSize: true, printBackground: true, tagged: true, outline: true }, steps);
     checkRequests();
     writeFileSync(pdfPath, pdf);
-    return await measureShownColours(page, contentWidth(type, style));
+    return await measureShownColours(page, contentArea(type, style).width);
   } finally {
     await browser.close();
   }

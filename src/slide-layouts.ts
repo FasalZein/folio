@@ -75,6 +75,15 @@ export const SLIDE_LAYOUTS = {
 
 export type SlideLayoutName = keyof typeof SLIDE_LAYOUTS;
 
+/**
+ * D81: the chart region's two columns, in grid units of its width: the
+ * takeaway and tiles on the left, a gap, and the chart card on the right
+ * (the approved chart slide: 430 and 44 of 1168 px). The chart card takes
+ * the rest of the region. The HTML (src/deck-render.ts) and the PowerPoint
+ * writer (src/deck-pptx-chart.ts) both lay the chart slide out from these.
+ */
+export const CHART_COLUMNS = { left: 645, gap: 66 } as const;
+
 /** The region names of one layout; for a union of layouts, the names of each. */
 export type RegionName<L extends SlideLayoutName> = L extends SlideLayoutName ? keyof (typeof SLIDE_LAYOUTS)[L]["regions"] & string : never;
 
