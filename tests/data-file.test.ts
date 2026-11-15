@@ -156,6 +156,59 @@ describe("data file references", () => {
     expect(existsSync(source.replace(/\.md$/, ""))).toBe(false);
   });
 
+  // The data file must hold keys (src/data-file.ts). An empty file and a list
+  // fail before any reference is read, so even a source that takes no value fails.
+  for (const [name, contents] of [
+    ["an empty file", ""],
+    ["a list", "- 214\n- 98%\n"],
+  ] as const) {
+    test(`a data file that holds no keys (${name}) fails with the data file and the reason, even when the source takes no value`, () => {
+      const source = fixtureSource("no-references");
+      const dataPath = join(source, "..", DATA_FILE);
+      writeFileSync(dataPath, contents);
+
+      const run = folio("build", source);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe(`folio: ${dataPath}:1: data file: must be keys, one "key: value" per line\n`);
+      expect(existsSync(source.replace(/\.md$/, ""))).toBe(false);
+    });
+  }
+
+  // Pinned as built today: an empty map is keys, none of them written. A
+  // source that takes no value builds; a reference fails as a missing key.
+  test(
+    "a data file that is an empty map builds when the source takes no value",
+    () => {
+      const source = fixtureSource("no-references");
+      writeFileSync(join(source, "..", DATA_FILE), "{}\n");
+
+      const run = folio("build", source);
+
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      expect(existsSync(join(source.replace(/\.md$/, ""), "no-references.pdf"))).toBe(true);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  // Only a text or number field takes a data key (src/components/check.ts): a
+  // field with a fixed choice fails, even when the key holds an allowed value.
+  test("a data key on a field with a fixed choice fails with the file, the line, the field and the allowed values", () => {
+    const source = fixtureSource("choice-key");
+    const dataPath = join(source, "..", DATA_FILE);
+    writeFileSync(dataPath, readFileSync(dataPath, "utf8").replace("season:\n", "season:\n  fill: tile\n"));
+    expect(seasonValues(dataPath)).toMatchObject({ fill: "tile" });
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toBe(
+      `folio: ${source}:${lineOf("choice-key", "!data season.fill")}: component "stat-row", field "items[0].fill": takes no data key (only a text field does; allowed: card, tile, panel)\n`,
+    );
+    expect(existsSync(source.replace(/\.md$/, ""))).toBe(false);
+  });
+
   test("a reference that is not a dotted key fails with the file, the line and the key", () => {
     const source = fixtureSource("missing-key");
     // An empty name between two dots is not a key; the other two references stay as they are.

@@ -314,6 +314,19 @@ describe("deck", () => {
     expect(existsSync(join(workDir, "open-notes", "open-notes"))).toBe(false);
   });
 
+  test("a second notes block on a slide, a notes block with attributes and one with a [label] each fail on their line; nothing is written", () => {
+    const source = fixtureSource("notes-errors");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const at = (marker: string, nth = 1) => `folio: ${source}:${lineOf("notes-errors", marker, nth)}: `;
+    expect(run.stderr.trimEnd().split("\n")).toEqual([
+      `${at(":::notes", 2)}slide 1: a second :::notes block: a slide has one`,
+      `${at(":::notes{")}slide 2: :::notes takes no attributes (found: tone)`,
+      `${at(":::notes[")}slide 3: :::notes takes no [label]`,
+    ]);
+    expect(existsSync(join(workDir, "notes-errors", "notes-errors"))).toBe(false);
+  });
+
   // #57 fix round 1: the next slide's region has more colons than the open
   // block, so its closing line closes the open block; the open block is still the one named.
   for (const [name, marker, reason] of [

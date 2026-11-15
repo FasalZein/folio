@@ -265,6 +265,24 @@ describe("folio build", () => {
     expect(existsSync(join(workDir, "no-variant"))).toBe(false);
   });
 
+  // #52 (from the slice review of #25): the other variants checks of a style file (D26).
+  const badVariants: { name: string; change: (variants: Record<string, unknown>, style: { variants: unknown }) => void; reason: string }[] = [
+    { name: "variants-not-object", change: (_, s) => (s.variants = ["plain"]), reason: 'variants must be an object of component names to variant names, got ["plain"]' },
+    { name: "variants-unknown-component", change: (v) => (v["stat-rows"] = "plain"), reason: "variants: unknown component: stat-rows (known: " },
+    { name: "variant-not-string", change: (v) => (v["stat-row"] = 3), reason: 'variants: component "stat-row": unknown variant 3 (allowed: plain, ruled, tiles)' },
+  ];
+  for (const { name, change, reason } of badVariants) {
+    test(`fails, names the style file and writes no output folder when a style's variants are wrong (${name})`, () => {
+      const style = brokenStyle(name, (s) => change(s.variants, s as { variants: unknown }));
+
+      const run = folio("build", plainSource(name), "--style", style);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(`style file ${join(style, "style.json")}: ${reason}`);
+      expect(existsSync(join(workDir, name))).toBe(false);
+    });
+  }
+
   test("exits non-zero with a clear message when the source does not exist", () => {
     const missing = join(workDir, "no-such-source.md");
 
