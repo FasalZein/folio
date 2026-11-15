@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { COMPONENTS } from "./components/index";
 import { FolioError } from "./errors";
@@ -207,6 +207,33 @@ export function loadStyle(ref: string, baseDir = process.cwd()): Style {
     }
   }
   return { name: data.name, fonts, variants, roles };
+}
+
+/** D97: the name of every shipped style, one per folder in styles/. */
+export function shippedStyleNames(): string[] {
+  return readdirSync(SHIPPED_STYLES, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+}
+
+/**
+ * D97: the path of each font file that a shipped style's file names and that is
+ * not on disk. A style file that does not list its fonts gives none: loadStyle
+ * reports that fault.
+ */
+export function missingFontFiles(name: string): string[] {
+  const styleDir = join(SHIPPED_STYLES, name);
+  let fonts: unknown;
+  try {
+    fonts = (JSON.parse(readFileSync(join(styleDir, STYLE_FILE), "utf8")) as Json).fonts;
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(fonts)) return [];
+  return fonts
+    .map((font: unknown) => (isObject(font) && typeof font.file === "string" ? resolve(styleDir, font.file) : undefined))
+    .filter((path): path is string => path !== undefined && !existsSync(path));
 }
 
 const POINTS_PER = { pt: 1, px: 0.75, in: 72, mm: 72 / 25.4, cm: 72 / 2.54 } as const;
