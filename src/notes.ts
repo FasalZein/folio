@@ -1,4 +1,4 @@
-import type { FootnoteDefinition, Nodes, Root, RootContent } from "mdast";
+import type { FootnoteDefinition, FootnoteReference, Nodes, Root, RootContent, Text } from "mdast";
 import type { ReferenceProblem } from "./components/named-block";
 
 // D63: notes are endnotes. A source writes a note in the Markdown footnote
@@ -53,35 +53,41 @@ export function rejectNotes(tree: Nodes, markdown: string, file: string, typeNam
 function findNotes(tree: Nodes, markdown: string): Found {
   const found: Found = { markers: new Map(), notes: [], unmatched: [] };
   const visit = (node: Nodes) => {
-    const line = node.position?.start.line ?? 1;
-    switch (node.type) {
-      case "footnoteReference": {
-        const places = found.markers.get(node.identifier) ?? [];
-        places.push({ label: node.label ?? node.identifier, line });
-        found.markers.set(node.identifier, places);
-        return;
-      }
-      case "footnoteDefinition":
-        found.notes.push({ identifier: node.identifier, place: { label: node.label ?? node.identifier, line }, node });
-        break;
-      case "text": {
-        // Read the source as written: an escaped "\\[^1]" is not a marker.
-        const start = node.position?.start.offset;
-        const end = node.position?.end.offset;
-        if (start === undefined || end === undefined) return;
-        const written = markdown.slice(start, end);
-        for (const m of written.matchAll(MARKER_TEXT)) {
-          const before = written.slice(0, m.index);
-          found.unmatched.push({ label: m[1] ?? "", line: line + (before.match(/\n/g)?.length ?? 0) });
-        }
-        return;
-      }
-    }
+    const line = lineOf(node);
+    if (node.type === "footnoteReference") return addMarker(found, node, line);
+    if (node.type === "text") return addMarkerText(found, node, markdown, line);
+    if (node.type === "footnoteDefinition") found.notes.push({ identifier: node.identifier, place: { label: labelOf(node), line }, node });
     if ("children" in node) for (const child of node.children) visit(child);
   };
   visit(tree);
   return found;
 }
+
+/** A marker that the parser read as one: a note with its label exists. */
+function addMarker(found: Found, node: FootnoteReference, line: number): void {
+  const places = found.markers.get(node.identifier) ?? [];
+  places.push({ label: labelOf(node), line });
+  found.markers.set(node.identifier, places);
+}
+
+/** Each marker that the parser left as text, on its own line. */
+function addMarkerText(found: Found, node: Text, markdown: string, line: number): void {
+  const written = writtenText(node, markdown);
+  for (const m of written.matchAll(MARKER_TEXT)) {
+    found.unmatched.push({ label: m[1] ?? "", line: line + newlines(written.slice(0, m.index)) });
+  }
+}
+
+/** Read the source as written: an escaped "\\[^1]" is not a marker. A node with no source span has no text. */
+function writtenText(node: Text, markdown: string): string {
+  const start = node.position?.start.offset;
+  const end = node.position?.end.offset;
+  return start === undefined || end === undefined ? "" : markdown.slice(start, end);
+}
+
+const newlines = (text: string) => text.split("\n").length - 1;
+const lineOf = (node: Nodes) => node.position?.start.line ?? 1;
+const labelOf = (node: FootnoteReference | FootnoteDefinition) => node.label ?? node.identifier;
 
 function removeNotes(node: Nodes): void {
   if (!("children" in node)) return;

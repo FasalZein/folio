@@ -1,5 +1,5 @@
 import { DataRef, lookupKey, type DataFile } from "../data-file";
-import type { ComponentDefinition, Field, FieldValues, ItemField, Schema, WrittenNumber } from "./definition";
+import type { ComponentDefinition, Field, FieldValues, ItemField, ListField, Schema, TextListField, WrittenNumber } from "./definition";
 
 // D17: every component is checked against its schema before any rendering.
 // The check takes plain field values, so each source form (the named block
@@ -61,15 +61,12 @@ const NUMBER = /^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
 const LOOSE_NUMBER = /^-?[\d,]*\d[\d,]*(\.\d+)?$/;
 
 function checkRecord(rules: { readonly [field: string]: Field }, raw: Readonly<Record<string, unknown>>, at: FieldPath, data: DataFile | undefined, report: Report): Record<string, unknown> {
-  const known = Object.keys(rules);
-  for (const field of Object.keys(raw)) {
-    if (!known.includes(field)) report([...at, field], `unknown field (allowed: ${known.join(", ") || "none"})`);
-  }
+  reportUnknownFields(Object.keys(rules), raw, at, report);
   const values: Record<string, unknown> = {};
   for (const [field, rule] of Object.entries(rules)) {
     const path = [...at, field];
     const value = raw[field];
-    if (value === undefined || value === null || (rule.kind === "text" && value === "")) {
+    if (isMissing(rule, value)) {
       if (rule.required) report(path, `missing (${expected(rule)})`);
       continue;
     }
@@ -79,83 +76,114 @@ function checkRecord(rules: { readonly [field: string]: Field }, raw: Readonly<R
   return values;
 }
 
+function reportUnknownFields(known: string[], raw: Readonly<Record<string, unknown>>, at: FieldPath, report: Report): void {
+  for (const field of Object.keys(raw)) {
+    if (!known.includes(field)) report([...at, field], `unknown field (allowed: ${known.join(", ") || "none"})`);
+  }
+}
+
+/** No value, or an empty text. */
+function isMissing(rule: Field, value: unknown): boolean {
+  return value === undefined || value === null || (rule.kind === "text" && value === "");
+}
+
 /** Returns the checked value, or undefined after reporting a problem. */
 function checkValue(rule: Field, value: unknown, path: FieldPath, data: DataFile | undefined, report: Report): unknown {
-  if (value instanceof DataRef && rule.kind === "number") return checkNumber(value, path, data, report);
-  if (value instanceof DataRef) {
-    if (rule.kind !== "text") {
-      report(path, `takes no data key (only a text field does; ${expected(rule)})`);
-      return undefined;
-    }
-    const found = lookupKey(data, value.key);
-    if (found.ok) return found.value;
-    report(path, found.reason);
+  if (value instanceof DataRef) return checkDataRef(rule, value, path, data, report);
+  const check = VALUE_CHECKS[rule.kind] as ValueCheck<Field>;
+  return check(rule, value, path, data, report);
+}
+
+/** A data key (D20) as a field value: a number field and a text field take one. */
+function checkDataRef(rule: Field, value: DataRef, path: FieldPath, data: DataFile | undefined, report: Report): unknown {
+  if (rule.kind === "number") return checkNumber(value, path, data, report);
+  if (rule.kind !== "text") {
+    report(path, `takes no data key (only a text field does; ${expected(rule)})`);
     return undefined;
   }
-  switch (rule.kind) {
-    case "choice":
-      if (typeof value === "string" && rule.values.includes(value)) return value;
-      report(path, `${JSON.stringify(value)} is not allowed (${expected(rule)})`);
-      return undefined;
-    case "text":
-      if (typeof value === "string") return value;
-      // A YAML body reads 98 or true as a number or a yes/no value, not text.
-      report(path, `${JSON.stringify(value)} is not text${typeof value === "number" || typeof value === "boolean" ? ` (write it in quotes: "${value}")` : ""}`);
-      return undefined;
-    case "flag":
-      if (typeof value === "boolean") return value;
-      report(path, `${JSON.stringify(value)} is not true or false (write true or false, without quotes)`);
-      return undefined;
-    case "month":
-      if (typeof value === "string" && MONTH.test(value)) return value;
-      report(path, `${JSON.stringify(value)} is not a month (${expected(rule)})`);
-      return undefined;
-    case "text-list": {
-      if (!Array.isArray(value)) {
-        report(path, `${JSON.stringify(value)} is not a list (${expected(rule)})`);
-        return undefined;
-      }
-      if (rule.required && value.length === 0) {
-        report(path, `needs at least one line (${expected(rule)})`);
-        return undefined;
-      }
-      const bad = value.findIndex((line: unknown) => typeof line !== "string" || line === "");
-      if (bad < 0) return value as string[];
-      const line: unknown = value[bad];
-      // A line is plain text (D79): a data key there gets its own reason, and a YAML number or yes/no value the quotes hint of a text field.
-      if (line instanceof DataRef) report([...path, bad], "takes no data key (an item line is plain text; write the words in the line)");
-      else report([...path, bad], `${JSON.stringify(line)} is not a line of text${typeof line === "number" || typeof line === "boolean" ? ` (write it in quotes: "${line}")` : ` (${expected(rule)})`}`);
-      return undefined;
-    }
-    case "number-list":
-      return checkNumberList(rule.required, value, path, data, report);
-    case "number":
-      return checkNumber(value, path, data, report);
-    case "list": {
-      if (!Array.isArray(value)) {
-        report(path, `${JSON.stringify(value)} is not a list (${expected(rule)})`);
-        return undefined;
-      }
-      if (rule.required && value.length === 0) {
-        report(path, `needs at least one item (${expected(rule)})`);
-        return undefined;
-      }
-      let failed = false;
-      const items = value.map((item: unknown, i) => {
-        if (!isRecord(item)) {
-          report([...path, i], `${JSON.stringify(item)} is not an item (${expected(rule)})`);
-          failed = true;
-          return undefined;
-        }
-        const reportItem: Report = (p, reason) => {
-          failed = true;
-          report(p, reason);
-        };
-        return checkRecord(rule.item, item, [...path, i], data, reportItem);
-      });
-      return failed ? undefined : items;
-    }
+  const found = lookupKey(data, value.key);
+  if (found.ok) return found.value;
+  report(path, found.reason);
+  return undefined;
+}
+
+/** Checks a value that is not a data key against a rule of one kind. */
+type ValueCheck<F extends Field> = (rule: F, value: unknown, path: FieldPath, data: DataFile | undefined, report: Report) => unknown;
+
+/** A YAML body reads 98 or true as a number or a yes/no value, not text: the hint to write it in quotes, or undefined. */
+function quotesHint(value: unknown): string | undefined {
+  return typeof value === "number" || typeof value === "boolean" ? ` (write it in quotes: "${value}")` : undefined;
+}
+
+const VALUE_CHECKS: { readonly [K in Field["kind"]]: ValueCheck<Extract<Field, { kind: K }>> } = {
+  choice: (rule, value, path, _data, report) => {
+    if (typeof value === "string" && rule.values.includes(value)) return value;
+    report(path, `${JSON.stringify(value)} is not allowed (${expected(rule)})`);
+    return undefined;
+  },
+  text: (_rule, value, path, _data, report) => {
+    if (typeof value === "string") return value;
+    report(path, `${JSON.stringify(value)} is not text${quotesHint(value) ?? ""}`);
+    return undefined;
+  },
+  flag: (_rule, value, path, _data, report) => {
+    if (typeof value === "boolean") return value;
+    report(path, `${JSON.stringify(value)} is not true or false (write true or false, without quotes)`);
+    return undefined;
+  },
+  month: (rule, value, path, _data, report) => {
+    if (typeof value === "string" && MONTH.test(value)) return value;
+    report(path, `${JSON.stringify(value)} is not a month (${expected(rule)})`);
+    return undefined;
+  },
+  "text-list": checkTextList,
+  "number-list": (rule, value, path, data, report) => checkNumberList(rule.required, value, path, data, report),
+  number: (_rule, value, path, data, report) => checkNumber(value, path, data, report),
+  list: checkItemList,
+};
+
+/** A list that the rule says it needs, or undefined after its problem: not a list, or empty when required. */
+function listOf(rule: TextListField | ListField, value: unknown, path: FieldPath, report: Report, needs: string): unknown[] | undefined {
+  if (!Array.isArray(value)) {
+    report(path, `${JSON.stringify(value)} is not a list (${expected(rule)})`);
+    return undefined;
   }
+  if (rule.required && value.length === 0) {
+    report(path, `needs at least one ${needs} (${expected(rule)})`);
+    return undefined;
+  }
+  return value;
+}
+
+function checkTextList(rule: TextListField, value: unknown, path: FieldPath, _data: DataFile | undefined, report: Report): string[] | undefined {
+  const lines = listOf(rule, value, path, report, "line");
+  if (lines === undefined) return undefined;
+  const bad = lines.findIndex((line: unknown) => typeof line !== "string" || line === "");
+  if (bad < 0) return lines as string[];
+  reportBadLine(rule, lines[bad], [...path, bad], report);
+  return undefined;
+}
+
+/** A line is plain text (D79): a data key there gets its own reason, and a YAML number or yes/no value the quotes hint of a text field. */
+function reportBadLine(rule: TextListField, line: unknown, at: FieldPath, report: Report): void {
+  if (line instanceof DataRef) report(at, "takes no data key (an item line is plain text; write the words in the line)");
+  else report(at, `${JSON.stringify(line)} is not a line of text${quotesHint(line) ?? ` (${expected(rule)})`}`);
+}
+
+function checkItemList(rule: ListField, value: unknown, path: FieldPath, data: DataFile | undefined, report: Report): unknown[] | undefined {
+  const list = listOf(rule, value, path, report, "item");
+  if (list === undefined) return undefined;
+  let failed = false;
+  const reportItem: Report = (p, reason) => {
+    failed = true;
+    report(p, reason);
+  };
+  const items = list.map((item: unknown, i) => {
+    if (isRecord(item)) return checkRecord(rule.item, item, [...path, i], data, reportItem);
+    reportItem([...path, i], `${JSON.stringify(item)} is not an item (${expected(rule)})`);
+    return undefined;
+  });
+  return failed ? undefined : items;
 }
 
 /**

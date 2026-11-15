@@ -91,17 +91,27 @@ function postScriptName(data: Buffer, table: Table | undefined): string | undefi
   const strings = table.offset + data.readUInt16BE(table.offset + 4);
   if (table.offset + NAME_HEADER_BYTES + NAME_RECORD_BYTES * count > end) throw tooShort;
   for (let i = 0; i < count; i++) {
-    const record = table.offset + NAME_HEADER_BYTES + NAME_RECORD_BYTES * i;
-    if (data.readUInt16BE(record + 6) !== POSTSCRIPT_NAME_ID) continue;
-    const platform = data.readUInt16BE(record);
-    const start = strings + data.readUInt16BE(record + 10);
-    const length = data.readUInt16BE(record + 8);
-    if (start + length > end) throw tooShort;
-    const raw = data.subarray(start, start + length);
-    // Unicode and Windows names are UTF-16BE; a PostScript name is ASCII.
-    if (platform === PLATFORM_UNICODE || platform === PLATFORM_WINDOWS) return Buffer.from(raw).swap16().toString("utf16le");
-    if (platform === PLATFORM_MAC) return raw.toString("latin1");
+    const name = postScriptNameAt(data, table.offset + NAME_HEADER_BYTES + NAME_RECORD_BYTES * i, strings, end, tooShort);
+    if (name !== undefined) return name;
   }
+  return undefined;
+}
+
+/**
+ * The PostScript name in one name record, or undefined when the record holds
+ * another name or a platform with no known encoding. Throws tooShort when its
+ * string runs past the end of the name table.
+ */
+function postScriptNameAt(data: Buffer, record: number, strings: number, end: number, tooShort: NotAFontError): string | undefined {
+  if (data.readUInt16BE(record + 6) !== POSTSCRIPT_NAME_ID) return undefined;
+  const platform = data.readUInt16BE(record);
+  const start = strings + data.readUInt16BE(record + 10);
+  const length = data.readUInt16BE(record + 8);
+  if (start + length > end) throw tooShort;
+  const raw = data.subarray(start, start + length);
+  // Unicode and Windows names are UTF-16BE; a PostScript name is ASCII.
+  if (platform === PLATFORM_UNICODE || platform === PLATFORM_WINDOWS) return Buffer.from(raw).swap16().toString("utf16le");
+  if (platform === PLATFORM_MAC) return raw.toString("latin1");
   return undefined;
 }
 

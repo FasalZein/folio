@@ -14,11 +14,13 @@
 // How the coverage is taken: `bun test` runs with a `bun` shim first on PATH.
 // The shim runs every src/ or scripts/ TypeScript file under Node with V8
 // coverage (NODE_V8_COVERAGE) and sends every other call to the real bun.
-// Node runs folio's Bun-flavoured TypeScript only with three workarounds:
+// Node runs folio's Bun-flavoured TypeScript only with four workarounds:
 // --experimental-transform-types (a parameter property in src/data-file.ts),
-// a resolver for relative imports with no file extension, and a stand-in for
-// import.meta.dir (Bun only) in src/style.ts, rewritten at the same length so
-// that coverage offsets still match the file on disk.
+// a resolver for relative imports with no file extension, a stand-in for
+// import.meta.dir (Bun only) in src/style.ts and src/sample.ts, rewritten at the same length so
+// that coverage offsets still match the file on disk, and the ES module build
+// of opentype.js: its "main" is a UMD file whose named exports Node cannot
+// see, so `import { parse }` in src/text-fit.ts fails there (Bun reads it).
 //
 // Tools fetched on demand, pinned, not dependencies of the package:
 // c8 through `bun x` (the Bun install age gate applies) turns the V8 coverage
@@ -38,6 +40,8 @@ const C8 = "c8@10.1.3";
 const LIZARD = "lizard==1.24.1";
 /** Per-test limit for the coverage run: the CLI starts slower under Node with coverage than under Bun. */
 const TEST_TIMEOUT_MS = 60_000;
+/** Node heap for the c8 report, in megabytes. */
+const C8_HEAP_MB = 8192;
 
 /** Node module hooks for folio's TypeScript; the shim loads them with --import. */
 const HOOKS = `
@@ -52,15 +56,20 @@ export async function resolve(specifier, context, next) {
       if (existsSync(fileURLToPath(url)) && (suffix !== "" || /\\.[cm]?[jt]s$|\\.json$/.test(specifier))) return next(url.href, context);
     }
   }
+  if (specifier === "opentype.js") return next("opentype.js/dist/opentype.mjs", context);
   return next(specifier, context);
 }
+const STAND_INS = {
+  "/src/style.ts": ['const SHIPPED_STYLES = join(import.meta.dir, "..", "styles");', 'const SHIPPED_STYLES=join(import.meta.dirname,"..","styles");'],
+  "/src/sample.ts": ['const SAMPLES = join(import.meta.dir, "..", "samples");', 'const SAMPLES=join(import.meta.dirname,"..","samples");'],
+};
 export async function load(url, context, next) {
   const result = await next(url, context);
-  if (!url.endsWith("/src/style.ts")) return result;
+  const file = Object.keys(STAND_INS).find((suffix) => url.endsWith(suffix));
+  if (file === undefined) return result;
   const text = String(result.source);
-  const before = 'const SHIPPED_STYLES = join(import.meta.dir, "..", "styles");';
-  const after = 'const SHIPPED_STYLES=join(import.meta.dirname,"..","styles");';
-  if (before.length !== after.length || !text.includes(before)) throw new Error("scripts/crap.ts: the src/style.ts stand-in for import.meta.dir no longer matches");
+  const [before, after] = STAND_INS[file];
+  if (before.length !== after.length || !text.includes(before)) throw new Error("scripts/crap.ts: the " + file.slice(1) + " stand-in for import.meta.dir no longer matches");
   return { ...result, source: text.replace(before, after) };
 }`)}));
 `;
@@ -107,7 +116,8 @@ esac
   );
   const tests = run([process.execPath, "test", "--timeout", String(TEST_TIMEOUT_MS)], { NODE_V8_COVERAGE: join(work, "v8"), PATH: `${bin}:${process.env.PATH}` });
   console.error(tests.match(/^ *\d+ pass\n *\d+ fail$/m)?.[0].replace(/\s+/g, " ").trim() ?? "test counts not found");
-  run([process.execPath, "x", C8, "report", "--all", "--temp-directory", join(work, "v8"), "--reports-dir", join(work, "c8"), "--reporter=json", "--include", "src/**", "--include", "scripts/**"]);
+  // The V8 coverage of a whole test run is hundreds of megabytes: c8 runs out of Node's default heap on it.
+  run([process.execPath, "x", C8, "report", "--all", "--temp-directory", join(work, "v8"), "--reports-dir", join(work, "c8"), "--reporter=json", "--include", "src/**", "--include", "scripts/**"], { NODE_OPTIONS: `--max-old-space-size=${C8_HEAP_MB}` });
   return JSON.parse(readFileSync(join(work, "c8", "coverage-final.json"), "utf8")) as Coverage;
 }
 
