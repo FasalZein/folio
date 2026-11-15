@@ -178,7 +178,7 @@ function readNotes(node: ContainerDirective, slide: Draft, { markdown, reportOnS
   if (slide.hasNotes) reportOnSlide(slide, lineOf(node), `a second :::${NOTES} block: a slide has one`);
   checkNoAttributes(node, `:::${NOTES}`, (reason) => reportOnSlide(slide, lineOf(node), reason));
   // #57: the parser takes every later line, the next slide included, into an open notes block.
-  if (isLeftOpen(node, markdown)) reportOnSlide(slide, lineOf(node), `the :::${NOTES} block is not closed: a notes block ends with its own ${closingFence(node, markdown)} line`);
+  if (isOpenOnDeck(node, markdown)) reportOnSlide(slide, lineOf(node), `the :::${NOTES} block is not closed: a notes block ends with its own ${closingFence(node, markdown)} line`);
   slide.hasNotes = true;
   slide.notes = notesText(node, markdown);
 }
@@ -200,8 +200,8 @@ function readRegion(node: ContainerDirective, name: RegionName<SlideLayoutName>,
   const { markdown, reportOnSlide } = read;
   if (slide.regions.has(name)) reportOnSlide(slide, lineOf(node), `region "${name}" is filled twice`);
   checkNoAttributes(node, `region "${name}"`, (reason) => reportOnSlide(slide, lineOf(node), reason));
-  // #48, #57: a region is closed only by its own closing line, as a named block is (isLeftOpen).
-  if (isLeftOpen(node, markdown)) {
+  // #48, #57: a region is closed only by its own closing line, as a named block is (isOpenOnDeck).
+  if (isOpenOnDeck(node, markdown)) {
     // Its body holds the lines after the missing closing line, so it is not checked.
     reportOnSlide(slide, lineOf(node), `region "${name}" is not closed: a region ends with its own ${closingFence(node, markdown)} line`);
     slide.openRegions.add(name);
@@ -229,6 +229,16 @@ function checkRegionBody(node: ContainerDirective, name: RegionName<SlideLayoutN
 }
 
 type ReportOnSlide = (slide: Draft, line: number, reason: string) => void;
+
+/**
+ * Whether a region or notes block is left open (isLeftOpen), or holds a
+ * ::slide line (#71). A slide line inside the block means the parser took the
+ * next slide into it; when that slide has no block of its own, a later colon
+ * line closes the block and isLeftOpen alone sees a closed block.
+ */
+function isOpenOnDeck(node: ContainerDirective, markdown: string): boolean {
+  return isLeftOpen(node, markdown) || node.children.some((child) => child.type === "leafDirective" && child.name === SLIDE);
+}
 
 /** Reads a ::slide line: its layout and nothing else. */
 function startSlide(node: LeafDirective, number: number, report: ReportOnSlide): Draft {

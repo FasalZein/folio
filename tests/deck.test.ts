@@ -342,6 +342,22 @@ describe("deck", () => {
     });
   }
 
+  // #71: the next slide holds no block of its own, so the open block keeps its
+  // closing line search going past the next ::slide line and a later colon
+  // line closes it. Before the fix the build exited 0 with the next slide gone.
+  for (const [name, marker, reason] of [
+    ["open-notes-next-slide-plain", ":::notes", "the :::notes block is not closed: a notes block ends with its own ::: line"],
+    ["open-region-next-slide-plain", ":::statement", 'region "statement" is not closed: a region ends with its own ::: line'],
+  ] as const) {
+    test(`an open block that a later colon line closes after the next ::slide line fails on the open block's line only (${name})`, () => {
+      const source = fixtureSource(name);
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe(`folio: ${source}:${lineOf(name, marker)}: slide 1: ${reason}\n`);
+      expect(existsSync(join(workDir, name, name))).toBe(false);
+    });
+  }
+
   // #57: the one error is the missing closing line, not an empty region as well.
   test("an open region with no content fails only as not closed", () => {
     const source = fixtureSource("open-empty-region");
