@@ -3,8 +3,8 @@ import type { MarkdownBody, Place, PlaceBox } from "./components/definition";
 import type { Deck, Slide } from "./deck";
 import type { FrontMatter } from "./front-matter";
 import { BASE_CSS, componentCss, fontFaces, roleVariables, treeToHtml, typeRole } from "./render";
-import { regionsOf, STAGE, type GridBox, type Region, type TypeRoleName } from "./slide-layouts";
-import { ROLE_NAMES } from "./roles";
+import { regionsOf, STAGE, type GridBox, type Region } from "./slide-layouts";
+import { ROLE_NAMES, type TypeRoleName } from "./roles";
 import { bodySizePt, type Style } from "./style";
 
 // The HTML renderer of a deck (D13): each slide is one page of the document

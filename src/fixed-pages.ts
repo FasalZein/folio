@@ -1,6 +1,6 @@
 import { chromium, type Page } from "playwright";
 import { COVER_CLASS } from "./components/cover";
-import { CHART_ATTRIBUTE } from "./chart";
+import { CHART_ATTRIBUTE } from "./chart-text";
 import { DIAGRAM_ATTRIBUTE, DIAGRAM_LABEL_CLASS } from "./diagram";
 import { FIT_BOX_ATTRIBUTE } from "./flow-diagram";
 import { loadDocument } from "./offline-page";

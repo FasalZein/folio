@@ -1,6 +1,7 @@
 import type { Element, ElementContent } from "hast";
-import { CHART_ATTRIBUTE, MARK, takeawayParts, takeawayText } from "../chart";
+import { CHART_ATTRIBUTE, marksOutsideTakeaway, takeawayElement, takeawayText } from "../chart-text";
 import { defineComponent, type FieldProblem, type FieldValues, type WrittenNumber } from "./definition";
+import { mark } from "./mark";
 
 // Ticket #36: the ranked bar list (D16, D45, D68, D69, D74). A fenced data
 // block gives the rows (a label and a value each, the value by number or by
@@ -29,9 +30,6 @@ type RankedBarListFields = FieldValues<typeof SCHEMA>;
 /** One row of the list: its label and its value as written. */
 export type RankedRow = { readonly label: string; readonly value: WrittenNumber };
 
-// The layer rule check reads every string as CSS, and "mark" is a CSS colour name: the help text writes it through this constant (AGENTS.md).
-const MARK_NAME = "mark";
-
 /** D17: marks only in the takeaway (D77), and no value below 0: a pill cannot draw one. */
 function checkList(fields: RankedBarListFields): FieldProblem[] {
   const texts: { path: FieldProblem["path"]; text: string }[] = [
@@ -39,9 +37,7 @@ function checkList(fields: RankedBarListFields): FieldProblem[] {
     { path: ["total-caption"], text: fields["total-caption"] },
     ...fields.rows.map((row, i) => ({ path: ["rows", i, "label"] as FieldProblem["path"], text: row.label })),
   ];
-  const problems: FieldProblem[] = texts
-    .filter(({ text }) => new RegExp(MARK.source).test(text))
-    .map(({ path }) => ({ path, reason: `a :${MARK_NAME} is allowed only in the takeaway, where it draws the second part of the title; write these words without it` }));
+  const problems: FieldProblem[] = marksOutsideTakeaway(texts, "draws the second part of the title");
   fields.rows.forEach((row, i) => {
     if (row.value.value < 0) problems.push({ path: ["rows", i, "value"], reason: `${row.value.written} is below 0; a ranked bar list draws only values of 0 and more` });
   });
@@ -81,11 +77,7 @@ function renderRankedBarList(fields: RankedBarListFields): Element {
     // The chart attribute lets the diagram text and fit checks read the list (src/fixed-pages.ts DRAWN_ROOTS).
     properties: { className: ["ranked-bar-list"], [CHART_ATTRIBUTE]: "" },
     children: [
-      element(
-        "p",
-        "ranked-bar-list-takeaway",
-        takeawayParts(fields.takeaway).map(({ text: words, marked }) => (marked ? element("span", "mark", [text(words)]) : text(words))),
-      ),
+      takeawayElement("ranked-bar-list-takeaway", fields.takeaway),
       element("div", "ranked-bar-list-card", [
         element("p", "ranked-bar-list-total", [element("span", "ranked-bar-list-total-value", [text(fields.total)]), text(" "), element("span", "ranked-bar-list-total-caption", [text(fields["total-caption"])])]),
         element(
@@ -129,11 +121,11 @@ const RANKED_BAR_LIST_CSS = `
 
 export const rankedBarList = defineComponent({
   name: "ranked-bar-list",
-  purpose: `Shows values as a ranked list of bars with one big total above them and a required takeaway sentence (its second part may be marked with :${MARK_NAME}[words]).`,
+  purpose: `Shows values as a ranked list of bars with one big total above them and a required takeaway sentence (its second part may be marked with :${mark.name}[words]).`,
   form: "fenced",
   example: {
     fields: {
-      takeaway: `Chronic care brought the most visits, :${MARK_NAME}[14,900 of 48,200]`,
+      takeaway: `Chronic care brought the most visits, :${mark.name}[14,900 of 48,200]`,
       total: "48,200",
       "total-caption": "visits in total",
       rows: [
@@ -146,7 +138,7 @@ export const rankedBarList = defineComponent({
   schema: SCHEMA,
   variants: ["plain"],
   variantHelp: {
-    plain: `the takeaway is the title of the block, its :${MARK_NAME}[words] drawn as the title's second part; in the card the total comes first in the number role, its caption after it; then one row per value, largest first whatever the source order (equal values keep their order): the label, a pill whose length is the value's share of the largest, the value as written; the top row's pill takes the panel colour, the others the tile colour`,
+    plain: `the takeaway is the title of the block, its :${mark.name}[words] drawn as the title's second part; in the card the total comes first in the number role, its caption after it; then one row per value, largest first whatever the source order (equal values keep their order): the label, a pill whose length is the value's share of the largest, the value as written; the top row's pill takes the panel colour, the others the tile colour`,
   },
   check: checkList,
   // Until native charts (#45), plain lines.

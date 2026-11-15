@@ -67,6 +67,9 @@ export type RoleName = keyof typeof ROLES;
 
 export const ROLE_NAMES = Object.keys(ROLES) as RoleName[];
 
+/** The roles whose value is a type. On a slide each is scaled by the slide type scale (D73). */
+export type TypeRoleName = { [Name in RoleName]: (typeof ROLES)[Name] extends "type" ? Name : never }[RoleName];
+
 /** The fields of every type role value. */
 export const TYPE_FIELDS = ["family", "size", "weight", "line-height", "tracking"] as const;
 

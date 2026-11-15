@@ -1,6 +1,5 @@
 import type { Element, ElementContent } from "hast";
-import type { RoleName } from "./roles";
-import type { TypeRoleName } from "./slide-layouts";
+import type { RoleName, TypeRoleName } from "./roles";
 
 // Ticket #34 (D37, D66, D67): the diagram data of a flow diagram and its HTML
 // drawing. Pele places the nodes, lines and line labels (src/flow-placement.ts);

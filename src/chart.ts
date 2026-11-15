@@ -1,5 +1,6 @@
 import type { Element, ElementContent, Properties } from "hast";
 import * as echarts from "echarts";
+import { CHART_ATTRIBUTE, takeawayElement, takeawayText, withUnit } from "./chart-text";
 import type { PlaceBox, WrittenNumber } from "./components/definition";
 import type { RoleName } from "./roles";
 
@@ -32,45 +33,7 @@ export type BarChart = {
   readonly total?: { readonly value: string; readonly label: string } | undefined;
 };
 
-/** Marks the root element of every drawn chart. */
-export const CHART_ATTRIBUTE = "data-chart";
-
 const role = (name: RoleName) => `var(--${name})`;
-
-/**
- * D77, D78: the takeaway may mark words, `:mark[words]`; the chart block
- * draws them as the title's grey part (the mark component's styling). Only
- * the takeaway reads marks: src/components/bar-chart.ts fails one in any
- * other field. The words cannot hold a "]", as in a title.
- */
-export const MARK = /:mark\[([^\]]*)\]/g;
-
-/** The takeaway in parts, each plain or marked, in order. The ranked bar list (src/components/ranked-bar-list.ts) draws its takeaway with it too. */
-export function takeawayParts(takeaway: string): { text: string; marked: boolean }[] {
-  const parts: { text: string; marked: boolean }[] = [];
-  let from = 0;
-  for (const match of takeaway.matchAll(MARK)) {
-    if (match.index > from) parts.push({ text: takeaway.slice(from, match.index), marked: false });
-    parts.push({ text: match[1]!, marked: true });
-    from = match.index + match[0].length;
-  }
-  if (from < takeaway.length) parts.push({ text: takeaway.slice(from), marked: false });
-  return parts;
-}
-
-/** The takeaway as it prints: each mark's words in place. */
-export const takeawayText = (takeaway: string): string => takeaway.replace(MARK, "$1");
-
-/**
- * D84: a value as written, then its unit. A unit that starts with a letter
- * or a digit follows a space ("21 min", "21 2x": tight, a digit would join
- * the value into another number); one that starts with a symbol follows
- * tight ("86%"). The nested arcs print their values with it too.
- */
-export function withUnit(written: string, unit: string | undefined): string {
-  if (unit === undefined) return written;
-  return /^[\p{L}\p{N}]/u.test(unit) ? `${written} ${unit}` : `${written}${unit}`;
-}
 
 /** The value label of one bar: the value as written, then the unit. */
 const valueText = (series: BarSeries, index: number): string => withUnit(series.values[index]!.written, series.unit);
@@ -350,11 +313,7 @@ export function renderBarChartHtml(source: BarChart, place?: PlaceBox): Element 
     tagName: "figure",
     properties: { className: place === undefined ? ["bar-chart"] : ["bar-chart", PLACED_CLASS], [CHART_ATTRIBUTE]: "" },
     children: [
-      element(
-        "p",
-        "bar-chart-takeaway",
-        takeawayParts(chart.takeaway).map(({ text, marked }): ElementContent => (marked ? element("span", "mark", [{ type: "text", value: text }]) : { type: "text", value: text })),
-      ),
+      takeawayElement("bar-chart-takeaway", chart.takeaway),
       ...(tiles.length === 0 ? [] : [element("div", "bar-chart-tiles", tiles)]),
       element("div", "bar-chart-card", [...(unit === undefined ? [] : [paragraph("bar-chart-unit", unit)]), plotSvg(chart, plotSize(chart, place))]),
     ],

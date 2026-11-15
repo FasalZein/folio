@@ -8,7 +8,10 @@ import { rejectCovers } from "./components/cover";
 import { contents } from "./components/contents";
 import { findRawHtml } from "./raw-html";
 import { findAddressProblems } from "./source-addresses";
-import { isSlideLayoutName, regionsOf, SLIDE_LAYOUT_NAMES, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
+import { isSlideLayoutName, regionsOf, SLIDE_LAYOUT_NAMES, type RegionName, type SlideLayoutName } from "./slide-layouts";
+import type { TypeRoleName } from "./roles";
+import { barChart } from "./components/bar-chart";
+import { label } from "./components/label";
 
 // D19: a deck is its own file; each slide names a layout. The source forms
 // are ones the parser already reads (D16), so none can be taken for prose and
@@ -243,23 +246,20 @@ function reportRequired(draft: Draft, layout: SlideLayoutName, name: string, fil
   else report(draft, filled.line, `region "${name}" of layout "${layout}" is required and empty`);
 }
 
-/** The bar chart component and the label component: the only blocks a chart region takes (D81). */
-const BAR_CHART = "bar-chart";
-const LABEL = "label";
-
 /**
  * D81: the chart layout places one bar chart block in two columns, with an
  * optional label above it; any other block has no place there and would be
  * drawn over the chart. Runs after checkComponents, so blocks are components.
+ * The bar chart and the label are the only blocks a chart region takes.
  */
 function checkChartRegion(node: ContainerDirective, report: (line: number, reason: string) => void): void {
   let charts = 0;
   for (const child of node.children) {
     const name = child.type === "folioComponent" ? child.name : child.type;
-    if (name === BAR_CHART && ++charts > 1) report(lineOf(child), `region "${node.name}" holds a second bar chart: a chart slide holds one; put the next chart on its own chart slide`);
-    else if (name !== BAR_CHART && name !== LABEL) report(lineOf(child), `region "${node.name}" takes one bar chart and an optional label above it, not a ${name}`);
+    if (name === barChart.name && ++charts > 1) report(lineOf(child), `region "${node.name}" holds a second bar chart: a chart slide holds one; put the next chart on its own chart slide`);
+    else if (name !== barChart.name && name !== label.name) report(lineOf(child), `region "${node.name}" takes one bar chart and an optional label above it, not a ${name}`);
   }
-  if (charts === 0) report(lineOf(node), `region "${node.name}" holds no bar chart: write one ${BAR_CHART} block in it`);
+  if (charts === 0) report(lineOf(node), `region "${node.name}" holds no bar chart: write one ${barChart.name} block in it`);
 }
 
 /** Each contents block below node, on its line: a deck has no contents list. */
