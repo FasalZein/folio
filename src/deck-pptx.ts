@@ -324,7 +324,7 @@ function textBoxes(deck: Deck, layouts: ReadonlyMap<string, { placeholders: read
   return deck.slides.flatMap((slide) =>
     (slide.regions as FilledRegion<SlideLayoutName>[]).flatMap((region) => {
       if (!region.body.every((block) => block.type === "paragraph")) return [];
-      // A hard break is a line break in the prediction too ("\n" ends a line in pptx-ts/measure).
+      // A hard break is a line break in the prediction too ("\n" ends a line in src/text-fit.ts).
       const paragraphs = region.body.map((block) => paragraphRuns(block).map((run) => (run.lineBreakBefore ? "\n" : "") + run.text).join("")).filter((p) => p !== "");
       const placeholder = layouts.get(slide.layout)?.placeholders.find((p) => p.name === region.name);
       if (paragraphs.length === 0 || placeholder === undefined) return [];
