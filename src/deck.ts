@@ -93,6 +93,8 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
   // there, where Chrome may not; so a deck drops every soft hyphen, and neither
   // the slides nor the PowerPoint file break there. Line numbers stay the same.
   markdown = markdown.replaceAll(SOFT_HYPHEN, "");
+  // #72: a data file value reaches a slide as text too, so its soft hyphens go the same way.
+  if (data !== undefined) data = { ref: data.ref, values: withoutSoftHyphens(data.values) as DataFile["values"] };
   const tree = parseMarkdown(markdown);
   const rawHtml = findRawHtml(tree, file);
   // Images and link addresses anywhere in the deck, slide regions included.
@@ -111,6 +113,14 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
     throw new SourceCheckError(components.problems, [...components.references, ...structure], rawHtml);
   }
   return { slides };
+}
+
+/** A data file's values with every U+00AD dropped from the keys and the text, so a key still matches the source that names it (D87). */
+function withoutSoftHyphens(value: unknown): unknown {
+  if (typeof value === "string") return value.replaceAll(SOFT_HYPHEN, "");
+  if (Array.isArray(value)) return value.map(withoutSoftHyphens);
+  if (typeof value === "object" && value !== null) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key.replaceAll(SOFT_HYPHEN, ""), withoutSoftHyphens(item)]));
+  return value;
 }
 
 /** What parseDeck reads and collects while it walks the top-level blocks. */
