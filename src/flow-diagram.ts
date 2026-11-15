@@ -31,8 +31,8 @@ export type FlowNode = { readonly id: string; readonly kind: FlowNodeKind; reado
  */
 export type FlowLine = { readonly from: string; readonly to: string; readonly arrow: boolean; readonly points: readonly FlowPoint[] };
 
-/** A line label: the index of its line in FlowDiagram.lines, the centre of the label on the line, and its text. */
-export type FlowLabel = { readonly line: number; readonly centre: FlowPoint; readonly text: string };
+/** A line label: the index of its line in FlowDiagram.lines, the centre of the label on the line, the width of its text on one line (at labelUnits), and its text. */
+export type FlowLabel = { readonly line: number; readonly centre: FlowPoint; readonly width: number; readonly text: string };
 
 /**
  * A flow diagram (D67) in Pele's units: its size, the size of node text and
@@ -41,6 +41,8 @@ export type FlowLabel = { readonly line: number; readonly centre: FlowPoint; rea
  * region (D66), the text included, so every text keeps its place.
  */
 export type FlowDiagram = {
+  /** Who placed it: Pele (D66), or folio's column grid for a question chain (D89, src/flow-columns.ts). */
+  readonly layout: "pele" | "columns";
   readonly width: number;
   readonly height: number;
   readonly textUnits: number;
@@ -127,6 +129,8 @@ export const FLOW_DIAGRAM_CSS = `
 .flow-arrow { position: absolute; --flow-arrow-length: calc(4 * var(--flow-unit) + 2.2 * var(--line-weight)); width: var(--flow-arrow-length); height: calc(1.2 * var(--flow-arrow-length)); background: var(--flow-line); clip-path: polygon(0 0, 100% 50%, 0 100%); transform-origin: 100% 50%; transform: translate(-100%, -50%) rotate(var(--flow-arrow-turn)); }
 .flow-node { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 0; border-radius: var(--radius-card); font-family: var(--flow-text-role-family); font-weight: var(--flow-text-role-weight); letter-spacing: var(--flow-text-role-tracking); line-height: var(--flow-text-role-line-height); font-size: calc(var(--flow-text-units) * var(--flow-unit)); text-align: center; white-space: nowrap; }
 .flow-node span { display: block; }
+.flow-diagram[data-flow-layout="columns"] > .flow-stage { margin-left: 0; }
+.flow-diagram[data-flow-layout="columns"] .flow-node { align-items: flex-start; text-align: left; padding: 0 calc(19 * var(--flow-unit)); }
 .flow-label { position: absolute; margin: 0; transform: translate(-50%, -50%); padding: calc(0.15 * var(--label-size)) calc(0.7 * var(--label-size)); border-radius: var(--radius-chip); font-family: var(--label-family); font-weight: var(--label-weight); letter-spacing: var(--label-tracking); line-height: var(--label-line-height); font-size: var(--label-size); white-space: nowrap; }
 `;
 
@@ -222,7 +226,7 @@ export function renderFlowHtml(diagram: FlowDiagram, className: string): Element
   const role = FLOW_LOOK.nodeRole;
   const stage = element("div", { className: ["flow-stage"] }, [lines, ...arrows, ...flowTexts(diagram).map((text) => textElement(text, diagram))]);
   const style = `--flow-width: ${diagram.width}; --flow-height: ${diagram.height}; --flow-text-units: ${diagram.textUnits}; --flow-line: var(--${FLOW_LOOK.line}); --flow-text-role-size: var(--${role}-size); --flow-text-role-family: var(--${role}-family); --flow-text-role-weight: var(--${role}-weight); --flow-text-role-tracking: var(--${role}-tracking); --flow-text-role-line-height: var(--${role}-line-height);`;
-  const root = element("div", { className: ["flow-diagram", className], style }, [stage]);
+  const root = element("div", { className: ["flow-diagram", className], style, dataFlowLayout: diagram.layout }, [stage]);
   // dataDiagram is DIAGRAM_ATTRIBUTE (src/diagram.ts): the diagram text and fit checks (src/fixed-pages.ts) read it.
   return { ...root, properties: { ...root.properties, dataDiagram: "" } };
 }

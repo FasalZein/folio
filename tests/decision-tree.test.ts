@@ -66,14 +66,13 @@ const NODES = ["Pilot request", "Fits the roadmap?", "Budget this quarter?", "Pa
 
 describe("decision tree", () => {
   test(
-    "the decision tree of the spike builds in Gulf on a slide: all 7 node texts and all 4 line labels are in the PDF text, in reading order",
+    "the decision tree of the spike builds in Gulf on a page: all 7 node texts and all 4 line labels are in the PDF text, in reading order",
     async () => {
-      const source = fixtureSource("deck");
+      const source = fixtureSource("spike-page");
       const run = folio("build", source);
-      expect(run.stderr).toBe(`folio: ${source}:${lineOf("deck", "\`\`\`decision-tree")}: slide 1: region "statement": the PowerPoint file holds this decision-tree as plain text\n`);
+      expect(run.stderr).toBe("");
       expect(run.exitCode).toBe(0);
-      expect(existsSync(join(workDir, "deck", "deck.pptx"))).toBe(true);
-      const text = await pdfText(join(workDir, "deck", "deck.pdf"));
+      const text = await pdfText(join(workDir, "spike-page", "spike-page.pdf"));
       for (const node of NODES) expect(text).toContain(node);
       expect(count(text, "yes")).toBe(2);
       expect(count(text, "no")).toBe(2);
@@ -83,12 +82,57 @@ describe("decision tree", () => {
     BUILD_TIMEOUT_MS,
   );
 
+  /** The drawn nodes of the first flow diagram in a built HTML file: text, left and top of each box, in % of the diagram. */
+  function drawnNodes(html: string): { text: string; left: number; top: number; width: number; middle: number }[] {
+    return [...readFileSync(html, "utf8").matchAll(/<p class="flow-node" style="left: ([\d.]+)%; top: ([\d.]+)%; width: ([\d.]+)%; height: ([\d.]+)%;[^"]*"[^>]*>(.*?)<\/p>/g)].map((m) => ({ left: Number(m[1]), top: Number(m[2]), width: Number(m[3]), middle: Number(m[2]) + Number(m[4]) / 2, text: m[5]!.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() }));
+  }
+
   test(
-    "the drawn tree fills its slide region in width, to the nearest pixel of the page image",
+    "a question chain (D89) draws its questions down one column and each outcome in a column to the right, in rows of equal height",
     () => {
-      const source = fixtureSource("deck");
+      const source = fixtureSource("spike-page");
       expect(folio("build", source).exitCode).toBe(0);
-      const image = decodePng(join(workDir, "deck", "deck-page-1.png"));
+      const nodes = drawnNodes(join(workDir, "spike-page", "spike-page.html"));
+      const at = (text: string) => nodes.find((node) => node.text === text)!;
+      expect(nodes.map((node) => node.text)).toEqual(NODES);
+      // The spine: start, the two questions, the step and the last outcome share the left column.
+      const spine = ["Pilot request", "Fits the roadmap?", "Budget this quarter?", "Run a four-week pilot", "Review with sponsors"].map(at);
+      for (const node of spine) expect(node.left).toBe(0);
+      // Rows of equal height, the nodes centred in them.
+      for (const [i, node] of spine.entries()) expect(node.middle).toBeCloseTo(spine[0]!.middle + i * (spine[1]!.middle - spine[0]!.middle), 2);
+      // Each side outcome sits in the right column, on the row of its question.
+      for (const [outcome, question] of [["Park in backlog", "Fits the roadmap?"], ["Plan for next quarter", "Budget this quarter?"]] as const) {
+        expect(at(outcome).left).toBeGreaterThan(50);
+        expect(at(outcome).left + at(outcome).width).toBeCloseTo(100, 2);
+        expect(at(outcome).left).toBe(at("Park in backlog").left);
+        expect(at(outcome).middle).toBeCloseTo(at(question).middle, 2);
+      }
+      // Column ratios 1.25 / 0.5 / 1 (DESIGN.md "Diagram rules"): the right column is 1 / 2.75 of the diagram.
+      expect(at("Park in backlog").width).toBeCloseTo(100 / 2.75, 1);
+      expect(at("Fits the roadmap?").width).toBeCloseTo(125 / 2.75, 1);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a tree that is not a question chain keeps Pele's places: two questions that both continue sit side by side on one rank",
+    () => {
+      const source = fixtureSource("branching");
+      expect(folio("build", source).exitCode).toBe(0);
+      const nodes = drawnNodes(join(workDir, "branching", "branching.html"));
+      const at = (text: string) => nodes.find((node) => node.text === text)!;
+      expect(at("Budget this quarter?").middle).toBeCloseTo(at("Low risk?").middle, 2);
+      expect(at("Budget this quarter?").left).not.toBe(at("Low risk?").left);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "the drawn tree fills its slide region in width or in height, to the nearest pixel of the page image, centred in the other",
+    () => {
+      const source = fixtureSource("deck-branching");
+      expect(folio("build", source).exitCode).toBe(0);
+      const image = decodePng(join(workDir, "deck-branching", "deck-branching-page-1.png"));
       const scale = image.width / STAGE_WIDTH;
       const region = SLIDE_LAYOUTS.statement.regions.statement.box;
       const paper = rgbOf((JSON.parse(readFileSync(gulfStyle, "utf8")) as { roles: Record<string, string> }).roles.paper!);
@@ -100,12 +144,18 @@ describe("decision tree", () => {
           [minX, maxX, minY, maxY] = [Math.min(minX, x), Math.max(maxX, x), Math.min(minY, y), Math.max(maxY, y)];
         }
       }
-      // The tree is wider than its region's shape, so it takes the whole width and less than the height, centred.
-      expect(Math.abs(minX - region.x * scale)).toBeLessThanOrEqual(1);
-      expect(Math.abs(maxX + 1 - (region.x + region.width) * scale)).toBeLessThanOrEqual(1);
-      expect(minY).toBeGreaterThanOrEqual(Math.floor(region.y * scale));
-      expect(maxY + 1).toBeLessThanOrEqual(Math.ceil((region.y + region.height) * scale));
-      expect(Math.abs(minY - region.y * scale - ((region.y + region.height) * scale - maxY - 1))).toBeLessThanOrEqual(2);
+      // The region's edges in the page image, to the nearest pixel. The page image is scaled down from the PDF, so an edge can tint the pixel next to it: one pixel either way is the same edge.
+      const [left, right, top, bottom] = [region.x, region.x + region.width, region.y, region.y + region.height].map((v) => Math.round(v * scale)) as [number, number, number, number];
+      const fillsWidth = Math.abs(minX - left) <= 1 && Math.abs(maxX + 1 - right) <= 1;
+      const fillsHeight = Math.abs(minY - top) <= 1 && Math.abs(maxY + 1 - bottom) <= 1;
+      expect(fillsWidth || fillsHeight).toBe(true);
+      // Inside the region, and centred on the axis it does not fill.
+      expect(minX).toBeGreaterThanOrEqual(left - 1);
+      expect(maxX + 1).toBeLessThanOrEqual(right + 1);
+      expect(minY).toBeGreaterThanOrEqual(top - 1);
+      expect(maxY + 1).toBeLessThanOrEqual(bottom + 1);
+      expect(Math.abs(minX - left - (right - maxX - 1))).toBeLessThanOrEqual(2);
+      expect(Math.abs(minY - top - (bottom - maxY - 1))).toBeLessThanOrEqual(2);
     },
     BUILD_TIMEOUT_MS,
   );
@@ -160,7 +210,7 @@ describe("decision tree", () => {
       // Only the card role differs between the two styles, so the pixels that differ between the two page images are where the card is drawn.
       const builds = [gulfStyle, join(styleFixtures, "gulf-card", "style.json")].map((style, i) => {
         const source = join(workDir, `card-${i}.md`);
-        copyFileSync(join(fixtures, "deck.md"), source);
+        copyFileSync(join(fixtures, "deck-branching.md"), source);
         expect(folio("build", source, "--style", style).exitCode).toBe(0);
         const card = (JSON.parse(readFileSync(style, "utf8")) as { roles: Record<string, string> }).roles.card!;
         return { card, image: decodePng(join(workDir, `card-${i}`, `card-${i}-page-1.png`)) };
@@ -175,7 +225,7 @@ describe("decision tree", () => {
         differing++;
         for (const [i, { image }] of builds.entries()) counts[i]!.set(hex(image.rgba, at), (counts[i]!.get(hex(image.rgba, at)) ?? 0) + 1);
       }
-      // The three white nodes of the spike tree cover far more than 1% of the slide.
+      // The three white nodes of the branching tree cover far more than 1% of the slide.
       expect(differing).toBeGreaterThan((gulf.image.width * gulf.image.height) / 100);
       const commonest = (count: Map<string, number>) => [...count.entries()].sort((a, b) => b[1] - a[1])[0]![0];
       expect(commonest(counts[0]!)).toBe(gulf.card.toLowerCase());
@@ -199,7 +249,19 @@ describe("decision tree", () => {
   );
 
   // T5: the look of styles/gulf/DESIGN.md "Diagram rules" (D74), in a slide region, on a page and in the worst case (long node text, many nodes, a wide LR tree).
-  test("the decision tree in a Gulf slide region equals its stored reference image", () => expectReferenceImages("decision-tree/deck", "decision-tree-deck-gulf"), BUILD_TIMEOUT_MS);
+  test("a decision tree in a Gulf slide region equals its stored reference image", () => expectReferenceImages("decision-tree/deck-branching", "decision-tree-deck-gulf"), BUILD_TIMEOUT_MS);
+  test("the spike question chain on a Gulf page equals its stored reference image", () => expectReferenceImages("decision-tree/spike-page", "decision-tree-spike-page-gulf"), BUILD_TIMEOUT_MS);
+
+  test(
+    "the spike question chain in a statement slide region is too tall for the smallest type role and fails the diagram text check, located at its block (D66, D89)",
+    () => {
+      const source = fixtureSource("deck");
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toMatch(new RegExp(`^folio: build check "diagram text" failed: ${escape(source)}:${lineOf("deck", "\`\`\`decision-tree")}: component "decision-tree": text "[^"]+" is [\\d.]+ px, smaller than the smallest type role "label"`));
+    },
+    BUILD_TIMEOUT_MS,
+  );
   test("two decision trees on a Gulf report page equal their stored reference image", () => expectReferenceImages("decision-tree/report", "decision-tree-report-gulf"), BUILD_TIMEOUT_MS);
   test("the worst-case decision tree in Gulf equals its stored reference image", () => expectReferenceImages("decision-tree/worst-case", "decision-tree-worst-case-gulf"), BUILD_TIMEOUT_MS);
 

@@ -1,6 +1,7 @@
 import { DOMParser, type Element } from "@xmldom/xmldom";
 import { parse, PeleError, render, type FlowchartModel } from "pele";
 import { FolioError } from "./errors";
+import { placeQuestionChain } from "./flow-columns";
 import type { FlowDiagram, FlowLabel, FlowLine, FlowNode, FlowNodeKind, FlowPoint } from "./flow-diagram";
 
 // Ticket #34 (D37, D66, D67): Pele places a flow diagram; folio draws it.
@@ -69,7 +70,9 @@ export function placeFlow(source: string): Placement {
   if (model.type !== "flowchart") return { ok: false, problem: { line: 1, reason: `the flow source must be a flowchart ("flowchart LR" or "flowchart TD" on its first line); Pele reads it as ${model.mermaidType}` } };
   diagramCount += 1;
   const svg = render(model, { idPrefix: `folio-flow-${diagramCount}-`, fontSize: PELE_TEXT_UNITS, padding: NO_PADDING }).svg;
-  return readPlacement(model, svg, source);
+  const placed = readPlacement(model, svg, source);
+  // D89: a question chain takes folio's column grid; any other tree keeps Pele's places (D66).
+  return placed.ok ? { ok: true, diagram: placeQuestionChain(placed.diagram) ?? placed.diagram } : placed;
 }
 
 /** Pele's message without its own line header and snippet: the last line says what it expected. */
@@ -246,10 +249,20 @@ export function readPlacement(model: FlowchartModel, svg: string, source: string
     if (labelGroup === undefined) throw new PeleShapeError(`no <g class="pele-edge-label" data-id="${edge.id ?? ""}"> for the label "${edge.text}"`);
     const rect = child(labelGroup, (e) => e.tagName === "rect", "label <rect>");
     const text = child(labelGroup, (e) => e.tagName === "text", "label <text>");
-    labels.push({ line: i, centre: { x: number(rect, "x") + number(rect, "width") / 2, y: number(rect, "y") + number(rect, "height") / 2 }, text: textLines(text).join(" ") });
+    labels.push({ line: i, centre: { x: number(rect, "x") + number(rect, "width") / 2, y: number(rect, "y") + number(rect, "height") / 2 }, width: oneLineWidth(number(rect, "width"), textLines(text)), text: textLines(text).join(" ") });
   });
   const labelUnits = labelLayer === undefined ? textUnits : number(labelLayer, "font-size");
-  return { ok: true, diagram: { width: box[2]!, height: box[3]!, textUnits, labelUnits, nodes, lines, labels } };
+  return { ok: true, diagram: { layout: "pele", width: box[2]!, height: box[3]!, textUnits, labelUnits, nodes, lines, labels } };
+}
+
+/**
+ * The width of a label's text on one line, as folio draws it (a pill never
+ * wraps): Pele's label width, scaled up by characters when Pele wrapped the
+ * text over more lines.
+ */
+function oneLineWidth(placedWidth: number, lines: readonly string[]): number {
+  const longest = Math.max(1, ...lines.map((line) => line.length));
+  return (placedWidth * lines.join(" ").length) / longest;
 }
 
 function parseSvg(svg: string): Element {
