@@ -2,6 +2,7 @@ import { chromium, type Page } from "playwright";
 import { COVER_CLASS } from "./components/cover";
 import { CHART_ATTRIBUTE } from "./chart";
 import { DIAGRAM_ATTRIBUTE, DIAGRAM_LABEL_CLASS } from "./diagram";
+import { FIT_BOX_ATTRIBUTE } from "./flow-diagram";
 import { loadDocument } from "./offline-page";
 import { ROLES } from "./roles";
 import type { DocumentType } from "./document-types";
@@ -314,7 +315,8 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
  * text's box is its closest ancestor that is not an inline box; a word with
  * no break point (such as "1,248,200") runs past the box's content edge. The
  * text keeps its role size: the check reports and does not shrink. The text
- * of drawn diagrams and charts is measureDiagramFit's. A box that grows to
+ * of drawn diagrams and charts is measureDiagramFit's, except the text of a
+ * flow diagram node, which is checked against its node (FIT_BOX_ATTRIBUTE). A box that grows to
  * fit its text (a flex item with min-width auto, such as a plain stat) holds
  * it, and passes the page content edge instead: measureFixedPages finds that
  * on fixed pages; in a flow document (flow true) this function compares the
@@ -324,7 +326,7 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
 async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit, "file">[]> {
   // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
   return page.evaluate(
-    ({ drawn, componentAttribute, lineAttribute, flow, cover }) => {
+    ({ drawn, componentAttribute, lineAttribute, flow, cover, fitBoxAttribute }) => {
       type Rect = { left: number; right: number; width: number };
       type El = { nodeType: number; tagName: string; textContent: string | null; childNodes: Iterable<El>; parentElement: El | null; getAttribute(name: string): string | null; closest(selector: string): El | null; getBoundingClientRect(): Rect };
       const { document, getComputedStyle } = globalThis as unknown as {
@@ -342,10 +344,12 @@ async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit,
       // One margin problem per owner: when one value passes the margin, the texts after it in its row do too.
       const pastMargin = new Set<El>();
       for (const el of document.querySelectorAll(`[${componentAttribute}], [${componentAttribute}] *, td, th, td *, th *`)) {
-        if (el.closest(drawn) !== null || el.closest("svg") !== null || ["SCRIPT", "STYLE"].includes(el.tagName)) continue;
+        // A drawn diagram's text is measureDiagramFit's, except the text of a box marked as its fit box (a flow diagram node): that text is checked against its box here.
+        const fitBox = el.closest(drawn) === null ? null : el.closest(`[${fitBoxAttribute}]`);
+        if ((el.closest(drawn) !== null && fitBox === null) || el.closest("svg") !== null || ["SCRIPT", "STYLE"].includes(el.tagName)) continue;
         // The closest box that holds the text's lines: an inline element is part of its parent's line.
-        let box: El = el;
-        while (["inline", "contents"].includes(getComputedStyle(box).display) && box.parentElement !== null) box = box.parentElement;
+        let box: El = fitBox ?? el;
+        while (fitBox === null && ["inline", "contents"].includes(getComputedStyle(box).display) && box.parentElement !== null) box = box.parentElement;
         const style = getComputedStyle(box);
         const edges = box.getBoundingClientRect();
         const start = edges.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
@@ -373,7 +377,7 @@ async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit,
       }
       return found;
     },
-    { drawn: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, flow, cover: COVER_ROOTS },
+    { drawn: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, flow, cover: COVER_ROOTS, fitBoxAttribute: FIT_BOX_ATTRIBUTE },
   );
   // Stryker restore all
 }

@@ -91,9 +91,19 @@ const FLOW_LOOK: {
   line: "ink",
 };
 
-/** The arrowhead in the diagram's units: Pele's own size, 8 long and 6.72 wide. */
-const ARROW_LENGTH = 8;
-const ARROW_HALF_WIDTH = 3.36;
+// DESIGN.md "Diagram rules" gives the line details in px of the approved
+// page. Pele places the tree with node text at the heading role's print size
+// in px (src/flow-placement.ts, fontSize 24), so one diagram unit is one px
+// where the node text has its role size, and these lengths scale with the
+// drawing.
+/** The line starts this far from its source node. */
+const LINE_START_GAP = 6;
+/**
+ * The line stops this far before the arrow tip, inside the arrowhead (4 units
+ * plus 2.2 line weights long), so its square end does not show beside the
+ * point of the arrowhead.
+ */
+const LINE_TUCK = 4;
 
 /**
  * The flow diagram's styling, in roles only (D14). The diagram fills its
@@ -114,53 +124,85 @@ export const FLOW_DIAGRAM_CSS = `
 [data-region] > .flow-diagram > .flow-stage { --flow-unit: min(100cqw / var(--flow-width), 100cqh / var(--flow-height)); margin: 0 auto; top: calc((100cqh - var(--flow-height) * var(--flow-unit)) / 2); }
 .flow-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .flow-lines path { fill: none; stroke: var(--flow-line); stroke-width: var(--line-weight); vector-effect: non-scaling-stroke; }
-.flow-lines path.flow-arrow { fill: var(--flow-line); stroke: none; }
+.flow-arrow { position: absolute; --flow-arrow-length: calc(4 * var(--flow-unit) + 2.2 * var(--line-weight)); width: var(--flow-arrow-length); height: calc(1.2 * var(--flow-arrow-length)); background: var(--flow-line); clip-path: polygon(0 0, 100% 50%, 0 100%); transform-origin: 100% 50%; transform: translate(-100%, -50%) rotate(var(--flow-arrow-turn)); }
 .flow-node { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 0; border-radius: var(--radius-card); font-family: var(--flow-text-role-family); font-weight: var(--flow-text-role-weight); letter-spacing: var(--flow-text-role-tracking); line-height: var(--flow-text-role-line-height); font-size: calc(var(--flow-text-units) * var(--flow-unit)); text-align: center; white-space: nowrap; }
 .flow-node span { display: block; }
-.flow-label { position: absolute; margin: 0; transform: translate(-50%, -50%); padding: 0 calc(6 * var(--flow-unit)); border-radius: var(--radius-chip); font-family: var(--label-family); font-weight: var(--label-weight); letter-spacing: var(--label-tracking); line-height: var(--label-line-height); font-size: calc(var(--flow-label-units) * var(--flow-unit)); white-space: nowrap; }
+.flow-label { position: absolute; margin: 0; transform: translate(-50%, -50%); padding: calc(0.15 * var(--label-size)) calc(0.7 * var(--label-size)); border-radius: var(--radius-chip); font-family: var(--label-family); font-weight: var(--label-weight); letter-spacing: var(--label-tracking); line-height: var(--label-line-height); font-size: var(--label-size); white-space: nowrap; }
 `;
 
 const percent = (value: number, of: number) => `${((value / of) * 100).toFixed(4)}%`;
 const round = (value: number) => Number(value.toFixed(2));
 
-/** The unit vector of a line's last segment, towards its end. */
-function lastDirection(points: readonly FlowPoint[]): FlowPoint {
-  const tip = points.at(-1)!;
-  const from = points.at(-2)!;
-  const length = Math.hypot(tip.x - from.x, tip.y - from.y) || 1;
-  return { x: (tip.x - from.x) / length, y: (tip.y - from.y) / length };
+/** The unit vector from one point towards another. */
+function direction(from: FlowPoint, to: FlowPoint): FlowPoint {
+  const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+  return { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
 }
 
-/** The filled triangle at the end of a line: its tip on the last point, along the last segment. */
-function arrowPath(points: readonly FlowPoint[]): string {
-  const tip = points.at(-1)!;
-  const u = lastDirection(points);
-  const bx = tip.x - u.x * ARROW_LENGTH;
-  const by = tip.y - u.y * ARROW_LENGTH;
-  return `M${round(tip.x)},${round(tip.y)}L${round(bx - u.y * ARROW_HALF_WIDTH)},${round(by + u.x * ARROW_HALF_WIDTH)}L${round(bx + u.y * ARROW_HALF_WIDTH)},${round(by - u.x * ARROW_HALF_WIDTH)}Z`;
-}
+const along = (point: FlowPoint, u: FlowPoint, by: number): FlowPoint => ({ x: point.x + u.x * by, y: point.y + u.y * by });
 
-/** A line's path; with an arrowhead it ends inside the arrowhead, so the line does not run past the tip. */
-function linePath(line: FlowLine): string {
+/**
+ * The drawn points of a line (DESIGN.md "Diagram rules"): it starts
+ * LINE_START_GAP from its source node; the last point stays the arrow tip.
+ * A first segment shorter than the gap keeps its start.
+ */
+function drawnPoints(line: FlowLine): FlowPoint[] {
   const points = [...line.points];
-  if (line.arrow) {
+  const [first, second] = points;
+  if (first !== undefined && second !== undefined && Math.hypot(second.x - first.x, second.y - first.y) > LINE_START_GAP) points[0] = along(first, direction(first, second), LINE_START_GAP);
+  return points;
+}
+
+/**
+ * Where a line's label pill sits (DESIGN.md "Diagram rules": a filled pill
+ * chip on the middle of the line): the middle of the line's longest drawn
+ * segment. On a straight line that is the middle of the line; on an elbow
+ * line it keeps the pill off the bends, where Pele puts it.
+ */
+export function lineMiddle(line: FlowLine): FlowPoint {
+  const points = drawnPoints(line);
+  let best = { at: points[0]!, length: -1 };
+  for (const [i, point] of points.slice(1).entries()) {
+    const from = points[i]!;
+    const length = Math.hypot(point.x - from.x, point.y - from.y);
+    if (length > best.length) best = { at: { x: (from.x + point.x) / 2, y: (from.y + point.y) / 2 }, length };
+  }
+  return best.at;
+}
+
+/** A line's path; with an arrowhead it ends LINE_TUCK before the tip, inside the arrowhead. */
+function linePath(line: FlowLine): string {
+  const points = drawnPoints(line);
+  if (line.arrow && points.length > 1) {
     const tip = points.at(-1)!;
-    const u = lastDirection(points);
-    points[points.length - 1] = { x: tip.x - (u.x * ARROW_LENGTH) / 2, y: tip.y - (u.y * ARROW_LENGTH) / 2 };
+    points[points.length - 1] = along(tip, direction(tip, points.at(-2)!), LINE_TUCK);
   }
   return points.map((point, i) => `${i === 0 ? "M" : "L"}${round(point.x)},${round(point.y)}`).join("");
 }
 
+/** The turn of an arrowhead that points along the last segment of its line, in degrees from pointing right. */
+function arrowTurn(points: readonly FlowPoint[]): number {
+  const u = direction(points.at(-2)!, points.at(-1)!);
+  return round((Math.atan2(u.y, u.x) * 180) / Math.PI);
+}
+
 const element = (tagName: string, properties: Element["properties"], children: ElementContent[] = []): Element => ({ type: "element", tagName, properties, children });
+
+/**
+ * The attribute of a box that holds its text in a drawn diagram: the box fit
+ * check (src/fixed-pages.ts measureBoxFit) fails the build when a text runs
+ * past it.
+ */
+export const FIT_BOX_ATTRIBUTE = "data-fit-box";
 
 function textElement(text: FlowText, diagram: FlowDiagram): Element {
   if (text.kind === "node") {
     const { box, kind, lines } = text.node;
     const look = FLOW_LOOK.node[kind];
     const style = `left: ${percent(box.x, diagram.width)}; top: ${percent(box.y, diagram.height)}; width: ${percent(box.width, diagram.width)}; height: ${percent(box.height, diagram.height)}; background: var(--${look.fill}); color: var(--${look.text});`;
-    return element("p", { className: ["flow-node"], style, dataFlowKind: kind }, lines.map((line) => element("span", {}, [{ type: "text", value: line }])));
+    return element("p", { className: ["flow-node"], style, dataFlowKind: kind, dataFitBox: "" }, lines.map((line) => element("span", {}, [{ type: "text", value: line }])));
   }
-  const { centre } = text.label;
+  const centre = lineMiddle(diagram.lines[text.label.line]!);
   const style = `left: ${percent(centre.x, diagram.width)}; top: ${percent(centre.y, diagram.height)}; background: var(--${FLOW_LOOK.label.fill}); color: var(--${FLOW_LOOK.label.text});`;
   return element("p", { className: ["flow-label"], style }, [{ type: "text", value: text.label.text }]);
 }
@@ -171,13 +213,15 @@ function textElement(text: FlowText, diagram: FlowDiagram): Element {
  * at its place, as a percentage of the diagram, so the drawing scales as one.
  */
 export function renderFlowHtml(diagram: FlowDiagram, className: string): Element {
-  const lines = element("svg", { className: ["flow-lines"], viewBox: `0 0 ${diagram.width} ${diagram.height}`, preserveAspectRatio: "none", ariaHidden: "true" }, diagram.lines.flatMap((line) => [
-    element("path", { d: linePath(line) }),
-    ...(line.arrow ? [element("path", { className: ["flow-arrow"], d: arrowPath(line.points) })] : []),
-  ]));
+  const lines = element("svg", { className: ["flow-lines"], viewBox: `0 0 ${diagram.width} ${diagram.height}`, preserveAspectRatio: "none", ariaHidden: "true" }, diagram.lines.map((line) => element("path", { d: linePath(line) })));
+  // The arrowheads are boxes on the stage, not SVG: their size is in px of the line weight role, which the SVG's units cannot hold.
+  const arrows = diagram.lines.filter((line) => line.arrow && line.points.length > 1).map((line) => {
+    const tip = line.points.at(-1)!;
+    return element("span", { className: ["flow-arrow"], ariaHidden: "true", style: `left: ${percent(tip.x, diagram.width)}; top: ${percent(tip.y, diagram.height)}; --flow-arrow-turn: ${arrowTurn(line.points)}deg;` });
+  });
   const role = FLOW_LOOK.nodeRole;
-  const stage = element("div", { className: ["flow-stage"] }, [lines, ...flowTexts(diagram).map((text) => textElement(text, diagram))]);
-  const style = `--flow-width: ${diagram.width}; --flow-height: ${diagram.height}; --flow-text-units: ${diagram.textUnits}; --flow-label-units: ${diagram.labelUnits}; --flow-line: var(--${FLOW_LOOK.line}); --flow-text-role-size: var(--${role}-size); --flow-text-role-family: var(--${role}-family); --flow-text-role-weight: var(--${role}-weight); --flow-text-role-tracking: var(--${role}-tracking); --flow-text-role-line-height: var(--${role}-line-height);`;
+  const stage = element("div", { className: ["flow-stage"] }, [lines, ...arrows, ...flowTexts(diagram).map((text) => textElement(text, diagram))]);
+  const style = `--flow-width: ${diagram.width}; --flow-height: ${diagram.height}; --flow-text-units: ${diagram.textUnits}; --flow-line: var(--${FLOW_LOOK.line}); --flow-text-role-size: var(--${role}-size); --flow-text-role-family: var(--${role}-family); --flow-text-role-weight: var(--${role}-weight); --flow-text-role-tracking: var(--${role}-tracking); --flow-text-role-line-height: var(--${role}-line-height);`;
   const root = element("div", { className: ["flow-diagram", className], style }, [stage]);
   // dataDiagram is DIAGRAM_ATTRIBUTE (src/diagram.ts): the diagram text and fit checks (src/fixed-pages.ts) read it.
   return { ...root, properties: { ...root.properties, dataDiagram: "" } };

@@ -11,11 +11,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
 import { SLIDE_LAYOUTS } from "../src/slide-layouts";
-import { decodePng } from "./reference-image";
+import { decodePng, expectReferenceImages } from "./reference-image";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "decision-tree");
 const gulfStyle = join(import.meta.dir, "..", "styles", "gulf", "style.json");
+const styleFixtures = join(import.meta.dir, "fixtures", "styles");
 
 const BUILD_TIMEOUT_MS = 60_000;
 /** The slide stage width (D13); a deck page image is this stage, scaled. */
@@ -152,6 +153,55 @@ describe("decision tree", () => {
       BUILD_TIMEOUT_MS,
     );
   }
+
+  test(
+    "the node fill in the page image is the style's card value: a style with another card value gives another node fill",
+    () => {
+      // Only the card role differs between the two styles, so the pixels that differ between the two page images are where the card is drawn.
+      const builds = [gulfStyle, join(styleFixtures, "gulf-card", "style.json")].map((style, i) => {
+        const source = join(workDir, `card-${i}.md`);
+        copyFileSync(join(fixtures, "deck.md"), source);
+        expect(folio("build", source, "--style", style).exitCode).toBe(0);
+        const card = (JSON.parse(readFileSync(style, "utf8")) as { roles: Record<string, string> }).roles.card!;
+        return { card, image: decodePng(join(workDir, `card-${i}`, `card-${i}-page-1.png`)) };
+      });
+      const [gulf, other] = builds as [(typeof builds)[0], (typeof builds)[0]];
+      expect(other.card).not.toBe(gulf.card);
+      const hex = (rgba: Buffer, at: number) => "#" + [0, 1, 2].map((c) => rgba[at + c]!.toString(16).padStart(2, "0")).join("");
+      const counts = [new Map<string, number>(), new Map<string, number>()];
+      let differing = 0;
+      for (let at = 0; at < gulf.image.rgba.length; at += 4) {
+        if (gulf.image.rgba.readUInt32BE(at) === other.image.rgba.readUInt32BE(at)) continue;
+        differing++;
+        for (const [i, { image }] of builds.entries()) counts[i]!.set(hex(image.rgba, at), (counts[i]!.get(hex(image.rgba, at)) ?? 0) + 1);
+      }
+      // The three white nodes of the spike tree cover far more than 1% of the slide.
+      expect(differing).toBeGreaterThan((gulf.image.width * gulf.image.height) / 100);
+      const commonest = (count: Map<string, number>) => [...count.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+      expect(commonest(counts[0]!)).toBe(gulf.card.toLowerCase());
+      expect(commonest(counts[1]!)).toBe(other.card.toLowerCase());
+    },
+    2 * BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "node text that runs past its own node fails the overflow check, located at its block (#60 box fit)",
+    () => {
+      // The fixture style keeps Gulf but tracks the heading role wide; Pele sized the nodes for untracked text.
+      const source = join(workDir, "report-wide-heading.md");
+      copyFileSync(join(fixtures, "report.md"), source);
+      const run = folio("build", source, "--style", join(styleFixtures, "gulf-wide-heading", "style.json"));
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toMatch(new RegExp(`^folio: build check "overflow" failed: ${escape(source)}:${lineOf("report", "\`\`\`decision-tree")}: component "decision-tree": text "Fits the roadmap\\?" runs [\\d.]+ mm past the padding of its box`, "m"));
+      expect(existsSync(join(workDir, "report-wide-heading"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  // T5: the look of styles/gulf/DESIGN.md "Diagram rules" (D74), in a slide region, on a page and in the worst case (long node text, many nodes, a wide LR tree).
+  test("the decision tree in a Gulf slide region equals its stored reference image", () => expectReferenceImages("decision-tree/deck", "decision-tree-deck-gulf"), BUILD_TIMEOUT_MS);
+  test("two decision trees on a Gulf report page equal their stored reference image", () => expectReferenceImages("decision-tree/report", "decision-tree-report-gulf"), BUILD_TIMEOUT_MS);
+  test("the worst-case decision tree in Gulf equals its stored reference image", () => expectReferenceImages("decision-tree/worst-case", "decision-tree-worst-case-gulf"), BUILD_TIMEOUT_MS);
 
   test("folio describe documents the decision tree: its flow field, the rules of the source and an example", () => {
     const run = folio("describe", "decision-tree");

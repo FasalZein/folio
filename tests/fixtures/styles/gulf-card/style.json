@@ -1,0 +1,103 @@
+{
+  "name": "Gulf with another card value (test fixture)",
+  "fonts": [
+    {
+      "family": "Hanken Grotesk",
+      "file": "../../../../styles/gulf/fonts/HankenGrotesk[wght].ttf",
+      "weight": "100 900",
+      "style": "normal"
+    },
+    {
+      "family": "Hanken Grotesk",
+      "file": "../../../../styles/gulf/fonts/HankenGrotesk-Italic[wght].ttf",
+      "weight": "100 900",
+      "style": "italic"
+    }
+  ],
+  "variants": {
+    "stat-row": "tiles",
+    "label": "bracket",
+    "mark": "grey-part"
+  },
+  "roles": {
+    "paper": "#f3f4f5",
+    "ink": "#172024",
+    "muted": "#59646a",
+    "line": "#d6dddd",
+    "card": "#e3ecf7",
+    "tile": "#b4e4dc",
+    "panel": "#0d4f5b",
+    "panel-ink": "#ffffff",
+    "panel-muted": "#a7ccd1",
+    "accent": "#0d5c6b",
+    "status-positive": "#1d7044",
+    "status-caution": "#93600a",
+    "status-negative": "#b02a20",
+    "status-neutral": "#626970",
+    "evidence-verified": "#1d7044",
+    "evidence-stated": "#285a8c",
+    "evidence-inferred": "#93600a",
+    "evidence-unknown": "#626970",
+    "evidence-contradicted": "#b02a20",
+    "display": {
+      "family": "Hanken Grotesk",
+      "size": "4.5rem",
+      "weight": 400,
+      "line-height": 1,
+      "tracking": "-0.03em"
+    },
+    "title": {
+      "family": "Hanken Grotesk",
+      "size": "2.75rem",
+      "weight": 400,
+      "line-height": 1.06,
+      "tracking": "-0.03em"
+    },
+    "heading": {
+      "family": "Hanken Grotesk",
+      "size": "1.5rem",
+      "weight": 500,
+      "line-height": 1.2,
+      "tracking": "-0.015em"
+    },
+    "body": {
+      "family": "Hanken Grotesk",
+      "size": "9.5pt",
+      "weight": 400,
+      "line-height": 1.5,
+      "tracking": "0"
+    },
+    "label": {
+      "family": "Hanken Grotesk",
+      "size": "0.8125rem",
+      "weight": 650,
+      "line-height": 1.3,
+      "tracking": "0"
+    },
+    "number": {
+      "family": "Hanken Grotesk",
+      "size": "4rem",
+      "weight": 400,
+      "line-height": 1,
+      "tracking": "-0.03em"
+    },
+    "slide-type-scale": 1.5,
+    "space-1": "0.25rem",
+    "space-2": "0.5rem",
+    "space-3": "0.75rem",
+    "space-4": "1rem",
+    "space-5": "1.5rem",
+    "space-6": "2rem",
+    "space-7": "3rem",
+    "space-8": "4rem",
+    "radius-card": "20px",
+    "radius-chip": "999px",
+    "line-weight": "2px",
+    "grid-columns": 12,
+    "grid-gutter": "1.5rem",
+    "page-margin-top": "14mm",
+    "page-margin-right": "14mm",
+    "page-margin-bottom": "16mm",
+    "page-margin-left": "14mm"
+  }
+}
