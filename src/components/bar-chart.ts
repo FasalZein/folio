@@ -1,5 +1,5 @@
 import { BAR_CHART_CSS, barChartTexts, renderBarChartHtml, type BarChart } from "../chart";
-import { marksOutsideTakeaway } from "../chart-text";
+import { takeawayMarkProblems } from "../chart-text";
 import { defineComponent, type FieldProblem, type FieldValues } from "./definition";
 import { mark } from "./mark";
 
@@ -38,7 +38,7 @@ function markProblems(fields: BarChartFields): FieldProblem[] {
     ]),
     ...(["highlight", "highlight-label", "total", "total-label"] as const).map((key) => ({ path: [key] as FieldProblem["path"], text: fields[key] })),
   ];
-  return marksOutsideTakeaway(texts, "draws the second part of the title");
+  return takeawayMarkProblems(fields.takeaway, texts, "draws the second part of the title");
 }
 
 /** D17: the rules across fields: one value per category, distinct categories, a highlight that is a category, a total with its label, a highlight label with its highlight, marks only in the takeaway. */

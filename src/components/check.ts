@@ -55,7 +55,7 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
  * optional decimals; no unit. D82: commas may group the whole digits in
  * threes ("1,250,000"), with one to three digits before the first comma.
  */
-const NUMBER = /^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
+export const NUMBER = /^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
 
 /** Digits and commas with an optional minus and decimals: a number whose commas are misplaced, for its own reason (D82). */
 const LOOSE_NUMBER = /^-?[\d,]*\d[\d,]*(\.\d+)?$/;
