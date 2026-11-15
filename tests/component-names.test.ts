@@ -64,11 +64,12 @@ afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
-/** The source with each renamed component's tag renamed: fenced blocks, named blocks and inline components. */
+/** The source with each renamed component's tag renamed: fenced blocks, named blocks and inline components. A
+ * named block without attributes is renamed only inside a region (four colons or more), because a slide region (:::timeline) may share a component's name. */
 function renamedSource(markdown: string): string {
   let text = markdown;
   for (const { name } of RENAMED) {
-    text = text.replaceAll(`\`\`\`${name}\n`, `\`\`\`${name}${SUFFIX}\n`).replaceAll(`:::${name}{`, `:::${name}${SUFFIX}{`).replaceAll(`:${name}[`, `:${name}${SUFFIX}[`);
+    text = text.replaceAll(`\`\`\`${name}\n`, `\`\`\`${name}${SUFFIX}\n`).replaceAll(`:::${name}{`, `:::${name}${SUFFIX}{`).replaceAll(`::::${name}\n`, `::::${name}${SUFFIX}\n`).replaceAll(`:${name}[`, `:${name}${SUFFIX}[`);
   }
   return text;
 }
