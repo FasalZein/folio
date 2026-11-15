@@ -240,23 +240,30 @@ function withNoAutofit(xml: string, part: string): string {
  * pptx-ts always writes a blank layout named DEFAULT (its own docs say it
  * cannot be removed). No slide uses it; it is removed so the master holds one
  * layout per slide layout in use (D41): the part, its relationships, its
- * content type and its entry in the master.
+ * content type and its entry in the master. #80: a miss fails the build.
  */
 function removeDefaultLayout(pkg: Record<string, Uint8Array>): void {
   const text = (part: string) => strFromU8(pkg[part]!);
   const layout = Object.keys(pkg).find((part) => /^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(part) && text(part).includes('<p:cSld name="DEFAULT"'));
-  if (layout === undefined) return;
+  if (layout === undefined) throw new FolioError("expected the blank layout DEFAULT from pptx-ts, found none");
   const file = layout.slice(layout.lastIndexOf("/") + 1);
+  // The masters that list the layout, found before any part is removed: a master that still lists a removed layout is an invalid package.
+  const masters = Object.keys(pkg)
+    .filter((name) => /^ppt\/slideMasters\/slideMaster\d+\.xml$/.test(name))
+    .flatMap((part) => {
+      const relsPart = part.replace("slideMasters/", "slideMasters/_rels/") + ".rels";
+      const rels = pkg[relsPart] === undefined ? "" : text(relsPart);
+      const id = rels.match(new RegExp(`<Relationship Id="([^"]+)"[^>]*Target="\\.\\./slideLayouts/${file}"[^>]*/>`))?.[1];
+      const entry = new RegExp(`<p:sldLayoutId [^>]*r:id="${id}"/>`);
+      return id !== undefined && entry.test(text(part)) ? [{ part, relsPart, rels, id, entry }] : [];
+    });
+  if (masters.length === 0) throw new FolioError(`${layout}: expected a slide master that lists it from pptx-ts, found none`);
   delete pkg[layout];
   delete pkg[`ppt/slideLayouts/_rels/${file}.rels`];
   pkg["[Content_Types].xml"] = strToU8(text("[Content_Types].xml").replace(new RegExp(`<Override PartName="/ppt/slideLayouts/${file}"[^>]*/>`), ""));
-  for (const part of Object.keys(pkg).filter((name) => /^ppt\/slideMasters\/slideMaster\d+\.xml$/.test(name))) {
-    const relsPart = part.replace("slideMasters/", "slideMasters/_rels/") + ".rels";
-    const rels = text(relsPart);
-    const id = rels.match(new RegExp(`<Relationship Id="([^"]+)"[^>]*Target="\\.\\./slideLayouts/${file}"[^>]*/>`))?.[1];
-    if (id === undefined) continue;
+  for (const { part, relsPart, rels, id, entry } of masters) {
     pkg[relsPart] = strToU8(rels.replace(new RegExp(`<Relationship Id="${id}"[^>]*/>`), ""));
-    pkg[part] = strToU8(text(part).replace(new RegExp(`<p:sldLayoutId [^>]*r:id="${id}"/>`), ""));
+    pkg[part] = strToU8(text(part).replace(entry, ""));
   }
 }
 
