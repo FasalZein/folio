@@ -11,8 +11,9 @@
 // raw values it brings in come from the style (src/render.ts writes the role
 // variables and font faces this way). A string or template literal inside the
 // interpolation is read in its place, so ${"#fff"} is a hit. In that copy, the
-// CSS punctuation ; { } @ counts as code too (#73): a string such as "x;" does
-// not end the declaration around it or start an at-rule.
+// CSS punctuation ; { } @ of a quoted string counts as code too (#73): a string
+// such as "x;" does not end the declaration around it or start an at-rule. A
+// nested template literal is CSS, so its punctuation is kept.
 // The prelude of an at-rule (@media (max-width: 600px) {) is checked for raw
 // colours and sizes too.
 //
@@ -35,11 +36,11 @@ import { join } from "node:path";
 
 /** Stands in for interpolated code inside a template literal. */
 const MASK = "\u0001";
-/** CSS punctuation that ends a declaration or starts a block or an at-rule: in a literal inside an interpolation it is code. */
+/** CSS punctuation that ends a declaration or starts a block or an at-rule: in a quoted string inside an interpolation it is code. */
 const CSS_PUNCTUATION = /[;{}@]/g;
 
-/** A string or template literal: its text, the same length as its source span. */
-type Literal = { start: number; text: string };
+/** A string or template literal: its text, the same length as its source span; quoted for ' and " strings. */
+type Literal = { start: number; text: string; quoted: boolean };
 
 type Hit = { file: string; line: number; kind: "raw colour" | "font family" | "raw size"; value: string; declaration: string };
 
@@ -66,7 +67,7 @@ function literals(src: string): Literal[] {
     const quote = src[pos];
     let j = pos + 1;
     while (j < src.length && src[j] !== quote && src[j] !== "\n") j += src[j] === "\\" ? 2 : 1;
-    found.push({ start: pos + 1, text: src.slice(pos + 1, j) });
+    found.push({ start: pos + 1, text: src.slice(pos + 1, j), quoted: true });
     return j + 1;
   }
 
@@ -78,7 +79,7 @@ function literals(src: string): Literal[] {
       text += part;
       j = end;
     }
-    found.push({ start: pos + 1, text });
+    found.push({ start: pos + 1, text, quoted: false });
     return j + 1;
   }
 
@@ -96,7 +97,7 @@ function literals(src: string): Literal[] {
     const span = [...src.slice(j, end)].map((c): string => (c === "\n" ? "\n" : MASK));
     // Each literal inside spans its own source text, so it lands in place.
     for (const inner of found.slice(firstInner)) {
-      const text = inner.text.replace(CSS_PUNCTUATION, MASK);
+      const text = inner.quoted ? inner.text.replace(CSS_PUNCTUATION, MASK) : inner.text;
       for (let k = 0; k < text.length; k++) span[inner.start - j + k] = text[k] ?? MASK;
     }
     return [span.join(""), end];
