@@ -55,7 +55,7 @@ export const decisionTree = defineComponent({
   schema: SCHEMA,
   variants: ["plain"],
   variantHelp: {
-    plain: "flow holds the source as a literal block (flow: | and the lines under it): flowchart LR (left to right) or flowchart TD (top down), then one line per line of the tree, such as a(Question?) -->|Yes| b[Step]; write nodes as id(text) or id[text], not diamonds; \"end\" cannot name a node; the first node with no line in is the start; the diagram fills its region, and the build fails when its text is smaller than the smallest type role, so give a wide tree TD or fewer nodes",
+    plain: "flow holds the source as a literal block (flow: | and the lines under it): flowchart LR (left to right) or flowchart TD (top down), then one line per line of the tree, such as a(Question?) -->|Yes| b[Step]; lines are --> (with an arrow) or --- (no arrow); write nodes as id(text) or id[text], not diamonds; \"end\" cannot name a node; the first node with no line in is the start; the diagram fills its region, and the build fails when its text is smaller than the smallest type role, so give a wide tree TD or fewer nodes",
   },
   check: checkFlow,
   // A diagram's text in the reading order that its HTML drawing prints (D66): until native diagrams, plain lines.

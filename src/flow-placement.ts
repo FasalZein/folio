@@ -142,9 +142,10 @@ const isDrawnLine = (edge: FlowEdge): boolean => (edge.type === ARROW_LINE || ed
 /** What a line that folio does not draw looks like, in the words of the error. */
 function undrawnLook(edge: FlowEdge): string {
   const type = edge.type ?? "";
-  if (type.startsWith("double_")) return "has an arrow at both ends";
-  if (type.endsWith("_cross")) return "ends in a cross";
-  if (type.endsWith("_circle")) return "ends in a circle";
+  const both = type.startsWith("double_");
+  if (type.endsWith("_cross")) return both ? "has a cross at both ends" : "ends in a cross";
+  if (type.endsWith("_circle")) return both ? "has a circle at both ends" : "ends in a circle";
+  if (both) return "has an arrow at both ends";
   if (edge.stroke === "dotted") return "is dotted";
   if (edge.stroke === "thick") return "is thick";
   if (edge.stroke === "invisible") return "is invisible";
