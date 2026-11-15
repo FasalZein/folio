@@ -202,16 +202,18 @@ const xmlAttribute = (text: string) => text.replace(/&/g, "&amp;").replace(/</g,
  * ones) gets a data label of its own with that format: a copy of the series
  * labels' settings. pptx-ts writes one format per series only.
  */
-function withPointFormats(chartXml: string, formats: readonly string[]): string {
-  return chartXml.replace(/<c:dLbls>(<c:numFmt formatCode="([^"]*)" sourceLinked="0"\/>)([\s\S]*?)<\/c:dLbls>/, (whole, _numFmt: string, seriesFormat: string, rest: string) => {
-    // CT_DLbl has no leader lines and no extension list.
-    const settings = rest.replace(/<c:showLeaderLines\b[^>]*\/>|<c:leaderLines>[\s\S]*?<\/c:leaderLines>|<c:extLst>[\s\S]*?<\/c:extLst>/g, "");
-    const points = formats
-      .map((format, i) => ({ format: xmlAttribute(format), i }))
-      .filter(({ format }) => format !== seriesFormat)
-      .map(({ format, i }) => `<c:dLbl><c:idx val="${i}"/><c:numFmt formatCode="${format}" sourceLinked="0"/>${settings}</c:dLbl>`);
-    return whole.replace("<c:dLbls>", `<c:dLbls>${points.join("")}`);
-  });
+function withPointFormats(chartXml: string, formats: readonly string[], part: string): string {
+  const labels = /<c:dLbls>(<c:numFmt formatCode="([^"]*)" sourceLinked="0"\/>)([\s\S]*?)<\/c:dLbls>/.exec(chartXml);
+  if (labels === null) throw new FolioError(`${part}: expected the series data labels with one number format from pptx-ts, found none`);
+  const [whole, numFmt = "", seriesFormat = "", rest = ""] = labels;
+  // CT_DLbl has no leader lines and no extension list.
+  const settings = rest.replace(/<c:showLeaderLines\b[^>]*\/>|<c:leaderLines>[\s\S]*?<\/c:leaderLines>|<c:extLst>[\s\S]*?<\/c:extLst>/g, "");
+  const points = formats
+    .map((format, i) => ({ format: xmlAttribute(format), i }))
+    .filter(({ format }) => format !== seriesFormat)
+    .map(({ format, i }) => `<c:dLbl><c:idx val="${i}"/><c:numFmt formatCode="${format}" sourceLinked="0"/>${settings}</c:dLbl>`);
+  // #80: joined, not a replacement string, in which a "$&" of a unit would insert the matched XML.
+  return chartXml.slice(0, labels.index) + `<c:dLbls>${points.join("")}${numFmt}${rest}</c:dLbls>` + chartXml.slice(labels.index + whole.length);
 }
 
 // Changes to the package after the write. pptx-ts has no option for any of them.
@@ -223,6 +225,16 @@ const CHART_PART = /^ppt\/charts\/chart(\d+)\.xml$/;
 // D42: autofit off. pptx-ts leaves <a:bodyPr> empty for fit "none", so
 // PowerPoint would take the autofit setting from the master.
 const EMPTY_BODY_PR = /(<a:bodyPr\b[^>]*>)(<\/a:bodyPr>)/g;
+// A body that the patch left without autofit off: a self-closing one, or one with other content.
+const BODY_PR_WITHOUT_NO_AUTOFIT = /<a:bodyPr\b[^>]*(?:\/>|>(?!<a:noAutofit\/>))/g;
+
+/** #80: every text body of a slide or layout part with autofit off; throws when pptx-ts wrote one that is not empty. */
+function withNoAutofit(xml: string, part: string): string {
+  const patched = xml.replace(EMPTY_BODY_PR, "$1<a:noAutofit/>$2");
+  const missed = patched.match(BODY_PR_WITHOUT_NO_AUTOFIT)?.length ?? 0;
+  if (missed > 0) throw new FolioError(`${part}: expected every <a:bodyPr> from pptx-ts to be empty, so autofit can be set off; ${missed} is not`);
+  return patched;
+}
 
 /**
  * pptx-ts always writes a blank layout named DEFAULT (its own docs say it
@@ -257,8 +269,13 @@ function removeDefaultLayout(pkg: Record<string, Uint8Array>): void {
  * Calibri axis names when the style font is only embedded; the value labels
  * and all slide text use the embedded font.
  */
-const withChartTextStyle = (chartXml: string, font: ThemeFont) =>
-  chartXml.replace("<c:externalData", `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr><a:latin typeface="${THEME_FONT_REF[font]}"/><a:ea typeface="${THEME_FONT_REF[font]}"/><a:cs typeface="${THEME_FONT_REF[font]}"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr><c:externalData`);
+function withChartTextStyle(chartXml: string, font: ThemeFont, part: string): string {
+  const at = chartXml.indexOf("<c:externalData");
+  if (at === -1) throw new FolioError(`${part}: expected <c:externalData> from pptx-ts to put the chart text style before, found none`);
+  const ref = THEME_FONT_REF[font];
+  const style = `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr><a:latin typeface="${ref}"/><a:ea typeface="${ref}"/><a:cs typeface="${ref}"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+  return chartXml.slice(0, at) + style + chartXml.slice(at);
+}
 
 const SLIDE_PART = /^ppt\/slides\/slide(\d+)\.xml$/;
 // One shape of a slide part; a group's child shapes match one by one.
@@ -288,19 +305,19 @@ function withoutPlaceholders(slideXml: string, names: readonly string[], part: s
  * charts: each chart, in the order the charts were added (pptx-ts numbers chart parts in that order).
  * filledRegions: per slide, in the order the slides were added, the placeholders it drops.
  */
-function patchPackage(bytes: Uint8Array, chartSpecs: readonly BarChartSpec[], filledRegions: readonly (readonly string[])[]): Uint8Array {
+export function patchPackage(bytes: Uint8Array, chartSpecs: readonly BarChartSpec[], filledRegions: readonly (readonly string[])[]): Uint8Array {
   const pkg = unzipSync(bytes);
   removeDefaultLayout(pkg);
   const charts = Object.keys(pkg).filter((part) => CHART_PART.test(part)).sort((a, b) => Number(CHART_PART.exec(a)![1]) - Number(CHART_PART.exec(b)![1]));
   if (charts.length !== chartSpecs.length) throw new FolioError(`the deck writer added ${chartSpecs.length} charts, but pptx-ts wrote ${charts.length} chart parts`);
   charts.forEach((part, i) => {
     const spec = chartSpecs[i]!;
-    pkg[part] = strToU8(withChartTextStyle(withPointFormats(strFromU8(pkg[part]!), spec.series.values.map((v) => v.format)), spec.font));
+    pkg[part] = strToU8(withChartTextStyle(withPointFormats(strFromU8(pkg[part]!), spec.series.values.map((v) => v.format), part), spec.font, part));
   });
   for (const part of Object.keys(pkg)) {
     const names = filledRegions[Number(SLIDE_PART.exec(part)?.[1]) - 1] ?? [];
     if (names.length > 0) pkg[part] = strToU8(withoutPlaceholders(strFromU8(pkg[part]!), names, part));
-    if (SLIDE_OR_LAYOUT_PART.test(part)) pkg[part] = strToU8(strFromU8(pkg[part]!).replace(EMPTY_BODY_PR, "$1<a:noAutofit/>$2"));
+    if (SLIDE_OR_LAYOUT_PART.test(part)) pkg[part] = strToU8(withNoAutofit(strFromU8(pkg[part]!), part));
     if (FONT_PART.test(part)) pkg[part] = toEot(pkg[part]!);
   }
   return zipSync(pkg);

@@ -55,6 +55,21 @@ function setFsType(fontPath: string, fsType: number): void {
   throw new Error(`no OS/2 table in ${fontPath}`);
 }
 
+/** Renames a table of a font file in place, so the font no longer has a table with its tag. */
+function renameTable(fontPath: string, tag: string): void {
+  const data = readFileSync(fontPath);
+  const tableCount = data.readUInt16BE(4);
+  for (let i = 0; i < tableCount; i++) {
+    const record = 12 + 16 * i;
+    if (data.toString("latin1", record, record + 4) === tag) {
+      data.write("zzzz", record, "latin1");
+      writeFileSync(fontPath, data);
+      return;
+    }
+  }
+  throw new Error(`no ${tag} table in ${fontPath}`);
+}
+
 /** Builds a copy of a fixture in its own folder and returns the folder of its outputs and the stderr. */
 function buildCopy(sourcePath: string, folder: string, ...args: string[]): { out: string; stderr: string } {
   const dir = join(workDir, folder);
@@ -324,6 +339,27 @@ describe("PowerPoint output", () => {
     expect(run.stderr).toBe(`folio: font file ${fontPath} may not be embedded in the PowerPoint file: its embedding flag (OS/2 fsType 0x0002) says restricted licence embedding (D31)\n`);
     expect(existsSync(join(dir, "source"))).toBe(false);
   });
+
+  // #80: the style check reads only the tables it needs. The EOT wrap reads
+  // OS/2, head and name; the line count prediction reads the font through
+  // opentype.js, which needs cmap.
+  for (const [tag, reader] of [["OS/2", "the EOT wrap"], ["cmap", "opentype.js"]] as const) {
+    test(`#80: a style font file with no ${tag} table, which ${reader} cannot read, fails the deck build with a folio line naming the font file; nothing is written`, () => {
+      const style = join(workDir, "styles", `no-${tag.replace("/", "")}`);
+      cpSync(harbourStyle, style, { recursive: true });
+      const fontPath = join(style, "fonts", "SpaceMono-Regular.ttf");
+      renameTable(fontPath, tag);
+      const dir = join(workDir, `no-${tag.replace("/", "")}`);
+      mkdirSync(dir, { recursive: true });
+      const source = join(dir, "source.md");
+      copyFileSync(join(fixtures, "three-slides.md"), source);
+      const run = folio("build", source, "--style", style);
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toStartWith(`folio: font file ${fontPath} cannot be embedded in the PowerPoint file: ${reader} cannot read it: `);
+      expect(run.stderr.trimEnd().split("\n")).toHaveLength(1);
+      expect(existsSync(join(dir, "source"))).toBe(false);
+    });
+  }
 
   // T4: every deck build runs the text parity check. The sources that once
   // made it fail (a mark, an ordered list, a soft hyphen or a zero-width space)

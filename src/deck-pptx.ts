@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import type { DeckTheme, DeckWriter, EmbeddedFont, LayoutSpec, TextPlaceholder } from "./deck-writer";
 import { embeddingForbidden } from "./font-file";
 import { createPptxTsWriter } from "./pptx-ts-writer";
-import { predictLines, type TextBox, type TextBoxLines } from "./text-fit";
+import { predictLines, readFont, type TextBox, type TextBoxLines } from "./text-fit";
+import { toEot } from "./eot";
 import { regionsOf, STAGE, type RegionName, type SlideLayoutName } from "./slide-layouts";
 import { bodySizePt, lengthPt, type Style } from "./style";
 import { paragraphRuns, type Notice } from "./deck-pptx-text";
@@ -73,8 +74,26 @@ function embeddedFonts(style: Style, theme: DeckTheme): EmbeddedFont[] {
     if (forbidden !== undefined) {
       throw new PowerPointError(`font file ${file.path} may not be embedded in the PowerPoint file: its embedding flag (OS/2 fsType 0x${file.fsType.toString(16).padStart(4, "0")}) says ${forbidden} (D31)`);
     }
-    return { family: file.family, slot: file.style === "italic" ? "italic" : "regular", data: new Uint8Array(readFileSync(file.path)) };
+    const data = new Uint8Array(readFileSync(file.path));
+    checkReadable(file.path, data);
+    return { family: file.family, slot: file.style === "italic" ? "italic" : "regular", data };
   });
+}
+
+/**
+ * #80: the style check reads only the tables it needs; the EOT wrap and
+ * opentype.js (the line count prediction, the chart label room) read more.
+ * A font file either cannot read fails here, named, before the writer uses it.
+ */
+function checkReadable(path: string, data: Uint8Array): void {
+  const readers = [["the EOT wrap", toEot], ["opentype.js", readFont]] as const;
+  for (const [reader, read] of readers) {
+    try {
+      read(data);
+    } catch (error) {
+      throw new PowerPointError(`font file ${path} cannot be embedded in the PowerPoint file: ${reader} cannot read it: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 }
 
 
