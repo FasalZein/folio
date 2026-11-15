@@ -1,0 +1,193 @@
+// D81, #45: the chart slide in PowerPoint: the chart layout's placeholders,
+// beside the HTML's two columns, and the bar chart as a native chart.
+import type { FilledRegion, Slide } from "./deck";
+import type { BarChartSpec, Box, EmbeddedFont, DeckTheme, SlideParagraph, ThemeColour } from "./deck-writer";
+import { barChart, barChartData } from "./components/bar-chart";
+import { barChartParts, PLACED_BAR_SHARE, PLACED_PADDING_REM, UNIT_MARGIN_REM, type BarChartParts } from "./chart";
+import { withUnit } from "./chart-text";
+import { textWidthMeasure } from "./text-fit";
+import { CHART_COLUMNS, regionsOf, type GridBox, type SlideLayoutName } from "./slide-layouts";
+import type { TypeRoleName } from "./roles";
+import { bodySizePt, lengthPt, type Style } from "./style";
+import { paragraphRuns, plainLines, type Notice } from "./deck-pptx-text";
+import { BOLD_ALLOWANCE, GRID_PER_INCH, GRID_PER_PT, inches, POINTS_PER_INCH, ROLE_COLOUR, themeFontOf, type Measure, type SlideContent, type TextBoxSpec } from "./deck-pptx-type";
+
+/**
+ * D81, D74: the chart layout in PowerPoint. The HTML (src/deck-render.ts)
+ * puts the takeaway and the tiles in a left column and the chart card in the
+ * right one; here each is a placeholder, in reading order: the label, the
+ * takeaway as the slide title (so the outline shows it), the highlight tile
+ * (tile fill) and the total tile (card fill), each a label and a number, then
+ * the card with the unit line. The native chart sits on the card under the
+ * unit line. Sizes follow the style as the HTML's CSS does: rem is the print
+ * body size, type sizes are scaled (D73).
+ */
+/** The label and the takeaway boxes of the left column, as in the HTML. */
+const CHART_LABEL_HEIGHT = 40;
+const CHART_TITLE_TOP = 120;
+const CHART_TITLE_HEIGHT = 420;
+
+type ChartLayout = { boxes: [string, TextBoxSpec][]; chart: Box };
+
+export function chartLayout(style: Style): ChartLayout {
+  const region = regionsOf("chart")[0]![1].box;
+  const remPt = bodySizePt(style);
+  const scale = style.roles["slide-type-scale"];
+  const grid = (length: string) => lengthPt(length, remPt) * GRID_PER_PT;
+  const rem = remPt * GRID_PER_PT;
+  const lineHeight = (role: TypeRoleName) => lengthPt(style.roles[role].size, remPt) * scale * style.roles[role]["line-height"] * GRID_PER_PT;
+  const left = (y: number, height: number): GridBox => ({ x: region.x, y, width: CHART_COLUMNS.left, height });
+  const padding = grid(style.roles["space-5"]);
+  const tileHeight = 2 * padding + lineHeight("label") + grid(style.roles["space-3"]) + lineHeight("number");
+  const bottom = region.y + region.height;
+  const totalTop = bottom - tileHeight;
+  const highlightTop = totalTop - grid(style.roles["grid-gutter"]) - tileHeight;
+  const radius = lengthPt(style.roles["radius-card"], remPt) / POINTS_PER_INCH;
+  const inset = (top: number, side: number, bottom: number) => ({ left: side / GRID_PER_INCH, top: top / GRID_PER_INCH, right: side / GRID_PER_INCH, bottom: bottom / GRID_PER_INCH });
+  const tile = (name: string, top: number, fill: ThemeColour): [string, TextBoxSpec][] => [
+    [name, { role: "label", box: left(top, tileHeight), required: false, colour: ROLE_COLOUR.ink, card: { fill, radius, insets: inset(padding, padding, padding) } }],
+    [name + "-value", { role: "number", box: { x: region.x + padding, y: top + padding + lineHeight("label") + grid(style.roles["space-3"]), width: CHART_COLUMNS.left - 2 * padding, height: lineHeight("number") }, required: false, colour: ROLE_COLOUR.ink }],
+  ];
+  const card: GridBox = { x: region.x + CHART_COLUMNS.left + CHART_COLUMNS.gap, y: region.y, width: region.width - CHART_COLUMNS.left - CHART_COLUMNS.gap, height: region.height };
+  const pad = { top: PLACED_PADDING_REM.top * rem, side: PLACED_PADDING_REM.side * rem, bottom: PLACED_PADDING_REM.bottom * rem };
+  const plotTop = card.y + pad.top + lineHeight("body") + UNIT_MARGIN_REM * rem;
+  return {
+    boxes: [
+      ["label", { role: "label", box: left(region.y, CHART_LABEL_HEIGHT), required: false, colour: ROLE_COLOUR.ink }],
+      ["chart", { role: "title", box: left(CHART_TITLE_TOP, CHART_TITLE_HEIGHT), required: true, colour: ROLE_COLOUR.ink }],
+      ...tile("highlight", highlightTop, ROLE_COLOUR.tile),
+      ...tile("total", totalTop, ROLE_COLOUR.card),
+      ["unit", { role: "body", box: card, required: true, colour: ROLE_COLOUR.muted, card: { fill: ROLE_COLOUR.card, radius, insets: inset(pad.top, pad.side, pad.bottom) } }],
+    ],
+    chart: inches({ x: card.x + pad.side, y: plotTop, width: card.width - 2 * pad.side, height: card.y + card.height - pad.bottom - plotTop }),
+  };
+}
+
+/**
+ * D20, D82, D84: the Excel number format that shows a value as the source
+ * writes it, then its unit: "1,021" with "min" is #,##0" min", "2.50" with
+ * "%" is 0.00"%". The unit is a quoted literal, so a "%" does not multiply.
+ */
+function valueFormat(written: string, unit: string | undefined): string {
+  const [, whole = "", decimals = ""] = /^-?([\d,]+)(?:\.(\d+))?$/.exec(written) ?? [];
+  // A value written with leading zeros ("07", "0,000", D82) keeps them: each digit is a zero placeholder.
+  const digits = whole.length > 1 && whole.startsWith("0") ? whole.replace(/\d/g, "0") : whole.includes(",") ? "#,##0" : "0";
+  const number = decimals === "" ? digits : `${digits}.${"0".repeat(decimals.length)}`;
+  const suffix = withUnit("", unit);
+  // A quote in a quoted literal ends it, is escaped, and opens it again.
+  return suffix === "" ? number : `${number}"${suffix.replaceAll('"', '"\\""')}"`;
+}
+
+/** D74, Gulf "Chart rules": the native chart of a single-series bar chart: the highlight bar in panel, the others in tile, values in ink outside the bar ends, the axis line in muted. */
+/** A rough width per character, in text sizes, for a style with no upright body font file. */
+const FALLBACK_CHARACTER_WIDTH = 0.6;
+
+/** The chart text measure: the upright body font file, parsed on first use (only a chart slide needs it). */
+export function chartTextMeasure(fonts: readonly EmbeddedFont[], theme: DeckTheme): Measure {
+  let measure: Measure | undefined;
+  return (text, sizePt) => {
+    if (measure === undefined) {
+      const file = fonts.find((font) => font.family === theme.bodyFont && font.slot === "regular");
+      measure = file === undefined ? (t, size) => [...t].length * FALLBACK_CHARACTER_WIDTH * size : textWidthMeasure(file.data);
+    }
+    return measure(text, sizePt);
+  };
+}
+
+
+/** Room between a bar end and its label, and between the names and the axis, in body sizes. */
+const LABEL_GAP_EM = 0.75;
+/** The category names never take more than this share of the chart box. */
+const MAX_NAMES_SHARE = 0.45;
+
+
+
+/**
+ * The plot area and the value axis maximum, as the HTML chart lays them out
+ * (src/chart.ts): the names column as wide as the longest name, and the
+ * largest bar ending where its label (the longest label, to be safe) still fits.
+ */
+function plotLayout(parts: BarChartParts, box: Box, sizePt: number, measure: Measure): Pick<BarChartSpec, "plot" | "valueMax"> {
+  const series = parts.series[0]!;
+  const boxPt = box.w * POINTS_PER_INCH;
+  const gap = LABEL_GAP_EM * sizePt;
+  const names = Math.min(MAX_NAMES_SHARE * boxPt, Math.max(...parts.categories.map((name) => measure(name, sizePt))) + gap);
+  const plotPt = boxPt - names;
+  const label = Math.max(...series.values.map((v) => measure(withUnit(v.written, series.unit), sizePt))) * BOLD_ALLOWANCE + gap;
+  const largest = Math.max(...series.values.map((v) => v.value));
+  return {
+    plot: { x: names / boxPt, w: plotPt / boxPt },
+    valueMax: largest > 0 ? largest / Math.max(0.1, 1 - label / plotPt) : undefined,
+  };
+}
+
+function barChartSpec(parts: BarChartParts, box: Box, style: Style, theme: DeckTheme, measure: Measure): BarChartSpec {
+  const series = parts.series[0]!;
+  const remPt = bodySizePt(style);
+  const sizePt = lengthPt(style.roles.body.size, remPt) * style.roles["slide-type-scale"];
+  return {
+    ...plotLayout(parts, box, sizePt, measure),
+    box,
+    categories: parts.categories,
+    series: { name: series.name, values: series.values.map((v) => ({ value: v.value, format: valueFormat(v.written, series.unit) })) },
+    highlight: parts.highlight?.index,
+    colours: { bar: ROLE_COLOUR.tile, highlight: ROLE_COLOUR.panel, text: ROLE_COLOUR.ink, axis: ROLE_COLOUR.muted },
+    // D73: line weight does not scale on a slide.
+    axisLinePt: lengthPt(style.roles["line-weight"], remPt),
+    font: themeFontOf("body", style, theme),
+    sizePt,
+    // The values are weight 650 in the HTML; a chart label is bold or not.
+    boldValues: true,
+    // A whole percentage, as the chart part takes it.
+    gapWidthPct: Math.round(((1 - PLACED_BAR_SHARE) / PLACED_BAR_SHARE) * 100),
+  };
+}
+
+
+/**
+ * D81: a chart slide by the chart layout's placeholders: the label, the
+ * takeaway as the title, the highlight and total tiles, the unit line, and
+ * the bar chart as a native chart. A chart with several series is not native
+ * yet (each series would need its name on its first bar): it is plain text,
+ * with a notice.
+ */
+export function chartSlide(slide: Slide, style: Style, theme: DeckTheme, chartBox: Box, measure: Measure, notice: Notice): SlideContent {
+  const text: Record<string, SlideParagraph[]> = {};
+  const charts: BarChartSpec[] = [];
+  const add = (name: string, ...paragraphs: SlideParagraph[]) => (text[name] ??= []).push(...paragraphs);
+  for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
+    for (const block of region.body) {
+      // parseDeck allows only a label and one bar chart here.
+      if (block.type === "paragraph") {
+        const runs = paragraphRuns(block);
+        if (runs.length > 0) add("label", { runs });
+        continue;
+      }
+      const parts = block.type === "folioComponent" && block.name === barChart.name ? barChartParts(barChartData(block.content.fields as Parameters<typeof barChartData>[0])) : undefined;
+      if (parts !== undefined && parts.series.length === 1) {
+        add("chart", parts.takeaway);
+        if (parts.highlight !== undefined) {
+          add("highlight", parts.highlight.label);
+          add("highlight-value", parts.highlight.value);
+        }
+        if (parts.total !== undefined) {
+          add("total", parts.total.label);
+          add("total-value", parts.total.value);
+        }
+        if (parts.unit !== undefined) add("unit", parts.unit);
+        charts.push(barChartSpec(parts, chartBox, style, theme, measure));
+        continue;
+      }
+      const lines = plainLines(block, style.variants, notice, block.position?.start.line ?? region.line, `region "${region.name}"`);
+      if (parts === undefined) {
+        add("label", ...lines);
+        continue;
+      }
+      // A bar chart's plain text starts with its takeaway (src/chart.ts barChartTexts).
+      const [takeaway, ...rest] = lines;
+      if (takeaway !== undefined) add("chart", takeaway);
+      if (rest.length > 0) add("unit", ...rest);
+    }
+  }
+  return { text, charts };
+}

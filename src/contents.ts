@@ -1,4 +1,5 @@
 import type { Heading, List, Nodes, Root } from "mdast";
+import { contents } from "./components/contents";
 import type { ComponentNode } from "./components/definition";
 
 // Ticket #20: the contents list lists the top-level sections of the document
@@ -36,7 +37,7 @@ export function fillContents(tree: Root): void {
     heading.data = { ...heading.data, hProperties: { ...heading.data?.hProperties, id, [SECTION_ATTRIBUTE]: text } };
     return { id, text };
   });
-  const lists = tree.children.filter((node): node is ComponentNode => node.type === "folioComponent" && node.name === "contents");
+  const lists = tree.children.filter((node): node is ComponentNode => node.type === "folioComponent" && node.name === contents.name);
   for (const node of lists) {
     const list: List = {
       type: "list",
