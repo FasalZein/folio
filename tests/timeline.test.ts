@@ -173,6 +173,9 @@ describe("timeline", () => {
   test("the deck timeline in Gulf equals its stored reference image", () => expectReferenceImages("timeline/deck", "timeline-deck-gulf"), BUILD_TIMEOUT_MS);
   // D80: a name that does not fit in its pill sits after it, or before it at the card's end; item lines run past a narrow pill to the card's edge.
   test("the worst-case timeline in Gulf equals its stored reference image", () => expectReferenceImages("timeline/worst-case", "timeline-worst-case-gulf"), BUILD_TIMEOUT_MS);
+  // D80: the approved timeline slide's text (#32) on the timeline slide layout (#37), with and without item lines.
+  test("the approved timeline slide in Gulf equals its stored reference image", () => expectReferenceImages("timeline/approved-slide", "timeline-approved-slide-gulf"), BUILD_TIMEOUT_MS);
+  test("the approved timeline slide with items in Gulf equals its stored reference image", () => expectReferenceImages("timeline/approved-slide-items", "timeline-approved-slide-items-gulf"), BUILD_TIMEOUT_MS);
   // D80: in a deck region the row fit counts the item lines, and the PDF keeps the reading order of the plain-text copy (text parity).
   test("a deck timeline with items in Gulf equals its stored reference image", () => expectReferenceImages("timeline/deck-items", "timeline-deck-items-gulf"), BUILD_TIMEOUT_MS);
 

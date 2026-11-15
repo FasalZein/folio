@@ -59,7 +59,7 @@ export const decisionTree = defineComponent({
   plainText: (fields) => flowTexts(diagramOf(fields.flow)).map(flowTextWords),
   renderers: {
     html: {
-      render: (content, _markdown, where) => renderFlowHtml(diagramOf(content.fields.flow, where.inSlideRegion), "decision-tree"),
+      render: (content, _markdown, place) => renderFlowHtml(diagramOf(content.fields.flow, place?.inSlideRegion === true), "decision-tree"),
       css: { plain: FLOW_DIAGRAM_CSS },
     },
   },

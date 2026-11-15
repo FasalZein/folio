@@ -75,9 +75,9 @@ export function checkComponents(
   markdown: string,
   file: string,
   data: DataFile | undefined,
-  options: { titleRegion?: boolean; written?: (slice: string) => string } = {},
+  options: { titleRegion?: boolean; chartRegion?: boolean; written?: (slice: string) => string } = {},
 ): Pick<Walk, "problems" | "references"> {
-  const at: Walk = { markdown, file, data, titleRegion: options.titleRegion === true, written: options.written ?? ((slice) => slice), problems: [], references: [] };
+  const at: Walk = { markdown, file, data, titleRegion: options.titleRegion === true, chartRegion: options.chartRegion === true, written: options.written ?? ((slice) => slice), problems: [], references: [] };
   // Before the replacement below: it turns each checked block into a component.
   findOpenBlocks(node, true, at);
   replaceChildren(node, at, false, true);
@@ -97,6 +97,8 @@ type Walk = {
   data: DataFile | undefined;
   /** A slide title region (src/deck.ts): its own paragraphs are the slide title. */
   titleRegion: boolean;
+  /** The region of the chart slide layout (src/deck.ts, D81): its bar chart's takeaway is the slide title, so a label may stand above the chart block. */
+  chartRegion: boolean;
   /** A slice of markdown as the author wrote it (see checkComponents). */
   written: (slice: string) => string;
   problems: LocatedProblem[];
@@ -129,7 +131,8 @@ function replaceChildren(node: Nodes, walk: Walk, inTitle: boolean, isTop: boole
     const label = labelOf(child);
     if (label !== undefined) {
       const next = children[i + 1];
-      const aboveTitle = next?.type === "heading" || (paragraphsAreTitles && next?.type === "paragraph" && labelOf(next) === undefined);
+      const aboveChartTitle = isTop && walk.chartRegion && next?.type === "code" && next.lang === CHART_BLOCK;
+      const aboveTitle = next?.type === "heading" || (paragraphsAreTitles && next?.type === "paragraph" && labelOf(next) === undefined) || aboveChartTitle;
       children[i] = placeLabel(child, label, aboveTitle, walk);
       return;
     }
@@ -162,6 +165,8 @@ function placeLabel(paragraph: RootContent, directive: TextDirective, aboveTitle
 
 /** Where a label may stand, as the reason of a misplaced one. */
 const LABEL_PLACE = "write a label on its own line, directly above a heading or a slide title";
+/** The fenced block whose takeaway is the slide title on a chart slide (D81). Named here: the bar chart module imports this one. */
+const CHART_BLOCK = "bar-chart";
 const MARK_PLACE = "a mark is allowed only in a heading or a slide title";
 
 /**

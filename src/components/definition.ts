@@ -96,12 +96,13 @@ export type MarkdownBody = Array<BlockContent | DefinitionContent>;
  */
 export type Content<S extends Schema> = { fields: FieldValues<S>; body: MarkdownBody };
 
-/** Where a component is drawn: in the flow of a page, or in a slide region (D90: a decision tree keeps Pele's places there). */
-export type RenderPlace = { readonly inSlideRegion: boolean };
-
 export type HtmlRenderer<S extends Schema, V extends string> = {
-  /** Maps content to one HTML element. `markdown` renders the Markdown body; `where` tells where the element is placed. */
-  render(content: Content<S>, markdown: (body: MarkdownBody) => ElementContent[], where: RenderPlace): Element;
+  /**
+   * Maps content to one HTML element. `markdown` renders the Markdown body.
+   * `place` is set for a component in a slide region (src/deck-render.ts),
+   * with the box where the slide layout gives one; on a page it is undefined.
+   */
+  render(content: Content<S>, markdown: (body: MarkdownBody) => ElementContent[], place?: Place): Element;
   /**
    * All styling of the component, in one place: one entry per variant, and a
    * page carries only the entry of the variant its style chooses (D26). D14:
@@ -168,11 +169,28 @@ export function defineComponent<const S extends Schema, const V extends string>(
   return definition;
 }
 
+/**
+ * D81: the box that a slide layout gives a component's drawing, in slide body
+ * sizes (the body role size times the slide type scale), so a drawing can be
+ * laid out to fill it with its text at the role sizes.
+ */
+export type PlaceBox = { readonly width: number; readonly height: number; /** One rem in slide body sizes: spacing steps stay in rem on a deck (D73). */ readonly rem: number; /** The body role's line height, in body sizes. */ readonly lineHeight: number };
+
+/**
+ * Where a slide places a component (src/deck-render.ts sets it on every slide
+ * region; a page sets none): it is in a slide region (D90: a decision tree
+ * keeps Pele's places there), and box is the box the layout gives its drawing,
+ * where it gives one (D81: the chart card of the chart layout).
+ */
+export type Place = { readonly inSlideRegion: true; readonly box?: PlaceBox };
+
 /** A checked component in the Markdown tree, ready for a renderer. */
 export interface ComponentNode extends Node {
   type: "folioComponent";
   name: string;
   content: Content<Schema>;
+  /** Set by the deck renderer only (see Place). */
+  place?: Place;
 }
 
 declare module "mdast" {

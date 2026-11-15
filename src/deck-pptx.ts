@@ -8,7 +8,7 @@ import { COMPONENTS } from "./components";
 import { createPptxTsWriter } from "./pptx-ts-writer";
 import { predictLines, type TextBox, type TextBoxLines } from "./text-fit";
 import { regionsOf, STAGE, type GridBox, type Region, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
-import type { ComponentVariants, Style } from "./style";
+import { bodySizePt, lengthPt, type ComponentVariants, type Style } from "./style";
 
 // The PowerPoint renderer of a deck (D11, D41). It reads the same checked
 // deck, the same style values and the same slide grid (src/slide-layouts.ts)
@@ -33,25 +33,11 @@ const SLIDE_WIDTH_IN = 40 / 3;
 const GRID_PER_INCH = STAGE.width / SLIDE_WIDTH_IN;
 
 /** The region that is the slide title of each layout: PowerPoint's title placeholder. */
-const TITLE_REGION = { cover: "title", statement: "statement" } as const satisfies { [L in SlideLayoutName]: RegionName<L> };
+const TITLE_REGION = { cover: "title", statement: "statement", "tile-grid": "title", chart: "chart", timeline: "title" } as const satisfies { [L in SlideLayoutName]: RegionName<L> };
 
 /** Type roles drawn in the theme heading font; every other type role uses the body font. */
 const HEADING_ROLES: ReadonlySet<TypeRoleName> = new Set(["display", "title", "heading"]);
 
-const POINTS_PER = { pt: 1, px: 0.75, in: 72, mm: 72 / 25.4, cm: 72 / 2.54 } as const;
-/** CSS's initial font size, 16px: what rem means when the body size itself is in rem. */
-const CSS_INITIAL_FONT_PT = 12;
-
-/** A style length (src/style.ts LENGTH) in points. rem and em are the print body size: the root font size of both renderers. */
-function lengthPt(value: string, remPt: number): number {
-  const match = /^(-?[\d.]+)([a-z]*)$/.exec(value);
-  if (match === null) throw new PowerPointError(`not a length: ${value}`);
-  const amount = Number(match[1]);
-  const unit = match[2] ?? "";
-  if (unit === "rem" || unit === "em") return amount * remPt;
-  if (unit === "") return amount;
-  return amount * POINTS_PER[unit as keyof typeof POINTS_PER];
-}
 
 /**
  * D41, D76: all twelve colour slots and both fonts from the style's roles.
@@ -135,11 +121,25 @@ function trackingPt(tracking: string, sizePt: number, remPt: number, scale: numb
   return lengthPt(tracking, remPt) * scale;
 }
 
+/**
+ * D81: the PowerPoint text boxes of the chart layout, in reading order. Its
+ * one region holds a label and a bar chart; until the native chart (#45) the
+ * takeaway is the slide title and the chart's other text is plain text beside
+ * it, so the outline shows the takeaway as the title. Boxes as in the HTML:
+ * the label and the title in the left column, the rest in the card's place.
+ */
+const CHART_TEXT_BOXES: [string, Region][] = [
+  ["label", { role: "label", box: { x: 84, y: 66, width: 645, height: 40 }, required: false }],
+  ["chart", { role: "title", box: { x: 84, y: 120, width: 645, height: 420 }, required: true }],
+  ["chart-text", { role: "body", box: { x: 795, y: 66, width: 1041, height: 954 }, required: true }],
+];
+
 function layoutSpec(layout: SlideLayoutName, style: Style, theme: DeckTheme): LayoutSpec {
-  const remPt = lengthPt(style.roles.body.size, CSS_INITIAL_FONT_PT);
+  const remPt = bodySizePt(style);
   // Body placeholders count up from idx 1; the title is idx 0.
   let nextBodyIdx = 1;
-  const placeholders = regionsOf(layout).map(([name, region]: [string, Region]): TextPlaceholder => {
+  const boxes: [string, Region][] = layout === "chart" ? CHART_TEXT_BOXES : regionsOf(layout);
+  const placeholders = boxes.map(([name, region]: [string, Region]): TextPlaceholder => {
     const isTitle = name === TITLE_REGION[layout];
     const role = style.roles[region.role];
     // D73: on a slide every type role is its print value times the slide type scale.
@@ -301,7 +301,34 @@ function regionParagraphs(region: FilledRegion<SlideLayoutName>, variants: Compo
   });
 }
 
+/** D81: a chart slide's text by CHART_TEXT_BOXES: the label, the takeaway as the title, then the chart's other text in its reading order. */
+function chartSlideText(slide: Slide, variants: ComponentVariants, notice: Notice): Record<string, SlideParagraph[]> {
+  const label: string[] = [];
+  const title: string[] = [];
+  const rest: string[] = [];
+  for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
+    for (const block of region.body) {
+      notice(block.position?.start.line ?? region.line, `region "${region.name}": the PowerPoint file holds this ${blockName(block)} as plain text`);
+      const lines = blockParagraphs(block, variants).map((p) => p.trim()).filter((p) => p !== "");
+      // parseDeck allows only a label and one bar chart here; a bar chart's plain text starts with its takeaway (src/chart.ts barChartTexts).
+      if (block.type === "folioComponent" && block.name === "bar-chart") {
+        title.push(...lines.slice(0, 1));
+        rest.push(...lines.slice(1));
+      } else {
+        label.push(...lines);
+      }
+    }
+  }
+  const text: Record<string, SlideParagraph[]> = {};
+  CHART_TEXT_BOXES.forEach(([name], i) => {
+    const lines = [label, title, rest][i]!;
+    if (lines.length > 0) text[name] = lines;
+  });
+  return text;
+}
+
 function slideText(slide: Slide, variants: ComponentVariants, notice: Notice): Record<string, SlideParagraph[]> {
+  if (slide.layout === "chart") return chartSlideText(slide, variants, notice);
   const text: Record<string, SlideParagraph[]> = {};
   for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
     const paragraphs = regionParagraphs(region, variants, notice);

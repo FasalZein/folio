@@ -7,7 +7,10 @@ import type { RoleName } from "./roles";
 // grid is layout data, not a style value.
 //
 // Ticket #16 proves the deck path, not the look: two layouts, placed plainly.
-// Designed layouts come later (D48).
+// Ticket #37 adds the three designed layouts of the approved Gulf slides
+// (styles/gulf/DESIGN.md, D74): a tile grid, a chart with its takeaway (D81)
+// and a timeline. Their boxes are the approved slides' content box: 84 units
+// in from the left and right edges, 66 from the top and 60 from the bottom.
 
 /** The slide grid: 1920 by 1080 units, 16:9 (D6). */
 export const STAGE = { width: 1920, height: 1080 } as const;
@@ -24,12 +27,13 @@ export type TypeRoleName = Extract<RoleName, "display" | "title" | "heading" | "
  */
 export type Region = { readonly role: TypeRoleName; readonly box: GridBox; readonly required: boolean };
 
-/** A layout: its regions by name, in reading order. */
-export type SlideLayout = { readonly regions: { readonly [region: string]: Region } };
+/** A layout: what it is for, and its regions by name, in reading order. */
+export type SlideLayout = { readonly purpose: string; readonly regions: { readonly [region: string]: Region } };
 
 export const SLIDE_LAYOUTS = {
   // The first slide of a deck: its title and a line under it.
   cover: {
+    purpose: "the first slide of a deck: its title and a line under it",
     regions: {
       title: { role: "display", box: { x: 160, y: 300, width: 1600, height: 360 }, required: true },
       subtitle: { role: "body", box: { x: 160, y: 700, width: 1600, height: 200 }, required: false },
@@ -37,9 +41,37 @@ export const SLIDE_LAYOUTS = {
   },
   // One point, large, with an optional line of support under it.
   statement: {
+    purpose: "one point, large, with an optional line of support under it",
     regions: {
       statement: { role: "title", box: { x: 160, y: 200, width: 1600, height: 440 }, required: true },
       body: { role: "body", box: { x: 160, y: 700, width: 1600, height: 260 }, required: false },
+    },
+  },
+  // The approved tile grid slide: a one-line display title (a label may stand
+  // at its right), then cards or big number tiles filling the rest.
+  "tile-grid": {
+    purpose: "a display title, then cards (a grid) or big number tiles (stat rows) that fill the slide",
+    regions: {
+      title: { role: "display", box: { x: 84, y: 66, width: 1752, height: 160 }, required: true },
+      tiles: { role: "body", box: { x: 84, y: 252, width: 1752, height: 768 }, required: true },
+    },
+  },
+  // D81: a bar chart on a deck takes this layout. The chart block's takeaway
+  // is the slide title, with the highlight and total tiles under it on the
+  // left, and the chart card on the right (src/deck-render.ts places them).
+  chart: {
+    purpose: "one bar chart: its takeaway as the slide title and its tiles on the left, the chart card on the right; a label may stand above the chart block",
+    regions: {
+      chart: { role: "body", box: { x: 84, y: 66, width: 1752, height: 954 }, required: true },
+    },
+  },
+  // The approved timeline slide: a display title of up to two lines (a label
+  // may stand at its right), then the timeline card.
+  timeline: {
+    purpose: "a display title, then a timeline that fills the slide below it",
+    regions: {
+      title: { role: "display", box: { x: 84, y: 66, width: 1752, height: 290 }, required: true },
+      timeline: { role: "body", box: { x: 84, y: 380, width: 1752, height: 640 }, required: true },
     },
   },
 } as const satisfies { readonly [layout: string]: SlideLayout };

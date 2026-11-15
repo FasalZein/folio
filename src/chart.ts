@@ -1,6 +1,6 @@
 import type { Element, ElementContent, Properties } from "hast";
 import * as echarts from "echarts";
-import type { WrittenNumber } from "./components/definition";
+import type { PlaceBox, WrittenNumber } from "./components/definition";
 import type { RoleName } from "./roles";
 
 // D39: an HTML chart is SVG drawn by a chart library, ECharts, themed from
@@ -154,6 +154,37 @@ const textWidth = (text: string): number => text.length * CHARACTER_WIDTH * LAYO
 /** The lines a category name takes at NAME_WIDTH, by the character estimate. */
 const nameLines = (name: string): number => Math.max(1, Math.ceil(textWidth(name) / NAME_WIDTH));
 
+// D81: on the chart slide layout the card fills the box the layout gives it
+// (src/deck-render.ts), and the plot is drawn to fill the card: as wide as the
+// card's inside at one body size per LAYOUT_TEXT_SIZE user units, so its text
+// stays at the body role size, with the rows sharing the card's height. The
+// card's padding there is the approved slide's, in rem (BAR_CHART_CSS).
+const PLACED_PADDING_REM = { top: 2, side: 2, bottom: 1.5 } as const;
+/** The margin under the unit line in a placed card, in rem (BAR_CHART_CSS .bar-chart-unit). */
+const UNIT_MARGIN_REM = 1;
+/** Room left under a placed plot so that rounding never pushes it past the card, in body sizes. */
+const PLACED_SLACK = 0.25;
+/** A placed single-series bar is this share of its row, as on the approved slide (40 of 92 px). */
+const PLACED_BAR_SHARE = 0.43;
+/** The class of a chart block drawn in a box that a slide layout gives it. */
+const PLACED_CLASS = "bar-chart-placed";
+
+/** The plot's drawing size in user units, and its bar height. */
+type PlotSize = { width: number; height: number; bar: number };
+
+/** The plot size: fixed rows on a page; rows that share a placed card's height. */
+function plotSize(chart: BarChart, place: PlaceBox | undefined): PlotSize {
+  const natural = rowHeight(chart);
+  if (place === undefined) return { width: DRAWING_WIDTH, height: chart.categories.length * natural + 2 * PLOT_PADDING, bar: BAR_THICKNESS };
+  const unit = unitLine(chart) === undefined ? 0 : place.lineHeight + UNIT_MARGIN_REM * place.rem;
+  const insideHigh = place.height - (PLACED_PADDING_REM.top + PLACED_PADDING_REM.bottom) * place.rem - unit - PLACED_SLACK;
+  const width = (place.width - 2 * PLACED_PADDING_REM.side * place.rem) * LAYOUT_TEXT_SIZE;
+  // Too many rows for the card keep their natural height; the overflow check then names the region.
+  const row = Math.max(natural, (insideHigh * LAYOUT_TEXT_SIZE - 2 * PLOT_PADDING) / chart.categories.length);
+  const bar = chart.series.length === 1 ? Math.max(BAR_THICKNESS, row * PLACED_BAR_SHARE) : BAR_THICKNESS;
+  return { width, height: chart.categories.length * row + 2 * PLOT_PADDING, bar };
+}
+
 /** One bar row's height: room for the bars of every series and for the wrapped category name. */
 function rowHeight(chart: BarChart): number {
   const lines = Math.max(...chart.categories.map(nameLines));
@@ -161,7 +192,9 @@ function rowHeight(chart: BarChart): number {
 }
 
 /** The ECharts option of the Gulf drawing: horizontal bars, ranked top to bottom, values outside the bar ends. */
-function chartOption(chart: BarChart): echarts.EChartsCoreOption {
+function chartOption(chart: BarChart, bar: number): echarts.EChartsCoreOption {
+  // The largest bar reaches the end of the plot, as on the approved slide: ECharts would round the axis up to a nice number.
+  const largest = Math.max(...chart.series.flatMap((series) => series.values.map((value) => value.value)));
   return {
     animation: false,
     // The grid leaves room for the names at the left and the value labels at the right (by the estimate, as ECharts' own containLabel does, which misses labels outside the bars).
@@ -174,7 +207,7 @@ function chartOption(chart: BarChart): echarts.EChartsCoreOption {
       outerBoundsMode: "none",
     },
     // D68: no value axis, no grid lines, no legend box.
-    xAxis: { type: "value", show: false, splitLine: { show: false } },
+    xAxis: { type: "value", show: false, splitLine: { show: false }, ...(largest > 0 ? { max: largest } : {}) },
     yAxis: {
       type: "category",
       inverse: true,
@@ -189,7 +222,7 @@ function chartOption(chart: BarChart): echarts.EChartsCoreOption {
     series: chart.series.map((series) => ({
       type: "bar",
       name: series.name,
-      barWidth: BAR_THICKNESS,
+      barWidth: bar,
       // Square bar ends (DESIGN: a native PowerPoint chart cannot round them).
       data: series.values.map((value, i) => ({
         value: value.value,
@@ -249,13 +282,13 @@ function svgToHast(node: SvgNode, root: { width: number; height: number } | unde
 }
 
 /** The chart plot as SVG, drawn by ECharts on the server side. */
-function plotSvg(chart: BarChart): Element {
-  const height = chart.categories.length * rowHeight(chart) + 2 * PLOT_PADDING;
-  const instance = echarts.init(null, null, { renderer: "svg", ssr: true, width: DRAWING_WIDTH, height });
+function plotSvg(chart: BarChart, size: PlotSize): Element {
+  const { width, height } = size;
+  const instance = echarts.init(null, null, { renderer: "svg", ssr: true, width, height });
   try {
-    instance.setOption(chartOption(chart));
+    instance.setOption(chartOption(chart, size.bar));
     const painter = instance.getZr().painter as unknown as SvgPainter;
-    const svg = svgToHast(painter.renderToVNode({ animation: false, willUpdate: false, compress: true }), { width: DRAWING_WIDTH, height });
+    const svg = svgToHast(painter.renderToVNode({ animation: false, willUpdate: false, compress: true }), { width, height });
     // The painter's root node is the <svg> element.
     return svg as Element;
   } finally {
@@ -275,7 +308,7 @@ const tile = (className: string, label: string, value: string): Element =>
  * takeaway as its title, the highlight (tint) and total (white) tiles beside
  * the chart, and the chart card with its unit line and plot.
  */
-export function renderBarChartHtml(source: BarChart): Element {
+export function renderBarChartHtml(source: BarChart, place?: PlaceBox): Element {
   const chart = ranked(source);
   const unit = unitLine(chart);
   const highlight = highlightTexts(chart);
@@ -286,7 +319,7 @@ export function renderBarChartHtml(source: BarChart): Element {
   return {
     type: "element",
     tagName: "figure",
-    properties: { className: ["bar-chart"], [CHART_ATTRIBUTE]: "" },
+    properties: { className: place === undefined ? ["bar-chart"] : ["bar-chart", PLACED_CLASS], [CHART_ATTRIBUTE]: "" },
     children: [
       element(
         "p",
@@ -294,7 +327,7 @@ export function renderBarChartHtml(source: BarChart): Element {
         takeawayParts(chart.takeaway).map(({ text, marked }): ElementContent => (marked ? element("span", "mark", [{ type: "text", value: text }]) : { type: "text", value: text })),
       ),
       ...(tiles.length === 0 ? [] : [element("div", "bar-chart-tiles", tiles)]),
-      element("div", "bar-chart-card", [...(unit === undefined ? [] : [paragraph("bar-chart-unit", unit)]), plotSvg(chart)]),
+      element("div", "bar-chart-card", [...(unit === undefined ? [] : [paragraph("bar-chart-unit", unit)]), plotSvg(chart, plotSize(chart, place))]),
     ],
   };
 }
@@ -322,4 +355,7 @@ export const BAR_CHART_CSS = `
 .bar-chart-plot text[text-anchor="start"], .bar-chart-plot text:not([text-anchor]) { font-weight: 650; }
 .bar-chart-plot path[stroke]:not([stroke="none"]) { stroke-width: var(--line-weight); }
 [data-region] > .bar-chart { height: 100%; margin: 0; }
+.${PLACED_CLASS} .bar-chart-card { padding: ${PLACED_PADDING_REM.top}rem ${PLACED_PADDING_REM.side}rem ${PLACED_PADDING_REM.bottom}rem; }
+.${PLACED_CLASS} .bar-chart-unit { margin-bottom: ${UNIT_MARGIN_REM}rem; }
+.${PLACED_CLASS} .bar-chart-plot { width: 100%; }
 `;

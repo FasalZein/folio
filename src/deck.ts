@@ -34,6 +34,8 @@ const LAYOUT_ATTRIBUTE = "layout";
  * so a label may stand above them and a mark may stand in them.
  */
 const TITLE_ROLES: ReadonlySet<TypeRoleName> = new Set(["display", "title"]);
+/** The layout that a bar chart on a deck takes (D81). */
+const CHART_LAYOUT: SlideLayoutName = "chart";
 /** The named block that holds a slide's speaker notes. */
 const NOTES = "notes";
 
@@ -145,8 +147,10 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
       // D19: slides are not derived from a document, so a deck has no sections to list.
       structure.push(...rejectContents(node, file));
       const titleRegion = TITLE_ROLES.has(regionsOf(slide.layout).find(([region]) => region === name)?.[1].role ?? "body");
-      const checked = checkComponents(node, markdown, file, data, { titleRegion });
+      // D81: on the chart layout the bar chart's takeaway is the slide title, so a label may stand above the chart block.
+      const checked = checkComponents(node, markdown, file, data, { titleRegion, chartRegion: slide.layout === CHART_LAYOUT });
       components.problems.push(...checked.problems, ...checkGrids(node, file));
+      if (slide.layout === CHART_LAYOUT) checkChartRegion(node, (line, reason) => reportOnSlide(slide, line, reason));
       components.references.push(...checked.references);
       slide.regions.set(name, { name, line: lineOf(node), body: node.children });
       continue;
@@ -201,6 +205,25 @@ function finishSlide(draft: Draft, report: ReportOnSlide): Slide[] {
   }
   // Every region name above came from this slide's layout.
   return [{ layout, number: draft.number, line: draft.line, regions, notes: draft.notes } as Slide];
+}
+
+/** The bar chart component and the label component: the only blocks a chart region takes (D81). */
+const BAR_CHART = "bar-chart";
+const LABEL = "label";
+
+/**
+ * D81: the chart layout places one bar chart block in two columns, with an
+ * optional label above it; any other block has no place there and would be
+ * drawn over the chart. Runs after checkComponents, so blocks are components.
+ */
+function checkChartRegion(node: ContainerDirective, report: (line: number, reason: string) => void): void {
+  let charts = 0;
+  for (const child of node.children) {
+    const name = child.type === "folioComponent" ? child.name : child.type;
+    if (name === BAR_CHART && ++charts > 1) report(lineOf(child), `region "${node.name}" holds a second bar chart: a chart slide holds one; put the next chart on its own chart slide`);
+    else if (name !== BAR_CHART && name !== LABEL) report(lineOf(child), `region "${node.name}" takes one bar chart and an optional label above it, not a ${name}`);
+  }
+  if (charts === 0) report(lineOf(node), `region "${node.name}" holds no bar chart: write one ${BAR_CHART} block in it`);
 }
 
 /** Each contents block below node, on its line: a deck has no contents list. */
