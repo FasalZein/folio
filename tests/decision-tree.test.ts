@@ -196,6 +196,12 @@ describe("decision tree", () => {
     { name: "empty-flow", marker: "flowchart TD", reason: "the flow source holds no node; add the lines of the tree under this line" },
     { name: "click", marker: "click roadmap", reason: '"click" is not supported in a decision tree: a page and a slide cannot follow it; remove the line' },
     { name: "two-starts", marker: "idea(Team idea)", reason: 'a decision tree has one start, the first node with no line in ("request"); node "idea" has no line in too; give it a line in or remove it' },
+    // D100: only the line types folio draws; every other Mermaid line fails at its own line and names the line types folio draws.
+    { name: "two-way-line", marker: "roadmap <-->", reason: "the line from \"roadmap\" to \"budget\" has an arrow at both ends; folio draws only \"-->\" (a line with an arrow) and \"---\" (a line with no arrow) in a decision tree (D100); write roadmap --> budget" },
+    { name: "cross-line", marker: "roadmap --x", reason: "the line from \"roadmap\" to \"backlog\" ends in a cross; folio draws only \"-->\" (a line with an arrow) and \"---\" (a line with no arrow) in a decision tree (D100); write roadmap --> backlog" },
+    { name: "circle-line", marker: "roadmap --o", reason: "the line from \"roadmap\" to \"backlog\" ends in a circle; folio draws only \"-->\" (a line with an arrow) and \"---\" (a line with no arrow) in a decision tree (D100); write roadmap --> backlog" },
+    { name: "dotted-line", marker: "roadmap -.->", reason: "the line from \"roadmap\" to \"backlog\" is dotted; folio draws only \"-->\" (a line with an arrow) and \"---\" (a line with no arrow) in a decision tree (D100); write roadmap --> backlog" },
+    { name: "thick-line", marker: "roadmap ==>", reason: "the line from \"roadmap\" to \"backlog\" is thick; folio draws only \"-->\" (a line with an arrow) and \"---\" (a line with no arrow) in a decision tree (D100); write roadmap --> backlog" },
     { name: "front-matter", marker: "roadmap -->|yes| -->", reason: "Pele cannot read the flow source: Expecting 'NODE_STRING', got 'LINK'" },
   ];
 
