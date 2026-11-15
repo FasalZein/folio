@@ -1,5 +1,5 @@
 import type { Element, ElementContent } from "hast";
-import { marksOutsideTakeaway, takeawayElement, takeawayText, withUnit } from "../chart-text";
+import { takeawayMarkProblems, takeawayElement, takeawayText, withUnit } from "../chart-text";
 import { DIAGRAM_CSS, TOO_SMALL_TEXT_SHARE } from "../diagram";
 import { defineComponent, type FieldProblem, type FieldValues, type WrittenNumber } from "./definition";
 import { mark } from "./mark";
@@ -84,7 +84,7 @@ type NestedArcsFields = FieldValues<typeof SCHEMA>;
 /** D17, D74, D77, D83: marks only in the takeaway; at most four arcs; each value 0 to 100; an inner value not over the one around it; exactly one takeaway arc. */
 function checkArcs(fields: NestedArcsFields): FieldProblem[] {
   const texts: { path: FieldProblem["path"]; text: string | undefined }[] = [{ path: ["unit"], text: fields.unit }, ...fields.arcs.map((arc, i) => ({ path: ["arcs", i, "label"] as FieldProblem["path"], text: arc.label }))];
-  const problems: FieldProblem[] = marksOutsideTakeaway(texts, "draws its second part in the muted colour");
+  const problems: FieldProblem[] = takeawayMarkProblems(fields.takeaway, texts, "draws its second part in the muted colour");
   if (fields.arcs.length > MAX_ARCS) problems.push({ path: ["arcs", MAX_ARCS], reason: `the nested arcs hold at most ${MAX_ARCS} arcs, and this one has ${fields.arcs.length}` });
   let takeaway: number | undefined;
   fields.arcs.forEach((arc, i) => {

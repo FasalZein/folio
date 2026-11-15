@@ -123,6 +123,18 @@ describe("bar chart", () => {
   );
 
   test(
+    "D98: quoted values print as written, a decimal's last zero and every digit of a 20-digit number",
+    async () => {
+      const run = folio("build", fixtureSource("quoted-values"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const text = await pdfText(join(workDir, "quoted-values", "quoted-values.pdf"));
+      for (const words of ["3.50", "12345678901234567890"]) expect(text).toContain(words);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "a list in brackets with a space after each comma, [14, 900, 3], is three values and builds",
     async () => {
       const run = folio("build", fixtureSource("flow-spaced"));
@@ -161,6 +173,10 @@ describe("bar chart", () => {
     { name: "too-large", marker: "- 1e400", field: "series[0].values[1]", reason: "is too large to draw; give a value under 1e308" },
     // A number in quotes with 401 digits reads as a number and is still past the largest one.
     { name: "too-many-digits", marker: '- "1000', field: "series[0].values[1]", reason: "is too large to draw; give a value under 1e308" },
+    // D98: an unquoted YAML number that would print differently from the source fails and says to quote it.
+    { name: "unquoted-decimal", marker: "- 3.50", field: "series[0].values[1]", reason: 'the unquoted number 3.50 would print as 3.5; write it in quotes ("3.50") to print it as written' },
+    // D77: a mark in the takeaway needs its closing "]", or its raw text would print.
+    { name: "unclosed-mark", marker: "takeaway:", field: "takeaway", reason: '":mark[" has no closing "]"; end the marked words with "]"' },
     // A word is not a number: the reason gives the form a number list takes.
     { name: "not-number", marker: "- many", field: "series[0].values[1]", reason: '"many" is not a number (a list of numbers, such as [21, 9.5, "1,250", !data waits.harbour])' },
   ];

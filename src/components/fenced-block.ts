@@ -43,6 +43,12 @@ export function fencedComponent(node: Code, definition: ComponentDefinition<Sche
   );
   if (splits.length > 0) return node;
 
+  const changed = changedNumbers(doc.contents, node.value, []);
+  problems.push(
+    ...changed.map(({ path, offset, text, printed }) => ({ file, line: sourceLine(lineCounter.linePos(offset).line), component, field: fieldName(path), path, reason: `the unquoted number ${text} would print as ${printed}; write it in quotes ("${text}") to print it as written` })),
+  );
+  if (changed.length > 0) return node;
+
   const checked = checkFields(definition, body, data);
   if (!checked.ok) {
     problems.push(...checked.problems.map(({ fieldLine, ...problem }) => ({ file, line: problemLine(doc.contents, problem.path, fieldLine, lineCounter, sourceLine) ?? start, ...problem })));
@@ -103,6 +109,24 @@ function splitNumbers(node: unknown, source: string, path: FieldPath): { path: F
     if (source.slice(first[1], next[0]) === "," && /^\d{3}$/.test(second)) found.push({ path: [...path, i + 1], offset: first[0], text: `${source.slice(first[0], first[1])},${second}` });
   });
   return found;
+}
+
+/**
+ * D98: a chart prints a value as written (D20, D82), but YAML reads an
+ * unquoted 3.50 as 3.5 and a 20-digit number past the precision of a double,
+ * so the printed text would differ from the source. Each such number names its
+ * entry, its source offset, the source text and the text it would print. A
+ * number that is not finite (1e400) is left to the number check, which says
+ * it is too large. Only an unquoted YAML number gets here: a quoted value and
+ * a data file value are text and print as written.
+ */
+function changedNumbers(node: unknown, source: string, path: FieldPath): { path: FieldPath; offset: number; text: string; printed: string }[] {
+  if (isMap(node)) return node.items.flatMap((pair) => (isScalar(pair.key) ? changedNumbers(pair.value, source, [...path, String(pair.key.value)]) : []));
+  if (isSeq(node)) return node.items.flatMap((item, i) => changedNumbers(item, source, [...path, i]));
+  if (!isScalar(node) || typeof node.value !== "number" || !Number.isFinite(node.value) || !node.range) return [];
+  const text = source.slice(node.range[0], node.range[1]);
+  const printed = String(node.value);
+  return text === printed ? [] : [{ path, offset: node.range[0], text, printed }];
 }
 
 /** The source range of a YAML number item, or undefined for any other item. */

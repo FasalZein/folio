@@ -137,6 +137,8 @@ describe("nested arcs", () => {
     { name: "inner-greater", marker: "value: 86", field: "arcs[1].value", reason: '86 is greater than 64, the value of the arc around it (arcs[0], "Vaccination"); write the arcs from the largest value to the smallest' },
     // D83: a value is a percent of a full ring.
     { name: "over-100", marker: "value: 120", field: "arcs[0].value", reason: "120 is not a percent from 0 to 100; an arc's value is its share of a full ring" },
+    // D98: an unquoted YAML number that would print differently from the source fails and says to quote it.
+    { name: "unquoted-decimal", marker: "value: 86.50", field: "arcs[0].value", reason: 'the unquoted number 86.50 would print as 86.5; write it in quotes ("86.50") to print it as written' },
     { name: "below-0", marker: "value: -5", field: "arcs[0].value", reason: "-5 is not a percent from 0 to 100; an arc's value is its share of a full ring" },
     // D83: exactly one arc carries takeaway: true.
     { name: "no-takeaway", marker: "arcs:", field: "arcs", reason: "one arc needs takeaway: true: the arc that the takeaway sentence is about" },
