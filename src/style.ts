@@ -26,12 +26,27 @@ export class StyleError extends FolioError {}
 // Value shapes. They also keep CSS out of a style file: a value can only be a
 // colour, a length, a number or a plain font family name.
 const COLOUR = /^#[0-9a-fA-F]{6}$/;
-const LENGTH = /^(0|-?(\d+(\.\d+)?|\.\d+)(px|pt|mm|cm|in|rem|em))$/;
+const ABSOLUTE_UNITS = ["px", "pt", "mm", "cm", "in"];
+// D73: on a slide a type size is multiplied by the slide type scale; an em size
+// is relative to its parent, which is already scaled, so it would scale twice (#51).
+const TYPE_SIZE_UNITS = [...ABSOLUTE_UNITS, "rem"];
+const LENGTH = lengthShape([...TYPE_SIZE_UNITS, "em"]);
+const ABSOLUTE_LENGTH = lengthShape(ABSOLUTE_UNITS);
+const TYPE_SIZE = lengthShape(TYPE_SIZE_UNITS);
 const FAMILY = /^[A-Za-z0-9 ]+$/;
 const FONT_WEIGHT = /^\d{1,4}( \d{1,4})?$/;
 const MAX_FONT_WEIGHT = 1000;
 
 type Json = Record<string, unknown>;
+
+function lengthShape(units: readonly string[]): RegExp {
+  return new RegExp(`^(0|-?(\\d+(\\.\\d+)?|\\.\\d+)(${units.join("|")}))$`);
+}
+
+/** "a length in px, pt or mm": the words of a failure for a length limited to these units. */
+function lengthIn(units: readonly string[]): string {
+  return `a length in ${units.slice(0, -1).join(", ")} or ${units.at(-1)}`;
+}
 
 function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -81,7 +96,7 @@ function typeValue(where: string, role: string, value: unknown): TypeValue {
   const field = (name: TypeField) => `${role}.${name}`;
   return {
     family: str(where, field("family"), value.family, FAMILY, "a font family name"),
-    size: str(where, field("size"), value.size, LENGTH, "a length"),
+    size: str(where, field("size"), value.size, TYPE_SIZE, lengthIn(TYPE_SIZE_UNITS)),
     weight: num(where, field("weight"), value.weight, (n) => Number.isInteger(n) && n >= 1 && n <= MAX_FONT_WEIGHT, "a font weight from 1 to 1000"),
     "line-height": num(where, field("line-height"), value["line-height"], (n) => n > 0, "a positive number"),
     tracking: str(where, field("tracking"), value.tracking, LENGTH, "a length"),
@@ -99,6 +114,9 @@ function roleValues(where: string, roles: Json): RoleValues {
         break;
       case "length":
         values[role] = str(where, role, value, LENGTH, "a length");
+        break;
+      case "absolute-length":
+        values[role] = str(where, role, value, ABSOLUTE_LENGTH, lengthIn(ABSOLUTE_UNITS));
         break;
       case "count":
         values[role] = num(where, role, value, (n) => Number.isInteger(n) && n > 0, "a positive whole number");
