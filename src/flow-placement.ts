@@ -103,7 +103,8 @@ function lineMatching(source: string, pattern: RegExp): number | undefined {
  * What Pele reads but a decision tree cannot draw (D17: each fails at its
  * line, never as a change in Pele's result): a subgraph (its title would be
  * lost), a click (a page cannot follow it), a flow with no node or no line,
- * and a tree with more or fewer than one start.
+ * a line type folio does not draw (D100), and a tree with more or fewer
+ * than one start.
  */
 function unsupportedSource(model: FlowchartModel, source: string): FlowSourceProblem | undefined {
   const subgraph = model.subgraphs[0];
@@ -113,11 +114,61 @@ function unsupportedSource(model: FlowchartModel, source: string): FlowSourcePro
   const header = lineMatching(source, /^\s*(flowchart|graph)\b/);
   if (model.nodes.size === 0) return { line: header, reason: "the flow source holds no node; add the lines of the tree under this line" };
   if (model.edges.length === 0) return { line: header, reason: "a decision tree needs at least one line between two nodes, such as a(Question?) -->|Yes| b[Step]" };
+  const undrawn = model.edges.find((edge) => !isDrawnLine(edge));
+  if (undrawn !== undefined) {
+    const fix = undrawn.type === OPEN_LINE ? "---" : "-->";
+    return { line: edgeLine(source, undrawn), reason: `the line from "${undrawn.start}" to "${undrawn.end}" ${undrawnLook(undrawn)}; ${DRAWN_LINES}; write ${undrawn.start} ${fix} ${undrawn.end}` };
+  }
   const hasLineIn = new Set(model.edges.map((edge) => edge.end));
   const starts = [...model.nodes.keys()].filter((id) => !hasLineIn.has(id));
   if (starts.length === 0) return { line: header, reason: "every node has a line in, so the tree has no start; a decision tree starts at one node with no line in" };
   if (starts.length > 1) return { line: nodeLine(source, starts[1]!), reason: `a decision tree has one start, the first node with no line in ("${starts[0]}"); node "${starts[1]}" has no line in too; give it a line in or remove it` };
   return undefined;
+}
+
+type FlowEdge = FlowchartModel["edges"][number];
+
+// D100: an allow list of the line types folio draws. Pele names a line by its
+// end marks (type) and its stroke; folio draws a plain solid line, with an
+// arrow at its end or with none, so every other type or stroke would be drawn
+// wrong (an arrow turned back, a mark lost, a dash or a weight dropped).
+const ARROW_LINE = "arrow_point";
+const OPEN_LINE = "arrow_open";
+const PLAIN_STROKE = "normal";
+const DRAWN_LINES = 'folio draws only "-->" (a line with an arrow) and "---" (a line with no arrow) in a decision tree (D100)';
+
+const isDrawnLine = (edge: FlowEdge): boolean => (edge.type === ARROW_LINE || edge.type === OPEN_LINE) && edge.stroke === PLAIN_STROKE;
+
+/** What a line that folio does not draw looks like, in the words of the error. */
+function undrawnLook(edge: FlowEdge): string {
+  const type = edge.type ?? "";
+  const both = type.startsWith("double_");
+  if (type.endsWith("_cross")) return both ? "has a cross at both ends" : "ends in a cross";
+  if (type.endsWith("_circle")) return both ? "has a circle at both ends" : "ends in a circle";
+  if (both) return "has an arrow at both ends";
+  if (edge.stroke === "dotted") return "is dotted";
+  if (edge.stroke === "thick") return "is thick";
+  if (edge.stroke === "invisible") return "is invisible";
+  return `has a line type that Pele names "${type}" with a "${edge.stroke ?? ""}" stroke`;
+}
+
+/**
+ * The source line that writes an edge, 1-based. Pele's model gives no line
+ * per edge, so each source line is read alone, and the first one that holds
+ * the same edge is it. A line that does not read alone (a header, a subgraph
+ * end) holds no edge. Else the line of its start node.
+ */
+function edgeLine(source: string, edge: FlowEdge): number | undefined {
+  const index = source.split("\n").findIndex((line) => {
+    try {
+      const alone = parse(`flowchart TD\n${line}`);
+      return alone.type === "flowchart" && alone.edges.some((e) => e.start === edge.start && e.end === edge.end && e.type === edge.type && e.stroke === edge.stroke);
+    } catch (error) {
+      if (error instanceof PeleError) return false;
+      throw error;
+    }
+  });
+  return index < 0 ? nodeLine(source, edge.start) : index + 1;
 }
 
 const elements = (parent: Element): Element[] => Array.from(parent.childNodes).filter((child): child is Element => child.nodeType === 1);
