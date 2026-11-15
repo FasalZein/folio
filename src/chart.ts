@@ -2,7 +2,7 @@ import type { Element, ElementContent, Properties } from "hast";
 import * as echarts from "echarts";
 import { CHART_ATTRIBUTE, takeawayElement, takeawayText, withUnit } from "./chart-text";
 import type { PlaceBox, WrittenNumber } from "./components/definition";
-import type { RoleName } from "./roles";
+import type { RoleName, SpaceRoleName } from "./roles";
 
 // D39: an HTML chart is SVG drawn by a chart library, ECharts, themed from
 // roles. The build draws it on the server side (ECharts' SSR mode, no DOM, no
@@ -150,10 +150,11 @@ const nameLines = (name: string): number => Math.max(1, Math.ceil(textWidth(name
 // (src/deck-render.ts), and the plot is drawn to fill the card: as wide as the
 // card's inside at one body size per LAYOUT_TEXT_SIZE user units, so its text
 // stays at the body role size, with the rows sharing the card's height. The
-// card's padding there is the approved slide's, in rem (BAR_CHART_CSS).
-export const PLACED_PADDING_REM = { top: 2, side: 2, bottom: 1.5 } as const;
-/** The margin under the unit line in a placed card, in rem (BAR_CHART_CSS .bar-chart-unit). */
-export const UNIT_MARGIN_REM = 1;
+// card's padding there is the approved slide's, as spacing roles (D14, #73;
+// Gulf: 2rem 2rem 1.5rem) in BAR_CHART_CSS.
+export const PLACED_PADDING = { top: "space-6", side: "space-6", bottom: "space-5" } as const satisfies Record<string, SpaceRoleName>;
+/** The margin under the unit line in a placed card, a spacing role (BAR_CHART_CSS .bar-chart-unit; Gulf: 1rem). */
+export const UNIT_MARGIN: SpaceRoleName = "space-4";
 /** A placed single-series bar is this share of its row, as on the approved slide (40 of 92 px); the PowerPoint chart's gap width follows it. */
 export const PLACED_BAR_SHARE = 0.43;
 /** Room left under a placed plot so that rounding never pushes it past the card, in body sizes. */
@@ -168,9 +169,9 @@ type PlotSize = { width: number; height: number; bar: number };
 function plotSize(chart: BarChart, place: PlaceBox | undefined): PlotSize {
   const natural = rowHeight(chart);
   if (place === undefined) return { width: DRAWING_WIDTH, height: chart.categories.length * natural + 2 * PLOT_PADDING, bar: BAR_THICKNESS };
-  const unit = unitLine(chart) === undefined ? 0 : place.lineHeight + UNIT_MARGIN_REM * place.rem;
-  const insideHigh = place.height - (PLACED_PADDING_REM.top + PLACED_PADDING_REM.bottom) * place.rem - unit - PLACED_SLACK;
-  const width = (place.width - 2 * PLACED_PADDING_REM.side * place.rem) * LAYOUT_TEXT_SIZE;
+  const unit = unitLine(chart) === undefined ? 0 : place.lineHeight + place.space[UNIT_MARGIN];
+  const insideHigh = place.height - place.space[PLACED_PADDING.top] - place.space[PLACED_PADDING.bottom] - unit - PLACED_SLACK;
+  const width = (place.width - 2 * place.space[PLACED_PADDING.side]) * LAYOUT_TEXT_SIZE;
   // Too many rows for the card keep their natural height; the overflow check then names the region.
   const row = Math.max(natural, (insideHigh * LAYOUT_TEXT_SIZE - 2 * PLOT_PADDING) / chart.categories.length);
   const bar = chart.series.length === 1 ? Math.max(BAR_THICKNESS, row * PLACED_BAR_SHARE) : BAR_THICKNESS;
@@ -343,7 +344,7 @@ export const BAR_CHART_CSS = `
 .bar-chart-plot text[text-anchor="start"], .bar-chart-plot text:not([text-anchor]) { font-weight: 650; }
 .bar-chart-plot path[stroke]:not([stroke="none"]) { stroke-width: var(--line-weight); }
 [data-region] > .bar-chart { height: 100%; margin: 0; }
-.${PLACED_CLASS} .bar-chart-card { padding: ${PLACED_PADDING_REM.top}rem ${PLACED_PADDING_REM.side}rem ${PLACED_PADDING_REM.bottom}rem; }
-.${PLACED_CLASS} .bar-chart-unit { margin-bottom: ${UNIT_MARGIN_REM}rem; }
+.${PLACED_CLASS} .bar-chart-card { padding: var(--${PLACED_PADDING.top}) var(--${PLACED_PADDING.side}) var(--${PLACED_PADDING.bottom}); }
+.${PLACED_CLASS} .bar-chart-unit { margin-bottom: var(--${UNIT_MARGIN}); }
 .${PLACED_CLASS} .bar-chart-plot { width: 100%; }
 `;
