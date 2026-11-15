@@ -76,7 +76,8 @@ test(
     expect(failed).toHaveLength(1);
     expect(failed[0]).toStartWith("folio: ");
     // `bun link` in the install folder puts folio in ~/.bun/bin (checked in a temp HOME).
-    expect(failed[0]).toContain(`cd "${repoRoot}" && bun link`);
+    // Everything after "run: " is one command to paste.
+    expect(failed[0]).toEndWith(`run: cd '${repoRoot}' && bun link`);
     expect(lines(run.stdout)).toHaveLength(2);
   },
   DOCTOR_TIMEOUT_MS,
@@ -94,7 +95,7 @@ test(
     expect(failed[0]).toStartWith("folio: ");
     expect(failed[0]).toContain("Chrome");
     // Run in the install folder, so bunx uses the pinned playwright and not the latest.
-    expect(failed[0]).toContain(`cd "${repoRoot}" && ${FIX_CHROME}`);
+    expect(failed[0]).toEndWith(`run: cd '${repoRoot}' && ${FIX_CHROME}`);
     expect(lines(run.stdout)).toHaveLength(2);
   },
   DOCTOR_TIMEOUT_MS,
@@ -119,7 +120,7 @@ test(
     expect(failed).toHaveLength(1);
     expect(failed[0]).toStartWith("folio: ");
     expect(failed[0]).toContain("gulf");
-    expect(failed[0]).toContain(`git -C "${install}" checkout -- "styles/gulf/${removed}"`);
+    expect(failed[0]).toEndWith(`restore it: git -C '${install}' checkout -- 'styles/gulf/${removed}'`);
     expect(lines(run.stdout)).toHaveLength(2);
   },
   DOCTOR_TIMEOUT_MS,
