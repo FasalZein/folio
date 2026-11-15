@@ -2,7 +2,7 @@
 // the sources in samples/. T1: the command runs as a subprocess in a fresh
 // working folder; the test inspects only its exit code, output and files.
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
@@ -17,8 +17,18 @@ afterAll(() => {
 });
 
 function sample(...args: string[]) {
-  const cwd = mkdtempSync(join(tmpdir(), "folio-sample-"));
+  return sampleIn(freshDir(), ...args);
+}
+
+function freshDir(): string {
+  // realpath: the command sees its working folder with links resolved (/var is /private/var on macOS).
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "folio-sample-")));
   workDirs.push(cwd);
+  return cwd;
+}
+
+/** Runs folio sample in a working folder that the test has prepared. */
+function sampleIn(cwd: string, ...args: string[]) {
   const run = Bun.spawnSync(["bun", cli, "sample", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
   return { cwd, exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
 }
@@ -76,6 +86,58 @@ test("an unknown style fails with a clear error and writes nothing", () => {
   expect(run.exitCode).toBe(1);
   expect(run.stderr).toBe("folio: style not found: no-such-style\n");
   expect(readdirSync(run.cwd)).toEqual([]);
+});
+
+// #69: bad input fails with a located folio: line, not a broken file or a stack trace.
+const errorLines = (stderr: string) => stderr.split("\n").filter((line) => line !== "" && !line.includes("as plain text"));
+
+test("a style path that holds $& builds the sample (the front matter style line is written as given)", () => {
+  const cwd = freshDir();
+  cpSync(join(repoRoot, "styles", "gulf"), join(cwd, "my$&style"), { recursive: true });
+  const run = sampleIn(cwd, "./my$&style");
+  expect(errorLines(run.stderr)).toEqual([]);
+  expect(run.exitCode).toBe(0);
+  expect(existsSync(join(cwd, "my$&style-sample", "sheet", "sheet.pdf"))).toBe(true);
+  expect(existsSync(join(cwd, "my$&style-sample", "deck", "deck.pdf"))).toBe(true);
+}, 120_000);
+
+test("folio sample ./ inside a style folder names the sample folder after the style folder, not .-sample", () => {
+  const style = join(freshDir(), "brand");
+  cpSync(join(repoRoot, "styles", "gulf"), style, { recursive: true });
+  const run = sampleIn(style, "./");
+  expect(errorLines(run.stderr)).toEqual([]);
+  expect(run.exitCode).toBe(0);
+  expect(existsSync(join(style, ".-sample"))).toBe(false);
+  expect(existsSync(join(style, "brand-sample", "contact.png"))).toBe(true);
+}, 120_000);
+
+/** One folio: line that names the sample folder and says why it could not be written. */
+function expectSampleFolderError(stderr: string, folder: string) {
+  const lines = errorLines(stderr);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toStartWith(`folio: could not write the sample folder ${folder}: `);
+}
+
+test("a read-only working folder fails with one folio: line that names the sample folder", () => {
+  const cwd = freshDir();
+  chmodSync(cwd, 0o555);
+  try {
+    const run = sampleIn(cwd, "gulf");
+    expect(run.exitCode).toBe(1);
+    expectSampleFolderError(run.stderr, join(cwd, "gulf-sample"));
+    expect(readdirSync(cwd)).toEqual([]);
+  } finally {
+    chmodSync(cwd, 0o755);
+  }
+});
+
+test("a file at the sample folder name fails with one folio: line and stays as it was", () => {
+  const cwd = freshDir();
+  writeFileSync(join(cwd, "gulf-sample"), "not a folder\n");
+  const run = sampleIn(cwd, "gulf");
+  expect(run.exitCode).toBe(1);
+  expectSampleFolderError(run.stderr, join(cwd, "gulf-sample"));
+  expect(readFileSync(join(cwd, "gulf-sample"), "utf8")).toBe("not a folder\n");
 });
 
 test("the usage text shows the sample command", () => {
