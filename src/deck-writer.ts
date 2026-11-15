@@ -100,16 +100,49 @@ export type BarChartSpec = {
 
 /**
  * A run of a paragraph: its text, its bold and italic, the target of the link
- * it is, if any, and whether a line break (a hard break in the source) comes
+ * it is, if any, its own theme colour, if any, and whether a line break (a hard break in the source) comes
  * before it inside the same paragraph.
  */
-export type TextRun = { readonly text: string; readonly bold: boolean; readonly italic: boolean; readonly link: string | undefined; readonly lineBreakBefore: boolean };
+export type TextRun = {
+  readonly text: string;
+  readonly bold: boolean;
+  readonly italic: boolean;
+  readonly link: string | undefined;
+  readonly lineBreakBefore: boolean;
+  /** A colour of its own (the marked part of a title, #43); none: its placeholder's or paragraph's colour. */
+  readonly colour?: ThemeColour | undefined;
+};
 
 /**
  * A slide paragraph: plain text in its placeholder's colour, text in a status
  * or evidence colour, or runs that carry inline formatting and links.
  */
 export type SlideParagraph = string | { readonly text: string; readonly colour: FixedColourRole } | { readonly runs: readonly TextRun[] };
+
+/**
+ * #43: a paragraph of a native shape, with its own type: a shape holds the
+ * label, the number and the caption of a tile, each in its type role.
+ * spaceBeforePt is the room above the paragraph.
+ */
+export type ShapeParagraph = {
+  readonly runs: readonly TextRun[];
+  readonly font: ThemeFont;
+  readonly sizePt: number;
+  readonly lineSpacingPt: number;
+  readonly charSpacingPt: number;
+  readonly colour: ThemeColour;
+  readonly spaceBeforePt: number;
+};
+
+/**
+ * #43: a native shape on a slide that holds its own text: a card or a big
+ * number tile (with a card: a filled round rectangle) or a label (no card,
+ * zero insets). Text is top aligned; autofit is off (D42).
+ */
+export type TextShape = { readonly name: string; readonly box: Box; readonly card: Card | undefined; readonly align: "left" | "right"; readonly paragraphs: readonly ShapeParagraph[] };
+
+/** The native shapes of a slide: before, drawn ahead of the placeholder text (so they come first in reading order); after, drawn after it. */
+export type SlideShapes = { readonly before: readonly TextShape[]; readonly after: readonly TextShape[] };
 
 /** D42: a font file embedded in the package, in one face slot of its family. */
 export type EmbeddedFont = { readonly family: string; readonly slot: "regular" | "italic"; readonly data: Uint8Array };
@@ -123,7 +156,11 @@ export interface DeckWriter {
   defineLayout(layout: LayoutSpec): void;
   /** Embeds a whole font file, so the file shows the theme fonts on a machine that does not have them. */
   embedFont(font: EmbeddedFont): void;
-  /** Adds a slide on a defined layout. Keys are placeholder names; each value is the placeholder's paragraphs. Charts are drawn after the text, in order. */
-  addSlide(layout: string, text: Readonly<Record<string, readonly SlideParagraph[]>>, charts?: readonly BarChartSpec[]): void;
+  /**
+   * Adds a slide on a defined layout. Keys are placeholder names; each value
+   * is the placeholder's paragraphs. Shapes before come ahead of the
+   * placeholder text, shapes after follow it; charts are drawn last, in order.
+   */
+  addSlide(layout: string, text: Readonly<Record<string, readonly SlideParagraph[]>>, charts?: readonly BarChartSpec[], shapes?: SlideShapes): void;
   toBytes(): Promise<Uint8Array>;
 }
