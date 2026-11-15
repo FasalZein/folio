@@ -358,6 +358,47 @@ describe("deck", () => {
     });
   }
 
+  // #81: a deck takes no cover (D22, D24); that is the one reason, as in a one-pager, not also the cover's field problems.
+  test("a cover with an unknown field in a deck region fails only as a cover in a deck", () => {
+    const name = "cover-bad-field-in-deck";
+    const source = fixtureSource(name);
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toBe(`folio: ${source}:${lineOf(name, "```cover")}: component "cover": a cover is for flow documents such as a report; a deck takes no cover\n`);
+    expect(existsSync(join(workDir, name, name))).toBe(false);
+  });
+
+  // #81: a line of colons in a code block ends the region or notes block around it, as it ends a named block (#57).
+  for (const [name, what] of [
+    ["colons-in-region-code", 'region "body"'],
+    ["colons-in-notes-code", "the :::notes block"],
+  ] as const) {
+    test(`a line of colons in a code block directly in a region or notes block fails on the code block's line only (${name})`, () => {
+      const source = fixtureSource(name);
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      const code = lineOf(name, "```text");
+      expect(run.stderr).toBe(
+        `folio: ${source}:${code}: slide 1: the code block has no closing line before the line of colons on line ${code + 1}, which ends ${what}: a line of colons ends a block inside a code block too, so close the code block first, or open ${what} with more colons than that line\n`,
+      );
+      expect(existsSync(join(workDir, name, name))).toBe(false);
+    });
+  }
+
+  // #81 (from #71 review): a ::slide line inside an open block of a closed region or notes block would drop the next slide.
+  for (const name of ["slide-in-callout-in-region", "slide-in-callout-in-notes"]) {
+    test(`a ::slide line inside a callout of a closed region or notes block fails on the slide line (${name})`, () => {
+      const source = fixtureSource(name);
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      const callout = lineOf(name, ":::callout");
+      expect(run.stderr).toBe(
+        `folio: ${source}:${lineOf(name, "::slide", 2)}: slide 1: the ::slide line is inside the callout block on line ${callout}: close that block with its own ::: line before the next slide\n`,
+      );
+      expect(existsSync(join(workDir, name, name))).toBe(false);
+    });
+  }
+
   // #57: the one error is the missing closing line, not an empty region as well.
   test("an open region with no content fails only as not closed", () => {
     const source = fixtureSource("open-empty-region");

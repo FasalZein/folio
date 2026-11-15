@@ -31,11 +31,12 @@ export function fencedComponent(node: Code, definition: ComponentDefinition<Sche
     return node;
   }
 
-  const body = bodyFields(doc);
-  if (body === undefined) {
-    problems.push({ ...at, component, reason: `the body must be fields, one "name: value" per line (fields: ${Object.keys(definition.schema).join(", ")})` });
+  const read = bodyFields(doc, definition);
+  if ("reason" in read) {
+    problems.push({ ...at, component, reason: read.reason });
     return node;
   }
+  const body = read.fields;
 
   const splits = splitNumbers(doc.contents, node.value, []);
   problems.push(
@@ -69,10 +70,27 @@ function yamlMessage(message: string): string {
   return (message.split("\n")[0] ?? "").replace(/ at line \d+, column \d+:$/, "");
 }
 
-/** The body as fields, or undefined when it is not a map. An empty body holds no fields, so the check reports each missing one. */
-function bodyFields(doc: ReturnType<typeof parseDocument>): Record<string, unknown> | undefined {
-  const body: unknown = doc.contents === null ? {} : doc.toJS();
-  return typeof body !== "object" || body === null || Array.isArray(body) || body instanceof DataRef ? undefined : (body as Record<string, unknown>);
+/** The yaml package's message when aliases would expand past its limit (maxAliasCount); the limit bounds the work. */
+const ALIAS_LIMIT_MESSAGE = "Excessive alias count";
+
+/**
+ * The body as fields, or the reason it is not fields. An empty body holds no
+ * fields, so the check reports each missing one. The yaml package reports an
+ * alias it cannot resolve, or aliases that expand past its limit, by throwing
+ * a ReferenceError from toJS, not as a parse error (#81).
+ */
+function bodyFields(doc: ReturnType<typeof parseDocument>, definition: ComponentDefinition<Schema>): { fields: Record<string, unknown> } | { reason: string } {
+  let body: unknown;
+  try {
+    body = doc.contents === null ? {} : doc.toJS();
+  } catch (error) {
+    if (!(error instanceof ReferenceError)) throw error;
+    return { reason: error.message.startsWith(ALIAS_LIMIT_MESSAGE) ? "the body uses too many YAML aliases (*name); write the values out" : `body is not valid YAML: ${yamlMessage(error.message)}` };
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body) || body instanceof DataRef) {
+    return { reason: `the body must be fields, one "name: value" per line (fields: ${Object.keys(definition.schema).join(", ")})` };
+  }
+  return { fields: body as Record<string, unknown> };
 }
 
 /**

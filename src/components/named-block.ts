@@ -346,19 +346,27 @@ function checkBlock(child: ContainerDirective, around: string | undefined, close
     findOpenBlocks(child, true, walk);
     return;
   }
-  const childClosed = around?.length === fence.length ? closed : isClosed(child, walk.markdown);
-  reportUnclosed(child, fence, childClosed, walk);
+  const sameFence = around?.length === fence.length;
+  const childClosed = sameFence ? closed : isClosed(child, walk.markdown);
+  reportUnclosed(child, fence, childClosed, !sameFence && endsOnColonLine(child, fence, walk.markdown), walk);
   findOpenBlocks(child, childClosed, walk);
 }
 
 const blockAt = (child: ContainerDirective, walk: Walk) => ({ file: walk.file, line: lineOf(child), component: child.name });
 
-/** A block with no closing line of its own, and a code block that its closing line cut. */
-function reportUnclosed(child: ContainerDirective, fence: string, childClosed: boolean, walk: Walk): void {
+/**
+ * A block with no closing line of its own, and a code block that its closing
+ * line cut. endsOnColons: the block's last line is a line of colons. When an
+ * outer block's longer closing line ends it inside its last code block, that
+ * code block holds the line, so isClosed sees no closing line; the cut code
+ * block is then the one reason (#81).
+ */
+function reportUnclosed(child: ContainerDirective, fence: string, childClosed: boolean, endsOnColons: boolean, walk: Walk): void {
   const { markdown } = walk;
-  if (!childClosed || endsInSameFence(child, markdown)) walk.problems.push({ ...blockAt(child, walk), reason: `has no closing ${fence} line: a named block ends with a line of ${fence}` });
   const cut = cutCodeBlock(child, markdown);
-  if (childClosed && cut !== undefined) walk.problems.push({ ...blockAt(child, walk), line: cut.line, reason: `the code block has no closing line before the line of colons on line ${cut.colonsLine}, which ends the named block: a line of colons ends a named block inside a code block too, so close the code block first, or open the named block with more colons than that line` });
+  const cutByOuter = !childClosed && endsOnColons && cut !== undefined;
+  if ((!childClosed && !cutByOuter) || endsInSameFence(child, markdown)) walk.problems.push({ ...blockAt(child, walk), reason: `has no closing ${fence} line: a named block ends with a line of ${fence}` });
+  if ((childClosed || cutByOuter) && cut !== undefined) walk.problems.push({ ...blockAt(child, walk), line: cut.line, reason: `the code block has no closing line before the line of colons on line ${cut.colonsLine}, which ends the named block: a line of colons ends a named block inside a code block too, so close the code block first, or open the named block with more colons than that line` });
 }
 
 /**
@@ -370,6 +378,19 @@ function reportUnclosed(child: ContainerDirective, fence: string, childClosed: b
  */
 export function isLeftOpen(node: ContainerDirective, markdown: string): boolean {
   return !isClosed(node, markdown) || lastBlockFence(node, markdown) >= closingFence(node, markdown).length;
+}
+
+/**
+ * Whether the source line where the block ends is a line of at least as many
+ * colons as fence. A block that an outer block's closing line ended inside a
+ * code block ends at the start of that line, so its own text does not hold it.
+ */
+function endsOnColonLine(node: ContainerDirective, fence: string, markdown: string): boolean {
+  const end = endOffset(node);
+  const lineStart = markdown.lastIndexOf("\n", end - 1) + 1;
+  const lineEnd = markdown.indexOf("\n", end);
+  const line = markdown.slice(lineStart, lineEnd < 0 ? undefined : lineEnd).replace(/^[ \t>]*/, "").trim();
+  return /^:+$/.test(line) && line.length >= fence.length;
 }
 
 /** True when the block's last block opens with as many colons as it does. */
@@ -392,7 +413,7 @@ function lastBlockFence(node: ContainerDirective, markdown: string): number {
  * block quote is not read: its lines start with ">", so a colon line in a
  * quoted code block does not end the block.
  */
-function cutCodeBlock(node: ContainerDirective, markdown: string): { line: number; colonsLine: number } | undefined {
+export function cutCodeBlock(node: ContainerDirective, markdown: string): { line: number; colonsLine: number } | undefined {
   const last = lastCode(node);
   if (last === undefined || !hasNoClosingFence(last, markdown)) return undefined;
   return { line: lineOf(last), colonsLine: node.position?.end.line ?? 1 };
