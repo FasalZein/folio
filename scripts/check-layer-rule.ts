@@ -42,6 +42,18 @@ type Hit = { file: string; line: number; kind: "raw colour" | "font family" | "r
 // A slash after one of these starts a regular expression, not a division.
 const BEFORE_REGEX = "(,=:[!&|?{};+-*%<>~^";
 
+/**
+ * A regular expression literal from its opening slash: escapes (which may
+ * escape a line end), character classes (in which a slash does not end it),
+ * and other characters up to a slash or a line end; then that slash or line
+ * end, and the flags.
+ */
+const REGEX_LITERAL = /\/(?:\\[\s\S]|\[(?:\\[\s\S]|[^\]\\\n])*\]?|[^/\\\n[])*[\s\S]?[a-z]*/y;
+
+/** The brace depth of code inside an interpolation, and the last character that is not white space ("x" after a literal). */
+type CodeState = { depth: number; previous: string };
+const BRACE_DEPTH: Record<string, number> = { "{": 1, "}": -1 };
+
 /** Finds every string and template literal in TypeScript source. */
 function literals(src: string): Literal[] {
   const found: Literal[] = [];
@@ -58,74 +70,84 @@ function literals(src: string): Literal[] {
     let j = pos + 1;
     let text = "";
     while (j < src.length && src[j] !== "`") {
-      if (src[j] === "\\") {
-        text += src.slice(j, j + 2);
-        j += 2;
-      } else if (src[j] === "$" && src[j + 1] === "{") {
-        const firstInner = found.length;
-        const end = code(j + 2, true);
-        const span = [...src.slice(j, end)].map((c): string => (c === "\n" ? "\n" : MASK));
-        // Each literal inside spans its own source text, so it lands in place.
-        for (const inner of found.slice(firstInner)) {
-          for (let k = 0; k < inner.text.length; k++) span[inner.start - j + k] = inner.text[k] ?? MASK;
-        }
-        text += span.join("");
-        j = end;
-      } else {
-        text += src[j];
-        j++;
-      }
+      const [part, end] = templatePart(j);
+      text += part;
+      j = end;
     }
     found.push({ start: pos + 1, text });
     return j + 1;
   }
 
-  function regex(pos: number): number {
-    let j = pos + 1;
-    let inClass = false;
-    while (j < src.length && src[j] !== "\n") {
-      const c = src[j];
-      if (c === "\\") j++;
-      else if (c === "[") inClass = true;
-      else if (c === "]") inClass = false;
-      else if (c === "/" && !inClass) break;
-      j++;
-    }
-    j++;
-    while (j < src.length && /[a-z]/.test(src[j] ?? "")) j++;
-    return j;
+  /** One part of a template literal at j: an escape, an interpolation or one character; its text and where the next part starts. */
+  function templatePart(j: number): [string, number] {
+    if (src[j] === "\\") return [src.slice(j, j + 2), j + 2];
+    if (src[j] === "$" && src[j + 1] === "{") return interpolation(j);
+    return [src.charAt(j), j + 1];
   }
+
+  /** An interpolation ${...} at j as masked text, with each literal inside it in its place. */
+  function interpolation(j: number): [string, number] {
+    const firstInner = found.length;
+    const end = code(j + 2, true);
+    const span = [...src.slice(j, end)].map((c): string => (c === "\n" ? "\n" : MASK));
+    // Each literal inside spans its own source text, so it lands in place.
+    for (const inner of found.slice(firstInner)) {
+      for (let k = 0; k < inner.text.length; k++) span[inner.start - j + k] = inner.text[k] ?? MASK;
+    }
+    return [span.join(""), end];
+  }
+
+  /** Skips a regular expression literal from its opening slash to the end of its flags. */
+  function regex(pos: number): number {
+    REGEX_LITERAL.lastIndex = pos;
+    REGEX_LITERAL.exec(src);
+    return REGEX_LITERAL.lastIndex;
+  }
+
+  /** The reader of a string or template literal by its opening quote. */
+  const readers: Record<string, (pos: number) => number> = { "'": quoted, '"': quoted, "`": template };
 
   /** Reads code from pos. Nested: stops after the } that closes an interpolation. */
   function code(pos: number, nested: boolean): number {
-    let depth = 0;
-    let previous = "";
+    const state: CodeState = { depth: 0, previous: "" };
     while (pos < src.length) {
-      const c = src[pos] ?? "";
-      const next = src[pos + 1];
-      if (c === "/" && next === "/") {
-        const end = src.indexOf("\n", pos);
-        pos = end < 0 ? src.length : end;
-      } else if (c === "/" && next === "*") {
-        const end = src.indexOf("*/", pos + 2);
-        pos = end < 0 ? src.length : end + 2;
-      } else if (c === "'" || c === '"' || c === "`") {
-        pos = c === "`" ? template(pos) : quoted(pos);
-        previous = "x";
-      } else if (c === "/" && (previous === "" || BEFORE_REGEX.includes(previous))) {
-        pos = regex(pos);
-        previous = "x";
-      } else {
-        if (nested && c === "{") depth++;
-        if (nested && c === "}") {
-          if (depth === 0) return pos + 1;
-          depth--;
-        }
-        if (!/\s/.test(c)) previous = c;
-        pos++;
-      }
+      const end = commentEnd(pos) ?? literalEnd(pos, state);
+      if (end !== undefined) pos = end;
+      else if (closesInterpolation(pos, nested, state)) return pos + 1;
+      else pos++;
     }
     return pos;
+  }
+
+  /** The end of a comment that starts at pos, or undefined. */
+  function commentEnd(pos: number): number | undefined {
+    if (src[pos] !== "/") return undefined;
+    if (src[pos + 1] === "/") return lineEnd(src.indexOf("\n", pos));
+    if (src[pos + 1] === "*") return lineEnd(src.indexOf("*/", pos + 2), 2);
+    return undefined;
+  }
+
+  /** Where a search for a comment's end leaves off: past the end marker, or the end of the source when there is none. */
+  function lineEnd(found: number, marker = 0): number {
+    return found < 0 ? src.length : found + marker;
+  }
+
+  /** The end of a string, template or regular expression literal that starts at pos, or undefined. */
+  function literalEnd(pos: number, state: CodeState): number | undefined {
+    const c = src.charAt(pos);
+    // BEFORE_REGEX.includes("") is true: a slash at the start of the code starts a regular expression.
+    const read = readers[c] ?? (c === "/" && BEFORE_REGEX.includes(state.previous) ? regex : undefined);
+    if (read === undefined) return undefined;
+    state.previous = "x";
+    return read(pos);
+  }
+
+  /** Reads one character of code; true when it is the } that closes a nested interpolation. */
+  function closesInterpolation(pos: number, nested: boolean, state: CodeState): boolean {
+    const c = src.charAt(pos);
+    state.depth += BRACE_DEPTH[c] ?? 0;
+    if (!/\s/.test(c)) state.previous = c;
+    return nested && state.depth < 0;
   }
 
   code(0, false);
@@ -185,48 +207,62 @@ function plainValue(value: string): string {
   return blank(blank(blank(value, ROLE_REFERENCE).replaceAll(MASK, " "), /"[^"]*"|'[^']*'/g), /url\([^)]*\)/gi);
 }
 
+type AddHit = (offset: number, hit: Omit<Hit, "file" | "line">) => void;
+
 function check(file: string): Hit[] {
   const src = readFileSync(file, "utf8");
   const lineAt = (offset: number) => src.slice(0, offset).split("\n").length;
   const hits = new Map<string, Hit>();
-  const add = (offset: number, hit: Omit<Hit, "file" | "line">) =>
+  const add: AddHit = (offset, hit) =>
     // A literal inside an interpolation is read twice, alone and in its outer
     // template, at the same source offset: report it once.
     hits.set(offset + hit.kind + hit.value, { file, line: lineAt(offset), ...hit });
   for (const literal of literals(src)) {
     const text = blank(literal.text, /\/\*[\s\S]*?\*\//g);
-    for (const m of text.matchAll(AT_RULE_PRELUDE)) {
-      const prelude = plainValue(m[0]);
-      const declaration = m[0].replaceAll(MASK, "").trim().replace(/\s+/g, " ");
-      const at = (index: number) => literal.start + (m.index ?? 0) + index;
-      for (const c of prelude.matchAll(COLOUR)) add(at(c.index ?? 0), { kind: "raw colour", value: c[0], declaration });
-      for (const l of prelude.matchAll(LENGTH)) {
-        if (isRawSize(l[0])) add(at(l.index ?? 0), { kind: "raw size", value: l[0], declaration });
-      }
-    }
-    for (const m of blank(text, AT_RULE_PRELUDE).matchAll(DECLARATION)) {
-      const [, , property = "", rawValue = ""] = m;
-      const valueStart = (m.index ?? 0) + m[0].length - rawValue.length;
-      if (text[valueStart + rawValue.length] === "{") continue;
-      const prop = property.toLowerCase();
-      const declaration = (property + ": " + rawValue.replaceAll(MASK, "").trim()).replace(/\s+/g, " ");
-      const report = (kind: Hit["kind"], index: number, token: string) =>
-        add(literal.start + valueStart + index, { kind, value: token, declaration });
-
-      if (prop === "font-family" || prop === "font") {
-        const rest = blank(blank(rawValue, ROLE_REFERENCE).replaceAll(MASK, " "), GLOBAL_KEYWORD);
-        const first = rest.search(/[^\s,]/);
-        if (first >= 0) report("font family", first, rest.slice(first).trim());
-      }
-      const plain = plainValue(rawValue);
-      for (const c of plain.matchAll(COLOUR)) report("raw colour", c.index ?? 0, c[0]);
-      for (const l of plain.matchAll(LENGTH)) {
-        if (isRawSize(l[0])) report("raw size", l.index ?? 0, l[0]);
-      }
-      if (prop === "font-size") for (const k of plain.matchAll(FONT_SIZE_KEYWORD)) report("raw size", k.index ?? 0, k[0]);
-    }
+    for (const m of text.matchAll(AT_RULE_PRELUDE)) checkPrelude(m[0], literal.start + m.index, add);
+    for (const m of blank(text, AT_RULE_PRELUDE).matchAll(DECLARATION)) checkDeclaration(m, text, literal.start, add);
   }
   return [...hits.values()];
+}
+
+/** An at-rule prelude at offset start: its raw colours and sizes. */
+function checkPrelude(prelude: string, start: number, add: AddHit): void {
+  const declaration = prelude.replaceAll(MASK, "").trim().replace(/\s+/g, " ");
+  for (const hit of colourAndSizeHits(plainValue(prelude))) add(start + hit.index, { kind: hit.kind, value: hit.value, declaration });
+}
+
+/** One "property: value" match in a literal's text that starts at offset literalStart. */
+function checkDeclaration(m: RegExpExecArray, text: string, literalStart: number, add: AddHit): void {
+  const [, , property = "", rawValue = ""] = m;
+  const valueStart = m.index + m[0].length - rawValue.length;
+  if (text[valueStart + rawValue.length] === "{") return;
+  const prop = property.toLowerCase();
+  const declaration = (property + ": " + rawValue.replaceAll(MASK, "").trim()).replace(/\s+/g, " ");
+  const report = (kind: Hit["kind"], index: number, token: string) => add(literalStart + valueStart + index, { kind, value: token, declaration });
+  if (prop === "font-family" || prop === "font") reportFontFamily(rawValue, report);
+  const plain = plainValue(rawValue);
+  const found = [...colourAndSizeHits(plain), ...(prop === "font-size" ? fontSizeKeywordHits(plain) : [])];
+  for (const hit of found) report(hit.kind, hit.index, hit.value);
+}
+
+type ValueHit = { kind: Hit["kind"]; index: number; value: string };
+
+/** Raw colours, then raw sizes, in a plain value, each with its index there. */
+function colourAndSizeHits(plain: string): ValueHit[] {
+  const colours = [...plain.matchAll(COLOUR)].map((c): ValueHit => ({ kind: "raw colour", index: c.index, value: c[0] }));
+  const sizes = [...plain.matchAll(LENGTH)].filter((l) => isRawSize(l[0])).map((l): ValueHit => ({ kind: "raw size", index: l.index, value: l[0] }));
+  return [...colours, ...sizes];
+}
+
+function fontSizeKeywordHits(plain: string): ValueHit[] {
+  return [...plain.matchAll(FONT_SIZE_KEYWORD)].map((k): ValueHit => ({ kind: "raw size", index: k.index, value: k[0] }));
+}
+
+/** Any font family value other than a role reference or a global keyword. */
+function reportFontFamily(rawValue: string, report: (kind: Hit["kind"], index: number, token: string) => void): void {
+  const rest = blank(blank(rawValue, ROLE_REFERENCE).replaceAll(MASK, " "), GLOBAL_KEYWORD);
+  const first = rest.search(/[^\s,]/);
+  if (first >= 0) report("font family", first, rest.slice(first).trim());
 }
 
 function typescriptFiles(path: string): string[] {

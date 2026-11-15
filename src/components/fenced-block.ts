@@ -1,5 +1,5 @@
 import type { Code, RootContent } from "mdast";
-import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Node as YamlNode } from "yaml";
+import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Node as YamlNode, type Scalar } from "yaml";
 import { DATA_REF_TAG, DataRef, type DataFile } from "../data-file";
 import { checkFields, fieldName, type FieldPath, type LocatedProblem, type SourceLocation } from "./check";
 import type { ComponentDefinition, ComponentNode, Schema } from "./definition";
@@ -15,8 +15,7 @@ import type { ComponentDefinition, ComponentNode, Schema } from "./definition";
  * YAML parser gives it, else the line where the block starts.
  */
 export function fencedComponent(node: Code, definition: ComponentDefinition<Schema>, file: string, data: DataFile | undefined, problems: LocatedProblem[]): RootContent {
-  const start = node.position?.start.line ?? 1;
-  const end = node.position?.end.line ?? start;
+  const { start, end } = lineSpan(node);
   const component = definition.name;
   // Line 1 of the body is the line after the opening fence. Keep the line
   // inside the block: an error at the end of the body points past it.
@@ -28,40 +27,59 @@ export function fencedComponent(node: Code, definition: ComponentDefinition<Sche
   const doc = parseDocument(node.value, { lineCounter, customTags: [DATA_REF_TAG] });
   const [error] = doc.errors;
   if (error !== undefined) {
-    // The parser's message ends with " at line N, column M:" in body lines; the located text gives the source line instead.
-    const message = (error.message.split("\n")[0] ?? "").replace(/ at line \d+, column \d+:$/, "");
-    const line = error.linePos === undefined ? start : sourceLine(error.linePos[0].line);
-    problems.push({ file, line, component, reason: `body is not valid YAML: ${message}` });
+    problems.push({ file, line: error.linePos === undefined ? start : sourceLine(error.linePos[0].line), component, reason: `body is not valid YAML: ${yamlMessage(error.message)}` });
     return node;
   }
 
-  // An empty body holds no fields, so the check reports each missing one.
-  const body: unknown = doc.contents === null ? {} : doc.toJS();
-  if (typeof body !== "object" || body === null || Array.isArray(body) || body instanceof DataRef) {
+  const body = bodyFields(doc);
+  if (body === undefined) {
     problems.push({ ...at, component, reason: `the body must be fields, one "name: value" per line (fields: ${Object.keys(definition.schema).join(", ")})` });
     return node;
   }
 
   const splits = splitNumbers(doc.contents, node.value, []);
-  if (splits.length > 0) {
-    for (const { path, offset, text } of splits) {
-      problems.push({ file, line: sourceLine(lineCounter.linePos(offset).line), component, field: fieldName(path), path, reason: `in a list in brackets, "${text}" reads as two values, ${text.replace(",", " and ")}; write a number with commas in quotes ("${text}") or one entry per line` });
-    }
-    return node;
-  }
+  problems.push(
+    ...splits.map(({ path, offset, text }) => ({ file, line: sourceLine(lineCounter.linePos(offset).line), component, field: fieldName(path), path, reason: `in a list in brackets, "${text}" reads as two values, ${text.replace(",", " and ")}; write a number with commas in quotes ("${text}") or one entry per line` })),
+  );
+  if (splits.length > 0) return node;
 
-  const checked = checkFields(definition, body as Record<string, unknown>, data);
+  const checked = checkFields(definition, body, data);
   if (!checked.ok) {
-    for (const { fieldLine, ...problem } of checked.problems) {
-      const textLine = fieldLine === undefined || problem.path === undefined ? undefined : blockTextLine(doc.contents, problem.path, fieldLine, lineCounter);
-      const offset = problem.path === undefined ? undefined : entryOffset(doc.contents, problem.path);
-      const line = textLine !== undefined ? sourceLine(textLine) : offset === undefined ? start : sourceLine(lineCounter.linePos(offset).line);
-      problems.push({ file, line, ...problem });
-    }
+    problems.push(...checked.problems.map(({ fieldLine, ...problem }) => ({ file, line: problemLine(doc.contents, problem.path, fieldLine, lineCounter, sourceLine) ?? start, ...problem })));
     return node;
   }
   const result: ComponentNode = { type: "folioComponent", name: component, content: { fields: checked.values, body: [] }, position: node.position };
   return result;
+}
+
+/** The first and last source line of the block; line 1 when the parser gave no position. */
+function lineSpan(node: Code): { start: number; end: number } {
+  if (node.position === undefined) return { start: 1, end: 1 };
+  return { start: node.position.start.line, end: node.position.end.line };
+}
+
+/** The parser's first message line. It ends with " at line N, column M:" in body lines; the located text gives the source line instead. */
+function yamlMessage(message: string): string {
+  return (message.split("\n")[0] ?? "").replace(/ at line \d+, column \d+:$/, "");
+}
+
+/** The body as fields, or undefined when it is not a map. An empty body holds no fields, so the check reports each missing one. */
+function bodyFields(doc: ReturnType<typeof parseDocument>): Record<string, unknown> | undefined {
+  const body: unknown = doc.contents === null ? {} : doc.toJS();
+  return typeof body !== "object" || body === null || Array.isArray(body) || body instanceof DataRef ? undefined : (body as Record<string, unknown>);
+}
+
+/**
+ * The source line of a problem: the line inside a block text value when the
+ * problem names one, else the line of its deepest entry, else undefined (the
+ * block's first line).
+ */
+function problemLine(root: YamlNode | null, path: FieldPath | undefined, fieldLine: number | undefined, lineCounter: LineCounter, sourceLine: (bodyLine: number) => number): number | undefined {
+  if (path === undefined) return undefined;
+  const textLine = fieldLine === undefined ? undefined : blockTextLine(root, path, fieldLine, lineCounter);
+  if (textLine !== undefined) return sourceLine(textLine);
+  const offset = entryOffset(root, path);
+  return offset === undefined ? undefined : sourceLine(lineCounter.linePos(offset).line);
 }
 
 /**
@@ -78,13 +96,24 @@ function splitNumbers(node: unknown, source: string, path: FieldPath): { path: F
   const found = node.items.flatMap((item, i) => splitNumbers(item, source, [...path, i]));
   if (!node.flow) return found;
   node.items.forEach((item, i) => {
-    const next = node.items[i + 1];
-    if (!isScalar(item) || !isScalar(next) || typeof item.value !== "number" || typeof next.value !== "number" || !item.range || !next.range) return;
-    const between = source.slice(item.range[1], next.range[0]);
-    const second = source.slice(next.range[0], next.range[1]);
-    if (between === "," && /^\d{3}$/.test(second)) found.push({ path: [...path, i + 1], offset: item.range[0], text: `${source.slice(item.range[0], item.range[1])},${second}` });
+    const first = numberRange(item);
+    const next = numberRange(node.items[i + 1]);
+    if (first === undefined || next === undefined) return;
+    const second = source.slice(next[0], next[1]);
+    if (source.slice(first[1], next[0]) === "," && /^\d{3}$/.test(second)) found.push({ path: [...path, i + 1], offset: first[0], text: `${source.slice(first[0], first[1])},${second}` });
   });
   return found;
+}
+
+/** The source range of a YAML number item, or undefined for any other item. */
+function numberRange(item: unknown): readonly [number, number, number] | undefined {
+  return isScalar(item) && typeof item.value === "number" && item.range ? item.range : undefined;
+}
+
+/** The value of one step on a path: a field of a map or an item of a list, if it exists. */
+function childAt(node: unknown, step: string | number): unknown {
+  if (isMap(node)) return node.items.find((p) => isScalar(p.key) && p.key.value === step)?.value;
+  return isSeq(node) && typeof step === "number" ? node.items[step] : undefined;
 }
 
 /**
@@ -93,13 +122,8 @@ function splitNumbers(node: unknown, source: string, path: FieldPath): { path: F
  * every line where the source has it, so another value gives no line.
  */
 function blockTextLine(root: YamlNode | null, path: FieldPath, fieldLine: number, lineCounter: LineCounter): number | undefined {
-  let node: unknown = root;
-  for (const step of path) {
-    if (isMap(node)) node = node.items.find((p) => isScalar(p.key) && p.key.value === step)?.value;
-    else if (isSeq(node) && typeof step === "number") node = node.items[step];
-    else return undefined;
-  }
-  if (!isScalar(node) || node.type !== "BLOCK_LITERAL" || node.range === undefined || node.range === null) return undefined;
+  const node = path.reduce<unknown>(childAt, root);
+  if (!isScalar(node) || node.type !== "BLOCK_LITERAL" || !node.range) return undefined;
   return lineCounter.linePos(node.range[0]).line + fieldLine;
 }
 
@@ -112,19 +136,19 @@ function entryOffset(root: YamlNode | null, path: FieldPath): number | undefined
   let node: unknown = root;
   let offset: number | undefined;
   for (const step of path) {
-    if (isMap(node)) {
-      const pair = node.items.find((p) => isScalar(p.key) && p.key.value === step);
-      if (pair === undefined) break;
-      offset = isScalar(pair.key) ? pair.key.range?.[0] : undefined;
-      node = pair.value;
-    } else if (isSeq(node) && typeof step === "number") {
-      const item = node.items[step];
-      if (item === undefined) break;
-      offset = (item as YamlNode).range?.[0];
-      node = item;
-    } else {
-      break;
-    }
+    const entry = entryAt(node, step);
+    if (entry === undefined) break;
+    ({ node, offset } = entry);
   }
   return offset;
+}
+
+/** One step of entryOffset: the entry's value and the offset of its key or item, or undefined when it does not exist. */
+function entryAt(node: unknown, step: string | number): { node: unknown; offset: number | undefined } | undefined {
+  if (isMap(node)) {
+    const pair = node.items.find((p) => isScalar(p.key) && p.key.value === step);
+    return pair === undefined ? undefined : { node: pair.value, offset: (pair.key as Scalar).range?.[0] };
+  }
+  const item = isSeq(node) && typeof step === "number" ? node.items[step] : undefined;
+  return item === undefined ? undefined : { node: item, offset: (item as YamlNode).range?.[0] };
 }

@@ -84,25 +84,42 @@ const damaged = (reason: string) => new NotAFontError(`a damaged font file: ${re
 
 function postScriptName(data: Buffer, table: Table | undefined): string | undefined {
   if (table === undefined) return undefined;
+  const { count, strings, end, tooShort } = nameTable(data, table);
+  for (let i = 0; i < count; i++) {
+    const name = postScriptNameAt(data, table.offset + NAME_HEADER_BYTES + NAME_RECORD_BYTES * i, strings, end, tooShort);
+    if (name !== undefined) return name;
+  }
+  return undefined;
+}
+
+/** The name table's record count, where its strings start and where it ends. Throws tooShort when its header or records run past its end. */
+function nameTable(data: Buffer, table: Table): { count: number; strings: number; end: number; tooShort: NotAFontError } {
   const end = table.offset + table.length;
   const tooShort = damaged('its table "name" is too short');
   if (table.length < NAME_HEADER_BYTES) throw tooShort;
   const count = data.readUInt16BE(table.offset + 2);
   const strings = table.offset + data.readUInt16BE(table.offset + 4);
   if (table.offset + NAME_HEADER_BYTES + NAME_RECORD_BYTES * count > end) throw tooShort;
-  for (let i = 0; i < count; i++) {
-    const record = table.offset + NAME_HEADER_BYTES + NAME_RECORD_BYTES * i;
-    if (data.readUInt16BE(record + 6) !== POSTSCRIPT_NAME_ID) continue;
-    const platform = data.readUInt16BE(record);
-    const start = strings + data.readUInt16BE(record + 10);
-    const length = data.readUInt16BE(record + 8);
-    if (start + length > end) throw tooShort;
-    const raw = data.subarray(start, start + length);
-    // Unicode and Windows names are UTF-16BE; a PostScript name is ASCII.
-    if (platform === PLATFORM_UNICODE || platform === PLATFORM_WINDOWS) return Buffer.from(raw).swap16().toString("utf16le");
-    if (platform === PLATFORM_MAC) return raw.toString("latin1");
-  }
-  return undefined;
+  return { count, strings, end, tooShort };
+}
+
+/** Unicode and Windows names are UTF-16BE; a Macintosh PostScript name is ASCII. */
+const NAME_ENCODINGS: Record<number, "utf-16be" | "latin1"> = { [PLATFORM_UNICODE]: "utf-16be", [PLATFORM_WINDOWS]: "utf-16be", [PLATFORM_MAC]: "latin1" };
+
+/**
+ * The PostScript name in one name record, or undefined when the record holds
+ * another name or a platform with no known encoding. Throws tooShort when its
+ * string runs past the end of the name table.
+ */
+function postScriptNameAt(data: Buffer, record: number, strings: number, end: number, tooShort: NotAFontError): string | undefined {
+  if (data.readUInt16BE(record + 6) !== POSTSCRIPT_NAME_ID) return undefined;
+  const encoding = NAME_ENCODINGS[data.readUInt16BE(record)];
+  const start = strings + data.readUInt16BE(record + 10);
+  const length = data.readUInt16BE(record + 8);
+  if (start + length > end) throw tooShort;
+  if (encoding === undefined) return undefined;
+  const raw = data.subarray(start, start + length);
+  return encoding === "latin1" ? raw.toString("latin1") : Buffer.from(raw).swap16().toString("utf16le");
 }
 
 /**

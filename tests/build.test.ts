@@ -67,6 +67,20 @@ function postScriptPrefix(family: string): string {
   return family.replaceAll(" ", "");
 }
 
+const NAME_TOO_SHORT = 'a damaged font file: its table "name" is too short';
+
+/** A copy of a font file whose table directory gives the name table the length that length(number of name records) returns. */
+function withNameTableLength(font: Buffer, length: (records: number) => number): Buffer {
+  const copy = Buffer.from(font);
+  // OpenType spec, "Organization of an OpenType font": a 12-byte header, then 16-byte table records (tag, checksum, offset, length).
+  for (let i = 0; i < copy.readUInt16BE(4); i++) {
+    const record = 12 + 16 * i;
+    if (copy.toString("latin1", record, record + 4) !== "name") continue;
+    copy.writeUInt32BE(length(copy.readUInt16BE(copy.readUInt32BE(record + 8) + 2)), record + 12);
+  }
+  return copy;
+}
+
 /** Copies the fixture style to the work folder, changes its data, and returns the copy's folder. */
 function brokenStyle(name: string, change: (style: { roles: Record<string, unknown>; fonts: { file: string }[]; variants: Record<string, unknown> }, dir: string) => void): string {
   const dir = join(workDir, "styles", name);
@@ -218,6 +232,10 @@ describe("folio build", () => {
     // A WOFF2 file starts with the signature "wOF2" (W3C WOFF2, section 3).
     { name: "a WOFF2 web font", file: "fonts/web.woff2", bytes: () => Buffer.concat([Buffer.from("wOF2"), Buffer.alloc(44)]), reason: "a WOFF2 web font file" },
     { name: "a cut-short TrueType file", file: "fonts/cut.ttf", bytes: (font) => font.subarray(0, 64), reason: "damaged" },
+    // The name table (OpenType spec, "name"): a 6-byte header, 12-byte name records, then their strings.
+    { name: "a font whose name table is shorter than its header", file: "fonts/short-name.ttf", bytes: (font) => withNameTableLength(font, () => 2), reason: NAME_TOO_SHORT },
+    { name: "a font whose name records run past its name table", file: "fonts/cut-records.ttf", bytes: (font) => withNameTableLength(font, () => 6), reason: NAME_TOO_SHORT },
+    { name: "a font whose PostScript name runs past its name table", file: "fonts/cut-strings.ttf", bytes: (font) => withNameTableLength(font, (records) => 6 + 12 * records), reason: NAME_TOO_SHORT },
   ];
   for (const { name, file, bytes, reason } of notFonts) {
     test(`fails and names the style file and the font entry when a style font file is ${name}`, () => {

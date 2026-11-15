@@ -21,6 +21,11 @@ const ALLOWED_LINK_TEXT = "a link goes to an http, https or mailto address, or t
 const IMAGES_NOT_BUILT =
   "images are not built yet. A later release adds them: the source names an image file by its path, a missing file fails the build, and every image needs a short description. Remove the image for now.";
 
+/** The reason a link address is not allowed, or undefined when it is; where names a definition. */
+function linkReason(url: string, where: string): string | undefined {
+  return ALLOWED_LINK.test(url) ? undefined : `link address "${url}"${where}: ${ALLOWED_LINK_TEXT}`;
+}
+
 /** Every image, and every link address that is not allowed, in source order. */
 export function findAddressProblems(tree: Root, file: string): AddressProblem[] {
   const definitions = new Map<string, Definition>();
@@ -36,26 +41,24 @@ export function findAddressProblems(tree: Root, file: string): AddressProblem[] 
 
   const problems: AddressProblem[] = [];
   const at = (node: Nodes) => ({ file, line: node.position?.start.line ?? 1 });
-  const visit = (node: Nodes): void => {
+  // A definition that only images use is reported on each image.
+  const onlyImages = (node: Definition) => imageOnly.has(node.identifier) && !linked.has(node.identifier);
+  const reasonOf = (node: Nodes): string | undefined => {
     switch (node.type) {
       case "image":
-        problems.push({ ...at(node), reason: `image "${node.url}": ${IMAGES_NOT_BUILT}` });
-        break;
-      case "imageReference": {
-        const address = definitions.get(node.identifier)?.url ?? "";
-        problems.push({ ...at(node), reason: `image "${address}" (reference [${node.label ?? node.identifier}]): ${IMAGES_NOT_BUILT}` });
-        break;
-      }
+        return `image "${node.url}": ${IMAGES_NOT_BUILT}`;
+      case "imageReference":
+        return `image "${definitions.get(node.identifier)?.url ?? ""}" (reference [${node.label ?? node.identifier}]): ${IMAGES_NOT_BUILT}`;
       case "link":
-        if (!ALLOWED_LINK.test(node.url)) problems.push({ ...at(node), reason: `link address "${node.url}": ${ALLOWED_LINK_TEXT}` });
-        break;
-      case "definition": {
-        // A definition that only images use is reported on each image.
-        const onlyImages = imageOnly.has(node.identifier) && !linked.has(node.identifier);
-        if (!onlyImages && !ALLOWED_LINK.test(node.url)) problems.push({ ...at(node), reason: `link address "${node.url}" (definition [${node.label ?? node.identifier}]): ${ALLOWED_LINK_TEXT}` });
-        break;
-      }
+        return linkReason(node.url, "");
+      case "definition":
+        return onlyImages(node) ? undefined : linkReason(node.url, ` (definition [${node.label ?? node.identifier}])`);
     }
+    return undefined;
+  };
+  const visit = (node: Nodes): void => {
+    const reason = reasonOf(node);
+    if (reason !== undefined) problems.push({ ...at(node), reason });
     if ("children" in node) node.children.forEach(visit);
   };
   visit(tree);

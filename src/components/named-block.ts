@@ -1,4 +1,4 @@
-import type { Nodes, Paragraph, Root, RootContent } from "mdast";
+import type { Code, Nodes, Paragraph, Root, RootContent } from "mdast";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import remarkDirective from "remark-directive";
@@ -54,7 +54,7 @@ export function parseSource(markdown: string, file: string, data: DataFile | und
   }
   const at = checkComponents(tree, markdown, file, data);
   const references = [...at.references, ...notes, ...addresses];
-  if (at.problems.length > 0 || references.length > 0 || rawHtml.length > 0) throw new SourceCheckError(at.problems, references, rawHtml);
+  if (at.problems.length + references.length + rawHtml.length > 0) throw new SourceCheckError(at.problems, references, rawHtml);
   return tree;
 }
 
@@ -89,6 +89,7 @@ export type ReferenceProblem = SourceLocation & { reason: string };
 
 type ContainerDirective = Extract<RootContent, { type: "containerDirective" }>;
 type TextDirective = Extract<RootContent, { type: "textDirective" }>;
+type LeafDirective = Extract<RootContent, { type: "leafDirective" }>;
 
 /** What the walk over the tree reads and the problems it collects. */
 type Walk = {
@@ -130,17 +131,31 @@ function replaceChildren(node: Nodes, walk: Walk, inTitle: boolean, isTop: boole
   children.forEach((child, i) => {
     const label = labelOf(child);
     if (label !== undefined) {
-      const next = children[i + 1];
-      const aboveChartTitle = isTop && walk.chartRegion && next?.type === "code" && next.lang === CHART_BLOCK;
-      const aboveTitle = next?.type === "heading" || (paragraphsAreTitles && next?.type === "paragraph" && labelOf(next) === undefined) || aboveChartTitle;
-      children[i] = placeLabel(child, label, aboveTitle, walk);
+      children[i] = placeLabel(child, label, isAboveTitle(children[i + 1], paragraphsAreTitles, isTop && walk.chartRegion), walk);
       return;
     }
-    const childInTitle = inTitle || child.type === "heading" || (paragraphsAreTitles && child.type === "paragraph");
+    const childInTitle = inTitle || isTitle(child, paragraphsAreTitles);
     replaceChildren(child, walk, childInTitle, false);
     children[i] = replace(child, walk, childInTitle);
   });
 }
+
+/** Whether a node is a title: a heading, or a paragraph of a slide title region. */
+function isTitle(node: RootContent | undefined, paragraphsAreTitles: boolean): boolean {
+  return node?.type === "heading" || (paragraphsAreTitles && node?.type === "paragraph");
+}
+
+/**
+ * Whether a label stands above a title: the next node is a heading, a slide
+ * title paragraph that is not a label itself, or the bar chart block on a
+ * chart slide (D81).
+ */
+function isAboveTitle(next: RootContent | undefined, paragraphsAreTitles: boolean, chartRegion: boolean): boolean {
+  if (next === undefined) return false;
+  return (isTitle(next, paragraphsAreTitles) && labelOf(next) === undefined) || (chartRegion && isChartBlock(next));
+}
+
+const isChartBlock = (node: RootContent) => node.type === "code" && node.lang === CHART_BLOCK;
 
 /** The label directive of a paragraph that holds a label and nothing else, if it is one. */
 function labelOf(node: RootContent): TextDirective | undefined {
@@ -176,11 +191,14 @@ const MARK_PLACE = "a mark is allowed only in a heading or a slide title";
  */
 function inlineWords(node: TextDirective, walk: Walk, misplaced: string | undefined): Paragraph | undefined {
   const written = walk.written(sourceText(node, walk.markdown));
-  const problem = (reason: string) => walk.references.push({ file: walk.file, line: node.position?.start.line ?? 1, reason: `${node.name} \`${written}\`: ${reason}` });
-  const wellFormed = written.startsWith(`:${node.name}[`) && written.endsWith("]") && hasWords(node);
-  if (!wellFormed) problem(`write :${node.name}[words], with words and no {attributes}`);
-  else if (misplaced !== undefined) problem(misplaced);
-  return wellFormed && misplaced === undefined ? { type: "paragraph", children: node.children, position: node.position } : undefined;
+  const problem = (reason: string) => walk.references.push({ file: walk.file, line: lineOf(node), reason: `${node.name} \`${written}\`: ${reason}` });
+  if (!(written.startsWith(`:${node.name}[`) && written.endsWith("]") && hasWords(node))) {
+    problem(`write :${node.name}[words], with words and no {attributes}`);
+    return undefined;
+  }
+  if (misplaced === undefined) return { type: "paragraph", children: node.children, position: node.position };
+  problem(misplaced);
+  return undefined;
 }
 
 /** Whether a node holds text other than white space (#57: `:label[ ]` holds none). */
@@ -190,71 +208,112 @@ function hasWords(node: Nodes): boolean {
 }
 
 function replace(node: RootContent, walk: Walk, inTitle: boolean): RootContent {
-  const { markdown, file, problems } = walk;
   switch (node.type) {
-    case "containerDirective": {
-      const at: SourceLocation = { file, line: node.position?.start.line ?? 1 };
-      const definition = componentOfForm("named-block", node.name);
-      if (definition === undefined) {
-        problems.push({ ...at, component: node.name, reason: `unknown component (known: ${namesOfForm("named-block").join(", ")})` });
-        return node;
-      }
-      const [first, ...rest] = node.children;
-      const hasLabel = first?.type === "paragraph" && first.data?.directiveLabel === true;
-      if (hasLabel) problems.push({ ...at, component: node.name, field: "label", reason: "a named block takes no [label]" });
-      const checked = checkFields(definition, node.attributes ?? {}, walk.data);
-      if (!checked.ok) {
-        problems.push(...checked.problems.map((p) => ({ ...at, ...p })));
-        return node;
-      }
-      const body: MarkdownBody = hasLabel ? rest : node.children;
-      const component: ComponentNode = { type: "folioComponent", name: node.name, content: { fields: checked.values, body }, position: node.position };
-      return component;
-    }
+    case "containerDirective":
+      return replaceNamedBlock(node, walk);
     // A fenced block names a component only when its tag is a fenced
     // component's name; any other tag stays an ordinary code block.
-    case "code": {
-      const definition = node.lang ? componentOfForm("fenced", node.lang) : undefined;
-      return definition === undefined ? node : fencedComponent(node, definition, file, walk.data, problems);
-    }
-    // Only the block form names a component. A colon in prose such as "Note:this"
-    // parses as a text directive; it goes back to the text the author wrote.
-    // The exceptions are a data reference, :data[key] (D20), and the inline
-    // components :label[words] and :mark[words] (#29).
-    case "textDirective": {
-      const written = walk.written(sourceText(node, markdown));
-      // Ticket #29. A label in its place was taken by replaceChildren, so a label here is misplaced.
-      if ((node.name === label.name || node.name === mark.name) && written !== `:${node.name}`) {
-        const words = inlineWords(node, walk, node.name === label.name ? LABEL_PLACE : inTitle ? undefined : MARK_PLACE);
-        if (words === undefined) return { type: "text", value: written, position: node.position };
-        const component: ComponentNode = { type: "folioComponent", name: node.name, content: { fields: {}, body: [words] }, position: node.position };
-        return component;
-      }
-      if (node.name !== TEXT_REFERENCE_NAME || written === `:${TEXT_REFERENCE_NAME}`) return { type: "text", value: written, position: node.position };
-      const line = node.position?.start.line ?? 1;
-      const key = written.startsWith(`:${TEXT_REFERENCE_NAME}[`) && written.endsWith("]") ? written.slice(TEXT_REFERENCE_NAME.length + 2, -1).trim() : undefined;
-      if (key === undefined) {
-        walk.references.push({ file, line, reason: `data reference \`${written}\`: write :${TEXT_REFERENCE_NAME}[key], with a key and no {attributes}` });
-        return { type: "text", value: written, position: node.position };
-      }
-      const found = lookupKey(walk.data, key);
-      if (!found.ok) walk.references.push({ file, line, reason: found.reason });
-      return { type: "text", value: found.ok ? found.value : written, position: node.position };
-    }
-    // Two colons make a one-line block. With a named block's name it is a
-    // named block opened with one colon too few, not prose.
-    case "leafDirective": {
-      if (componentOfForm("named-block", node.name) !== undefined) {
-        const line = node.position?.start.line ?? 1;
-        problems.push({ file, line, component: node.name, reason: `opens with two colons: a named block opens with three, :${sourceText(node, markdown)}` });
-        return node;
-      }
-      const paragraph: Paragraph = { type: "paragraph", children: [{ type: "text", value: sourceText(node, markdown) }], position: node.position };
-      return paragraph;
-    }
+    case "code":
+      return replaceCode(node, walk);
+    case "textDirective":
+      return replaceTextDirective(node, walk, inTitle);
+    case "leafDirective":
+      return replaceLeafDirective(node, walk);
     default:
       return node;
   }
+}
+
+const lineOf = (node: Nodes) => node.position?.start.line ?? 1;
+
+function replaceCode(node: Code, walk: Walk): RootContent {
+  const definition = node.lang ? componentOfForm("fenced", node.lang) : undefined;
+  return definition === undefined ? node : fencedComponent(node, definition, walk.file, walk.data, walk.problems);
+}
+const attributesOf = (node: ContainerDirective) => node.attributes ?? {};
+
+/** Whether a container's first child is its [label] paragraph. */
+function isDirectiveLabel(node: RootContent | undefined): boolean {
+  return node?.type === "paragraph" && node.data?.directiveLabel === true;
+}
+
+function replaceNamedBlock(node: ContainerDirective, walk: Walk): RootContent {
+  const { file, problems } = walk;
+  const at: SourceLocation = { file, line: lineOf(node) };
+  const definition = componentOfForm("named-block", node.name);
+  if (definition === undefined) {
+    problems.push({ ...at, component: node.name, reason: `unknown component (known: ${namesOfForm("named-block").join(", ")})` });
+    return node;
+  }
+  const [first, ...rest] = node.children;
+  const hasLabel = isDirectiveLabel(first);
+  if (hasLabel) problems.push({ ...at, component: node.name, field: "label", reason: "a named block takes no [label]" });
+  const checked = checkFields(definition, attributesOf(node), walk.data);
+  if (!checked.ok) {
+    problems.push(...checked.problems.map((p) => ({ ...at, ...p })));
+    return node;
+  }
+  const body: MarkdownBody = hasLabel ? rest : node.children;
+  const component: ComponentNode = { type: "folioComponent", name: node.name, content: { fields: checked.values, body }, position: node.position };
+  return component;
+}
+
+/**
+ * Only the block form names a component. A colon in prose such as "Note:this"
+ * parses as a text directive; it goes back to the text the author wrote.
+ * The exceptions are a data reference, :data[key] (D20), and the inline
+ * components :label[words] and :mark[words] (#29).
+ */
+function replaceTextDirective(node: TextDirective, walk: Walk, inTitle: boolean): RootContent {
+  const written = walk.written(sourceText(node, walk.markdown));
+  if (isInlineComponent(node, written)) return replaceInline(node, walk, inTitle, written);
+  if (node.name !== TEXT_REFERENCE_NAME || written === `:${TEXT_REFERENCE_NAME}`) return { type: "text", value: written, position: node.position };
+  return replaceDataReference(node, walk, written);
+}
+
+/** :label[...] or :mark[...], not the bare name. */
+function isInlineComponent(node: TextDirective, written: string): boolean {
+  return (node.name === label.name || node.name === mark.name) && written !== `:${node.name}`;
+}
+
+/** Ticket #29. A label in its place was taken by replaceChildren, so a label here is misplaced. */
+function replaceInline(node: TextDirective, walk: Walk, inTitle: boolean, written: string): RootContent {
+  const misplaced = node.name === label.name ? LABEL_PLACE : inTitle ? undefined : MARK_PLACE;
+  const words = inlineWords(node, walk, misplaced);
+  if (words === undefined) return { type: "text", value: written, position: node.position };
+  const component: ComponentNode = { type: "folioComponent", name: node.name, content: { fields: {}, body: [words] }, position: node.position };
+  return component;
+}
+
+/** The key of a well-formed :data[key], or undefined. */
+function referenceKey(written: string): string | undefined {
+  return written.startsWith(`:${TEXT_REFERENCE_NAME}[`) && written.endsWith("]") ? written.slice(TEXT_REFERENCE_NAME.length + 2, -1).trim() : undefined;
+}
+
+function replaceDataReference(node: TextDirective, walk: Walk, written: string): RootContent {
+  const { file } = walk;
+  const line = lineOf(node);
+  const key = referenceKey(written);
+  if (key === undefined) {
+    walk.references.push({ file, line, reason: `data reference \`${written}\`: write :${TEXT_REFERENCE_NAME}[key], with a key and no {attributes}` });
+    return { type: "text", value: written, position: node.position };
+  }
+  const found = lookupKey(walk.data, key);
+  if (!found.ok) walk.references.push({ file, line, reason: found.reason });
+  return { type: "text", value: found.ok ? found.value : written, position: node.position };
+}
+
+/**
+ * Two colons make a one-line block. With a named block's name it is a
+ * named block opened with one colon too few, not prose.
+ */
+function replaceLeafDirective(node: LeafDirective, walk: Walk): RootContent {
+  if (componentOfForm("named-block", node.name) !== undefined) {
+    walk.problems.push({ file: walk.file, line: lineOf(node), component: node.name, reason: `opens with two colons: a named block opens with three, :${sourceText(node, walk.markdown)}` });
+    return node;
+  }
+  const paragraph: Paragraph = { type: "paragraph", children: [{ type: "text", value: sourceText(node, walk.markdown) }], position: node.position };
+  return paragraph;
 }
 
 /**
@@ -273,26 +332,34 @@ function replace(node: RootContent, walk: Walk, inTitle: boolean): RootContent {
  */
 function findOpenBlocks(node: Nodes, closed: boolean, walk: Walk): void {
   if (!("children" in node)) return;
-  const { markdown, file } = walk;
-  const around = node.type === "containerDirective" ? closingFence(node, markdown) : undefined;
+  const around = node.type === "containerDirective" ? closingFence(node, walk.markdown) : undefined;
   for (const child of node.children) {
-    if (child.type !== "containerDirective") {
-      findOpenBlocks(child, true, walk);
-      continue;
-    }
-    const at = { file, line: child.position?.start.line ?? 1, component: child.name };
-    const fence = closingFence(child, markdown);
-    if (around !== undefined && fence.length > around.length) {
-      walk.problems.push({ ...at, reason: `opens with ${fence} inside a block that opens with ${around}: a named block inside another needs fewer colons than the block around it` });
-      findOpenBlocks(child, true, walk);
-      continue;
-    }
-    const childClosed = around?.length === fence.length ? closed : isClosed(child, markdown);
-    if (!childClosed || endsInSameFence(child, markdown)) walk.problems.push({ ...at, reason: `has no closing ${fence} line: a named block ends with a line of ${fence}` });
-    const cut = cutCodeBlock(child, markdown);
-    if (childClosed && cut !== undefined) walk.problems.push({ ...at, line: cut.line, reason: `the code block has no closing line before the line of colons on line ${cut.colonsLine}, which ends the named block: a line of colons ends a named block inside a code block too, so close the code block first, or open the named block with more colons than that line` });
-    findOpenBlocks(child, childClosed, walk);
+    if (child.type === "containerDirective") checkBlock(child, around, closed, walk);
+    else findOpenBlocks(child, true, walk);
   }
+}
+
+/** One block of findOpenBlocks, then the blocks below it. around: the closing line of the block around it, if any. */
+function checkBlock(child: ContainerDirective, around: string | undefined, closed: boolean, walk: Walk): void {
+  const fence = closingFence(child, walk.markdown);
+  if (around !== undefined && fence.length > around.length) {
+    walk.problems.push({ ...blockAt(child, walk), reason: `opens with ${fence} inside a block that opens with ${around}: a named block inside another needs fewer colons than the block around it` });
+    findOpenBlocks(child, true, walk);
+    return;
+  }
+  const childClosed = around?.length === fence.length ? closed : isClosed(child, walk.markdown);
+  reportUnclosed(child, fence, childClosed, walk);
+  findOpenBlocks(child, childClosed, walk);
+}
+
+const blockAt = (child: ContainerDirective, walk: Walk) => ({ file: walk.file, line: lineOf(child), component: child.name });
+
+/** A block with no closing line of its own, and a code block that its closing line cut. */
+function reportUnclosed(child: ContainerDirective, fence: string, childClosed: boolean, walk: Walk): void {
+  const { markdown } = walk;
+  if (!childClosed || endsInSameFence(child, markdown)) walk.problems.push({ ...blockAt(child, walk), reason: `has no closing ${fence} line: a named block ends with a line of ${fence}` });
+  const cut = cutCodeBlock(child, markdown);
+  if (childClosed && cut !== undefined) walk.problems.push({ ...blockAt(child, walk), line: cut.line, reason: `the code block has no closing line before the line of colons on line ${cut.colonsLine}, which ends the named block: a line of colons ends a named block inside a code block too, so close the code block first, or open the named block with more colons than that line` });
 }
 
 /**
@@ -327,15 +394,29 @@ function lastBlockFence(node: ContainerDirective, markdown: string): number {
  * quoted code block does not end the block.
  */
 function cutCodeBlock(node: ContainerDirective, markdown: string): { line: number; colonsLine: number } | undefined {
+  const last = lastCode(node);
+  if (last === undefined || !hasNoClosingFence(last, markdown)) return undefined;
+  return { line: lineOf(last), colonsLine: node.position?.end.line ?? 1 };
+}
+
+/** The code block that is the block's last child, or the last child of its last list item. */
+function lastCode(node: ContainerDirective): Code | undefined {
   let last: Nodes | undefined = node.children.at(-1);
-  while (last?.type === "list" || last?.type === "listItem") last = last.children.at(-1);
-  if (last?.type !== "code") return undefined;
-  const lines = sourceText(last, markdown).split("\n");
-  const open = /^\s*(`{3,}|~{3,})/.exec(lines[0] ?? "")?.[1];
-  if (open === undefined) return undefined;
-  const closing = lines.length > 1 ? (lines.at(-1) ?? "").trim() : "";
-  if (closing.startsWith(open) && /^(`+|~+)$/.test(closing)) return undefined;
-  return { line: last.position?.start.line ?? 1, colonsLine: node.position?.end.line ?? 1 };
+  while (last !== undefined && (last.type === "list" || last.type === "listItem")) last = last.children.at(-1);
+  return last?.type === "code" ? last : undefined;
+}
+
+/** A code fence opening line, and a closing line; \x60 is the backtick. */
+const OPEN_FENCE = /^\s*(\x60{3,}|~{3,})/;
+const CLOSE_FENCE = /^(\x60+|~+)$/;
+
+/** Whether a fenced code block lacks its closing fence: its last line is not a fence of its own kind and length. */
+function hasNoClosingFence(code: Code, markdown: string): boolean {
+  const [first = "", ...rest] = sourceText(code, markdown).split("\n");
+  const open = OPEN_FENCE.exec(first)?.[1];
+  if (open === undefined) return false;
+  const closing = (rest.at(-1) ?? "").trim();
+  return !(closing.startsWith(open) && CLOSE_FENCE.test(closing));
 }
 
 /** The line that closes a container: as many colons as its opening line has. */
@@ -352,11 +433,13 @@ export function closingFence(node: ContainerDirective, markdown: string): string
  */
 function isClosed(node: ContainerDirective, markdown: string): boolean {
   const lastLine = sourceText(node, markdown).split("\n").at(-1) ?? "";
-  const lastLineStart = (node.position?.end.offset ?? 0) - lastLine.length;
-  const lastChildEnd = node.children.at(-1)?.position?.end.offset ?? 0;
+  const lastLineStart = endOffset(node) - lastLine.length;
+  const lastChildEnd = endOffset(node.children.at(-1));
   const fence = lastLineFence(node, markdown);
   return lastChildEnd <= lastLineStart && /^:+$/.test(fence) && fence.length >= closingFence(node, markdown).length;
 }
+
+const endOffset = (node: Nodes | undefined) => node?.position?.end.offset ?? 0;
 
 /**
  * The block's last source line without its container prefix. In a block
