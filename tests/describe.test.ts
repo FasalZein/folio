@@ -12,6 +12,9 @@ import { COMPONENTS } from "../src/components/index";
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 
 const BUILD_TIMEOUT_MS = 60_000;
+// One `folio describe` subprocess; the per-name test runs one per component, so its
+// budget grows with the component list (bun's 5 s default failed under host load).
+const DESCRIBE_RUN_TIMEOUT_MS = 10_000;
 
 let workDir: string;
 
@@ -115,7 +118,7 @@ describe("folio describe", () => {
       expectFields(run.stdout, definition.schema);
       expect(run.stdout).toContain(`variants: ${definition.variants.join(", ")}\n`);
     }
-  });
+  }, DESCRIBE_RUN_TIMEOUT_MS * COMPONENTS.size);
 
   test("the stat row lists its three variants, plain, ruled and tiles", () => {
     const run = folio("describe", "stat-row");
