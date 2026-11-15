@@ -1,4 +1,5 @@
 import type { Page } from "playwright";
+import { measureInChrome } from "./chrome-measure";
 import { COMPONENT_ATTRIBUTE, SOURCE_LINE_ATTRIBUTE } from "./source-marks";
 import { ROLE_NAMES, ROLES, type RoleName } from "./roles";
 import type { Style } from "./style";
@@ -198,11 +199,11 @@ export async function measureShownColours(page: Page, contentWidth: string): Pro
   // As src/fixed-pages.ts measureLayout: a scrollbar would take width from the layout.
   await page.addStyleTag({ content: `html { width: ${contentWidth}; scrollbar-width: none; }` });
   // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
-  return page.evaluate(
-    ({ markAttribute, lineAttribute, componentAttribute }) => {
+  return measureInChrome(
+    page,
+    (kit, { markAttribute, lineAttribute, componentAttribute }) => {
       const win = globalThis as unknown as BrowserGlobals;
       const { document, getComputedStyle } = win;
-      const TEXT_NODE = 3;
       // Points this far inside a box's edges, so that a hit test lands inside it.
       const INSET_PX = 1;
       const chain = (from: DomElement | null) => {
@@ -235,9 +236,8 @@ export async function measureShownColours(page: Page, contentWidth: string): Pro
         return [b.left + INSET_PX, b.left + b.width / 2, b.right - INSET_PX].map((x) => ({ x, y }));
       };
       const placeOf = (el: DomElement) => {
-        const line = Number(el.closest(`[${lineAttribute}]`)?.getAttribute(lineAttribute));
         return {
-          line: Number.isInteger(line) && line > 0 ? line : undefined,
+          line: kit.sourceLine(el.closest(`[${lineAttribute}]`)),
           component: el.closest(`[${componentAttribute}]`)?.getAttribute(componentAttribute) ?? undefined,
         };
       };
@@ -257,7 +257,7 @@ export async function measureShownColours(page: Page, contentWidth: string): Pro
         const sizePx = parseFloat(style.fontSize);
         const weight = Number(style.fontWeight);
         for (const node of el.childNodes) {
-          if (node.nodeType !== TEXT_NODE || (node.textContent ?? "").trim() === "") continue;
+          if (node.nodeType !== kit.TEXT_NODE || (node.textContent ?? "").trim() === "") continue;
           const count = textBoxes(node).length;
           for (let i = 0; i < count; i++) {
             const box = inView(() => textBoxes(node)[i]!);
