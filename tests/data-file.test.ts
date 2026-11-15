@@ -156,6 +156,23 @@ describe("data file references", () => {
     expect(existsSync(source.replace(/\.md$/, ""))).toBe(false);
   });
 
+  // #81: the yaml package stops aliases that expand past its limit; the build reports it at the first alias, quickly, with no stack trace.
+  test("a data file with nested aliases fails with the data file, the line of its first alias and the reason", () => {
+    const source = fixtureSource("lantern");
+    const dataPath = join(source, "..", DATA_FILE);
+    const level = (name: string, item: string) => `${name}: &${name} [${Array(10).fill(item).join(",")}]`;
+    const names = "abcdefghi".split("");
+    writeFileSync(dataPath, names.map((name, i) => level(name, i === 0 ? '"x"' : `*${names[i - 1]}`)).join("\n") + "\n");
+    const started = performance.now();
+    const run = folio("build", source);
+    // A generous bound for a loaded host; the expanded file would hold 10^9 entries.
+    expect(performance.now() - started).toBeLessThan(15_000);
+    expect(run.exitCode).toBe(1);
+    // Line 1 sets the first anchor; line 2 holds the first alias.
+    expect(run.stderr).toBe(`folio: ${dataPath}:2: data file: not valid YAML: too many YAML aliases (*name): write the values out\n`);
+    expect(existsSync(source.replace(/\.md$/, ""))).toBe(false);
+  });
+
   // The data file must hold keys (src/data-file.ts). An empty file and a list
   // fail before any reference is read, so even a source that takes no value fails.
   for (const [name, contents] of [

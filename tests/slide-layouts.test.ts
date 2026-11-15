@@ -219,6 +219,17 @@ describe("slide layouts", () => {
     expect(existsSync(join(workDir, "chart-other-blocks"))).toBe(false);
   });
 
+  // #81: a bar chart that fails its own check is still the region's chart; the field problem is the one reason.
+  test("a bar chart with an unknown field in a chart region fails with that field's problem only", () => {
+    const source = fixtureSource("chart-bad-field");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const lines = run.stderr.split("\n").filter((line) => line !== "");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith(`folio: ${source}:${lineOf("chart-bad-field", "colour:")}: component "bar-chart", field "colour": unknown field`);
+    expect(existsSync(join(workDir, "chart-bad-field"))).toBe(false);
+  });
+
   test("the command's help lists the three layouts with their regions", () => {
     const run = folio("describe");
     expect(run.exitCode).toBe(0);
