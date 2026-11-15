@@ -285,6 +285,32 @@ describe("callout named block", () => {
     });
   }
 
+  // #81: the four-colon line in the inner callout's code block closes both callouts; the cut code block is the reason, not a missing ::: line.
+  test("a line of colons in a code block of a callout nested in a callout fails on the code block's line only", () => {
+    const name = "colons-in-nested-code";
+    const source = fixtureSource(name);
+    const code = lineOf(name, "```text");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const lines = run.stderr.split("\n").filter((line) => line !== "");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith(`folio: ${source}:${code}: component "callout": the code block has no closing line before the line of colons on line ${code + 1}, which ends the named block`);
+    expect(existsSync(join(workDir, name))).toBe(false);
+  });
+
+  // #81: the YAML parser stops a body with too many aliases; the build reports it at the block, quickly, with no stack trace.
+  test("a fenced block body with nested aliases fails with the file and the line of its first alias", () => {
+    const name = "yaml-alias-bomb";
+    const source = fixtureSource(name);
+    const started = performance.now();
+    const run = folio("build", source);
+    // A generous bound for a loaded host; the expanded body would hold 10^9 entries.
+    expect(performance.now() - started).toBeLessThan(15_000);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toBe(`folio: ${source}:${lineOf(name, "b: &b")}: component "stat-row": body is not valid YAML: too many YAML aliases (*name): write the values out\n`);
+    expect(existsSync(join(workDir, name))).toBe(false);
+  });
+
   test("a line of colons in a code block in a callout fails with the file and the code block's line", () => {
     const source = fixtureSource("colons-in-code");
     const code = lineOf("colons-in-code", "```text");
@@ -296,7 +322,7 @@ describe("callout named block", () => {
     expect(run.stderr).toContain(
       `${source}:${code}: component "callout": the code block has no closing line before the line of colons on line ${colons}, which ends the named block`,
     );
-    expect(run.stderr).toContain("open the named block with more colons than that line");
+    expect(run.stderr).toContain("close the code block before that line, or give this block more colons than that line and each block around it more colons than the block it holds");
     expect(existsSync(join(workDir, "colons-in-code"))).toBe(false);
   });
 

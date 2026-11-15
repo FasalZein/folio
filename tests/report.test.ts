@@ -134,6 +134,17 @@ describe("report document type", () => {
     expect(existsSync(join(workDir, "unknown-type"))).toBe(false);
   });
 
+  // #81: YAML reads a value that starts with * as an alias; the build says so at its line, with no stack trace.
+  test("a front matter value written as emphasis (*Draft*) fails with the file, the line and the advice to quote it", () => {
+    const source = fixtureSource("emphasis-title");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toBe(
+      `folio: ${source}:${lineOf("emphasis-title", "title:")}: front matter: not valid YAML: * starts a YAML alias (*name), so *Draft* reads as an alias with no anchor (&name): put text that starts with * in quotes, such as "*Draft*"\n`,
+    );
+    expect(existsSync(join(workDir, "emphasis-title"))).toBe(false);
+  });
+
   test("a known document type that is not built yet fails with its own message", () => {
     const source = fixtureSource("not-built-type");
     const line = lineOf("not-built-type", "type: summary");
