@@ -1,7 +1,16 @@
 // T1: the command is the test seam. These tests run `folio build` and
-// `folio describe` as subprocesses on nested arcs fixtures (#33, D66, D83)
-// and inspect only the PDF text, the page images, stderr, the exit code and
-// the output folder.
+// `folio describe` as subprocesses on nested arcs fixtures (#33, D66, D83,
+// D84, D85) and inspect the PDF text, the page images, stderr, the exit code
+// and the output folder.
+//
+// Two exceptions (AGENTS.md T1 rule), each because no other output shows the
+// behaviour exactly:
+// - The arc tests read the drawn circles (radius, stroke width, dash length)
+//   from the built HTML file: the PDF holds no arc lengths, and a pixel count
+//   of the page image cannot tell a 1.5-stroke minimum from a nearby value.
+//   The HTML file is a build output (D27), so the command stays the seam.
+// - The CSS dedupe test calls componentCss: a block written twice draws the
+//   same page, so no build output shows it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -218,6 +227,45 @@ describe("nested arcs", () => {
       expect(Math.min(...radii) - stroke / 2).toBeGreaterThanOrEqual(17 - 0.01);
       expect(Math.max(...radii) + stroke / 2).toBeLessThanOrEqual(83 + 0.01);
       expect(html).toContain('<span class="mark">at 2% of the target</span>');
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a unit that starts with a digit prints after a space, so the value and the unit stay two numbers (D84)",
+    async () => {
+      const source = fixtureSource("digit-unit");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const text = await pdfText(join(workDir, "digit-unit", "digit-unit.pdf"));
+      expect(text).toContain("Vaccination 50 2x");
+      expect(text).not.toContain("502x");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "small values keep their order in the drawing: no arc sweeps further than the arc around it, and each is at least 1.5 strokes long or as long as the arc around it (D85)",
+    () => {
+      const source = fixtureSource("small-values");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const html = readFileSync(join(workDir, "small-values", "small-values.html"), "utf8");
+      const stroke = Number(/stroke-width="([\d.]+)"/.exec(html)![1]);
+      const arcs = [...html.matchAll(/<circle[^>]* r="([\d.]+)"[^>]*stroke-dasharray: ([\d.]+) /g)].map((m) => ({ r: Number(m[1]), sweep: Number(m[2]) }));
+      expect(arcs).toHaveLength(4);
+      // An arc's length in strokes: its share of the ring times the ring's length, over the stroke.
+      const strokes = (arc: { r: number; sweep: number }) => (arc.sweep / 100) * 2 * Math.PI * arc.r / stroke;
+      for (let i = 1; i < arcs.length; i++) expect(arcs[i]!.sweep).toBeLessThanOrEqual(arcs[i - 1]!.sweep + 1e-9);
+      // Values 10, 8, 5, 1 (the review's case): 10 and 8 are longer than 1.5 strokes and draw exact;
+      // 5 is shorter, so it draws 1.5 strokes long (under the 8 around it); 1 would draw 1.5 strokes of its
+      // smaller ring, a longer sweep than the arc around it, so it is capped at that arc's sweep.
+      expect(arcs[0]!.sweep).toBeCloseTo(10, 6);
+      expect(arcs[1]!.sweep).toBeCloseTo(8, 6);
+      expect(strokes(arcs[2]!)).toBeCloseTo(1.5, 6);
+      expect(arcs[3]!.sweep).toBeCloseTo(arcs[2]!.sweep, 6);
     },
     BUILD_TIMEOUT_MS,
   );

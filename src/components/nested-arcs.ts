@@ -41,11 +41,28 @@ function ringsFor(count: number): Rings {
 }
 
 /**
- * D84: the shortest arc drawn, as a length of the ring in stroke widths
+ * D85: the shortest arc drawn, as a length of the ring in stroke widths
  * (before the round ends). A smaller value draws this long, so it reads as an
  * arc and not as a dot; its value text is exact. A value of 0 draws no arc.
  */
 const SHORTEST_ARC_STROKES = 1.5;
+
+/**
+ * D85: each arc's drawn sweep, in percent of its ring: its value, or the
+ * shortest arc when the value is shorter, but never more than the drawn sweep
+ * of the arc around it. The minimum is a longer sweep on a smaller ring, so
+ * without the cap a small inner value could draw past a larger outer one, and
+ * the drawing would break the order that D83 checks.
+ */
+function drawnSweeps(values: readonly number[], radii: readonly number[], stroke: number): number[] {
+  const sweeps: number[] = [];
+  values.forEach((value, i) => {
+    const shortest = (SHORTEST_ARC_STROKES * stroke * FULL_RING) / (2 * Math.PI * radii[i]!);
+    const around = sweeps[i - 1] ?? FULL_RING;
+    sweeps.push(value === 0 ? 0 : Math.min(Math.max(value, shortest), around));
+  });
+  return sweeps;
+}
 
 const SCHEMA = {
   takeaway: { kind: "text", required: true },
@@ -111,7 +128,7 @@ const circle = (radius: number, colour: string, share?: number): Element => ({
 /** The Gulf drawing: one diagram card; the name rows and the rings side by side, then the takeaway sentence. */
 function renderNestedArcs(fields: NestedArcsFields): Element {
   const { stroke, step, radii } = ringsFor(fields.arcs.length);
-  const shortest = (r: number) => (SHORTEST_ARC_STROKES * stroke * FULL_RING) / (2 * Math.PI * r);
+  const sweeps = drawnSweeps(fields.arcs.map((arc) => arc.value.value), radii, stroke);
   const rings: Element = {
     type: "element",
     tagName: "svg",
@@ -119,7 +136,7 @@ function renderNestedArcs(fields: NestedArcsFields): Element {
     properties: { className: ["nested-arcs-rings"], viewBox: `0 0 ${BOX} ${BOX}`, ariaHidden: "true", fill: "none", strokeLinecap: "round", strokeWidth: String(stroke) },
     children: [
       ...radii.map((r) => circle(r, "paper")),
-      ...fields.arcs.flatMap((arc, i) => (arc.value.value === 0 ? [] : [circle(radii[i]!, arc.takeaway === true ? "panel" : "tile", Math.max(arc.value.value, shortest(radii[i]!)))])),
+      ...fields.arcs.flatMap((arc, i) => (arc.value.value === 0 ? [] : [circle(radii[i]!, arc.takeaway === true ? "panel" : "tile", sweeps[i]!)])),
     ],
   };
   const names = element(
@@ -141,20 +158,6 @@ function renderNestedArcs(fields: NestedArcsFields): Element {
 }
 
 /**
- * The Gulf look, roles only (D14), inside the diagram card (DIAGRAM_CSS).
- * --arc-size is the rings' width: space-8 times 2.5 (160 px on A4, as on the
- * approved stats page). A name row is one ring step of it high
- * (--ring-row), so each row is centred on the top of its ring; the rows
- * start half a row above the first ring's top (--ring-top). Names and
- * values stay on one line; one that is too long runs past the card, and the
- * diagram fit check fails it. In a deck region the card takes the region's
- * height and the rings take the height that the card's padding, the gap and
- * a takeaway of TAKEAWAY_LINES lines leave (a longer takeaway fails the
- * overflow check; rings wider than the region fail the diagram fit check
- * through their names); the row text shrinks with its row,
- * and the diagram text check fails it under the smallest type role (D66).
- */
-/**
  * The floor of the row text in a region that is too short, as a share of the
  * label role (as the timeline's, src/diagram.ts): text at 0 px would leave
  * the PDF, so it keeps a size that the diagram text check reports.
@@ -173,6 +176,20 @@ const NAME_LINE_HEIGHT = 1.2;
 /** The takeaway lines that a deck region keeps free under the rings. */
 const TAKEAWAY_LINES = 1;
 
+/**
+ * The Gulf look, roles only (D14), inside the diagram card (DIAGRAM_CSS).
+ * --arc-size is the rings' width: space-8 times 2.5 (160 px on A4, as on the
+ * approved stats page). A name row is one ring step of it high
+ * (--ring-row), so each row is centred on the top of its ring; the rows
+ * start half a row above the first ring's top (--ring-top). Names and
+ * values stay on one line; one that is too long runs past the card, and the
+ * diagram fit check fails it. In a deck region the card takes the region's
+ * height and the rings take the height that the card's padding, the gap and
+ * a takeaway of TAKEAWAY_LINES lines leave (a longer takeaway fails the
+ * overflow check; rings wider than the region fail the diagram fit check
+ * through their names); the row text shrinks with its row,
+ * and the diagram text check fails it under the smallest type role (D66).
+ */
 const NESTED_ARCS_CSS = `
 .nested-arcs { display: flex; flex-direction: column; gap: var(--space-5); --arc-size: calc(var(--space-8) * 2.5); }
 .nested-arcs-shape { display: grid; grid-template-columns: minmax(0, max-content) var(--arc-size); justify-content: start; column-gap: var(--space-3); align-items: start; }

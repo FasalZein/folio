@@ -63,12 +63,13 @@ export const takeawayText = (takeaway: string): string => takeaway.replace(MARK,
 
 /**
  * D84: a value as written, then its unit. A unit that starts with a letter
- * follows a space ("21 min"); one that starts with a symbol follows tight
- * ("86%"). The nested arcs print their values with it too.
+ * or a digit follows a space ("21 min", "21 2x": tight, a digit would join
+ * the value into another number); one that starts with a symbol follows
+ * tight ("86%"). The nested arcs print their values with it too.
  */
 export function withUnit(written: string, unit: string | undefined): string {
   if (unit === undefined) return written;
-  return /^\p{L}/u.test(unit) ? `${written} ${unit}` : `${written}${unit}`;
+  return /^[\p{L}\p{N}]/u.test(unit) ? `${written} ${unit}` : `${written}${unit}`;
 }
 
 /** The value label of one bar: the value as written, then the unit. */

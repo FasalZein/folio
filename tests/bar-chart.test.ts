@@ -71,6 +71,19 @@ function pixelsOf(png: string, hex: string): number {
 describe("bar chart", () => {
   // D84: a unit that starts with a symbol prints tight after the value; one that starts with a letter after a space.
   test(
+    "a unit that starts with a digit prints after a space, so the value and the unit stay two numbers (D84)",
+    async () => {
+      const run = folio("build", fixtureSource("digit-unit"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const text = await pdfText(join(workDir, "digit-unit", "digit-unit.pdf"));
+      expect(text).toContain("21 2x");
+      expect(text).not.toContain("212x");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "a unit that starts with a symbol prints right after each value, with no space (D84)",
     async () => {
       const run = folio("build", fixtureSource("percent"));
