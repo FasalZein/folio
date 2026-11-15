@@ -7,6 +7,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
+import { strFromU8, unzipSync } from "fflate";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "deck");
@@ -216,6 +217,26 @@ describe("deck", () => {
         expect(pages.join("\n")).not.toContain(note);
         expect(html).not.toContain(note);
       }
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "#74: a slide with two diagrams builds a .pptx with no pptx-ts warning on stderr, two distinct group names and no shape name used twice",
+    () => {
+      const source = fixtureSource("two-diagrams");
+      const run = folio("build", source);
+      expectOnlyPlainTextNotices(run.stderr);
+      expect(run.exitCode).toBe(0);
+
+      const pptx = unzipSync(new Uint8Array(readFileSync(join(workDir, "two-diagrams", "two-diagrams", "two-diagrams.pptx"))));
+      const slide = strFromU8(pptx["ppt/slides/slide1.xml"]!);
+      const groups = [...slide.matchAll(/<p:grpSp>\s*<p:nvGrpSpPr>\s*<p:cNvPr id="\d+" name="([^"]*)"/g)].map(([, name]) => name);
+      expect(groups.length).toBe(2);
+      expect(new Set(groups).size).toBe(2);
+      // PowerPoint's Selection Pane lists every shape of a slide, group children too: each name once.
+      const names = [...slide.matchAll(/<p:cNvPr id="\d+" name="([^"]+)"/g)].map(([, name]) => name);
+      expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
     },
     BUILD_TIMEOUT_MS,
   );

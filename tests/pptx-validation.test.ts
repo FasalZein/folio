@@ -30,6 +30,8 @@ const DECKS: { name: string; source: string; args: string[] }[] = [
   // #44: the native decision tree (the sample deck above holds the native timeline).
   { name: "decision-tree-deck", source: "decision-tree/deck.md", args: [] },
   { name: "timeline-outside-names", source: "deck/timeline-outside-names.md", args: [] },
+  // #74: two decision trees on one slide.
+  { name: "two-diagrams", source: "deck/two-diagrams.md", args: [] },
 ];
 
 let workDir: string;

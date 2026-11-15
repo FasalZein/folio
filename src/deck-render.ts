@@ -4,8 +4,8 @@ import type { Deck, Slide } from "./deck";
 import type { FrontMatter } from "./front-matter";
 import { BASE_CSS, componentCss, fontFaces, roleVariables, treeToHtml, typeRole } from "./render";
 import { CHART_COLUMNS, regionsOf, STAGE, type GridBox, type Region } from "./slide-layouts";
-import { ROLE_NAMES, type TypeRoleName } from "./roles";
-import { bodySizePt, type Style } from "./style";
+import { ROLE_NAMES, SPACE_ROLE_NAMES, type SpaceRoleName, type TypeRoleName } from "./roles";
+import { bodySizePt, lengthPt, type Style } from "./style";
 
 // The HTML renderer of a deck (D13): each slide is one page of the document
 // type's page size, and each filled region is a box placed on the slide grid
@@ -37,8 +37,11 @@ function boxOf(slide: Slide, box: GridBox, style: Style, slideHeightMm: number):
   if (slide.layout !== "chart") return undefined;
   const scale = style.roles["slide-type-scale"];
   // A slide body size in grid units: the print body size times the slide type scale.
-  const bodyUnits = ((bodySizePt(style) * scale) / PT_PER_MM) * (STAGE.height / slideHeightMm);
-  return { width: (box.width - CHART_COLUMNS.left - CHART_COLUMNS.gap) / bodyUnits, height: box.height / bodyUnits, rem: 1 / scale, lineHeight: style.roles.body["line-height"] };
+  const remPt = bodySizePt(style);
+  const bodyUnits = ((remPt * scale) / PT_PER_MM) * (STAGE.height / slideHeightMm);
+  // A spacing step keeps the print body size as its rem (D73), so one slide body size is scale rem.
+  const space = Object.fromEntries(SPACE_ROLE_NAMES.map((role) => [role, lengthPt(style.roles[role], remPt) / remPt / scale])) as Record<SpaceRoleName, number>;
+  return { width: (box.width - CHART_COLUMNS.left - CHART_COLUMNS.gap) / bodyUnits, height: box.height / bodyUnits, space, lineHeight: style.roles.body["line-height"] };
 }
 
 /** A region's blocks, each component given its place: in a slide region, with the box of its region's drawing where the layout gives one. */

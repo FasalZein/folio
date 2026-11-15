@@ -70,6 +70,11 @@ export const ROLE_NAMES = Object.keys(ROLES) as RoleName[];
 /** The roles whose value is a type. On a slide each is scaled by the slide type scale (D73). */
 export type TypeRoleName = { [Name in RoleName]: (typeof ROLES)[Name] extends "type" ? Name : never }[RoleName];
 
+/** The spacing steps, space-1 to space-8. */
+export type SpaceRoleName = Extract<RoleName, `space-${number}`>;
+
+export const SPACE_ROLE_NAMES = ROLE_NAMES.filter((name): name is SpaceRoleName => name.startsWith("space-"));
+
 /** The fields of every type role value. */
 export const TYPE_FIELDS = ["family", "size", "weight", "line-height", "tracking"] as const;
 

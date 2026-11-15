@@ -3,14 +3,14 @@
 import type { FilledRegion, Slide } from "./deck";
 import type { BarChartSpec, Box, EmbeddedFont, DeckTheme, SlideParagraph, ThemeColour } from "./deck-writer";
 import { barChart, barChartData } from "./components/bar-chart";
-import { barChartParts, PLACED_BAR_SHARE, PLACED_PADDING_REM, UNIT_MARGIN_REM, type BarChartParts } from "./chart";
+import { barChartParts, PLACED_BAR_SHARE, PLACED_PADDING, UNIT_MARGIN, type BarChartParts } from "./chart";
 import { withUnit } from "./chart-text";
 import { textWidthMeasure } from "./text-fit";
 import { CHART_COLUMNS, regionsOf, type GridBox, type SlideLayoutName } from "./slide-layouts";
 import type { TypeRoleName } from "./roles";
 import { bodySizePt, lengthPt, type Style } from "./style";
-import { paragraphRuns, plainLines, type Notice } from "./deck-pptx-text";
-import { BOLD_ALLOWANCE, GRID_PER_INCH, GRID_PER_PT, inches, POINTS_PER_INCH, ROLE_COLOUR, themeFontOf, type Measure, type SlideContent, type TextBoxSpec } from "./deck-pptx-type";
+import { paragraphRuns, plainLines } from "./deck-pptx-text";
+import { BOLD_ALLOWANCE, GRID_PER_INCH, GRID_PER_PT, inches, POINTS_PER_INCH, ROLE_COLOUR, themeFontOf, type Measure, type Notice, type SlideContent, type TextBoxSpec } from "./deck-pptx-type";
 
 /**
  * D81, D74: the chart layout in PowerPoint. The HTML (src/deck-render.ts)
@@ -34,7 +34,6 @@ export function chartLayout(style: Style): ChartLayout {
   const remPt = bodySizePt(style);
   const scale = style.roles["slide-type-scale"];
   const grid = (length: string) => lengthPt(length, remPt) * GRID_PER_PT;
-  const rem = remPt * GRID_PER_PT;
   const lineHeight = (role: TypeRoleName) => lengthPt(style.roles[role].size, remPt) * scale * style.roles[role]["line-height"] * GRID_PER_PT;
   const left = (y: number, height: number): GridBox => ({ x: region.x, y, width: CHART_COLUMNS.left, height });
   const padding = grid(style.roles["space-5"]);
@@ -49,8 +48,8 @@ export function chartLayout(style: Style): ChartLayout {
     [name + "-value", { role: "number", box: { x: region.x + padding, y: top + padding + lineHeight("label") + grid(style.roles["space-3"]), width: CHART_COLUMNS.left - 2 * padding, height: lineHeight("number") }, required: false, colour: ROLE_COLOUR.ink }],
   ];
   const card: GridBox = { x: region.x + CHART_COLUMNS.left + CHART_COLUMNS.gap, y: region.y, width: region.width - CHART_COLUMNS.left - CHART_COLUMNS.gap, height: region.height };
-  const pad = { top: PLACED_PADDING_REM.top * rem, side: PLACED_PADDING_REM.side * rem, bottom: PLACED_PADDING_REM.bottom * rem };
-  const plotTop = card.y + pad.top + lineHeight("body") + UNIT_MARGIN_REM * rem;
+  const pad = { top: grid(style.roles[PLACED_PADDING.top]), side: grid(style.roles[PLACED_PADDING.side]), bottom: grid(style.roles[PLACED_PADDING.bottom]) };
+  const plotTop = card.y + pad.top + lineHeight("body") + grid(style.roles[UNIT_MARGIN]);
   return {
     boxes: [
       ["label", { role: "label", box: left(region.y, CHART_LABEL_HEIGHT), required: false, colour: ROLE_COLOUR.ink }],
