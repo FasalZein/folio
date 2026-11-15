@@ -173,9 +173,11 @@ export type DiagramGroup = { readonly name: string; readonly box: Box; readonly 
 /**
  * The native shapes of a slide: before, drawn ahead of the placeholder text
  * (so they come first in reading order); after, drawn after it; groups, the
- * diagrams, drawn last.
+ * diagrams, drawn last. filledRegions names the regions these shapes fill
+ * in place of their placeholder text: the slide holds no placeholder for
+ * them, so no empty placeholder lies over the shapes (#63).
  */
-export type SlideShapes = { readonly before: readonly TextShape[]; readonly after: readonly TextShape[]; readonly groups?: readonly DiagramGroup[] | undefined };
+export type SlideShapes = { readonly before: readonly TextShape[]; readonly after: readonly TextShape[]; readonly groups?: readonly DiagramGroup[] | undefined; readonly filledRegions?: readonly string[] | undefined };
 
 /** D42: a font file embedded in the package, in one face slot of its family. */
 export type EmbeddedFont = { readonly family: string; readonly slot: "regular" | "italic"; readonly data: Uint8Array };

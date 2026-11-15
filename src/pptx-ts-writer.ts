@@ -260,8 +260,35 @@ function removeDefaultLayout(pkg: Record<string, Uint8Array>): void {
 const withChartTextStyle = (chartXml: string, font: ThemeFont) =>
   chartXml.replace("<c:externalData", `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr><a:latin typeface="${THEME_FONT_REF[font]}"/><a:ea typeface="${THEME_FONT_REF[font]}"/><a:cs typeface="${THEME_FONT_REF[font]}"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr><c:externalData`);
 
-/** charts: each chart, in the order the charts were added (pptx-ts numbers chart parts in that order). */
-function patchPackage(bytes: Uint8Array, chartSpecs: readonly BarChartSpec[]): Uint8Array {
+const SLIDE_PART = /^ppt\/slides\/slide(\d+)\.xml$/;
+// One shape of a slide part; a group's child shapes match one by one.
+const SHAPE = /<p:sp>(?:(?!<p:sp>)[\s\S])*?<\/p:sp>/g;
+
+/**
+ * #63: pptx-ts puts every layout placeholder that a slide does not fill on
+ * the slide, empty, after all of the slide's other shapes. A region that
+ * native shapes fill (a diagram group, the tiles) then has an empty
+ * placeholder over those shapes: PowerPoint shows "Click to add text" over
+ * them and gives it the click meant for them. The slide drops that
+ * placeholder; its layout keeps it (D41).
+ */
+function withoutPlaceholders(slideXml: string, names: readonly string[], part: string): string {
+  const dropped: string[] = [];
+  const xml = slideXml.replace(SHAPE, (sp) => {
+    const name = sp.match(/<p:cNvPr id="\d+" name="([^"]*)"/)?.[1];
+    if (name === undefined || !names.includes(name) || !/<p:ph\b/.test(sp)) return sp;
+    dropped.push(name);
+    return "";
+  });
+  if (dropped.length !== names.length) throw new FolioError(`${part}: expected the empty placeholders ${names.join(", ")} from pptx-ts, found ${dropped.join(", ") || "none"}`);
+  return xml;
+}
+
+/**
+ * charts: each chart, in the order the charts were added (pptx-ts numbers chart parts in that order).
+ * filledRegions: per slide, in the order the slides were added, the placeholders it drops.
+ */
+function patchPackage(bytes: Uint8Array, chartSpecs: readonly BarChartSpec[], filledRegions: readonly (readonly string[])[]): Uint8Array {
   const pkg = unzipSync(bytes);
   removeDefaultLayout(pkg);
   const charts = Object.keys(pkg).filter((part) => CHART_PART.test(part)).sort((a, b) => Number(CHART_PART.exec(a)![1]) - Number(CHART_PART.exec(b)![1]));
@@ -271,6 +298,8 @@ function patchPackage(bytes: Uint8Array, chartSpecs: readonly BarChartSpec[]): U
     pkg[part] = strToU8(withChartTextStyle(withPointFormats(strFromU8(pkg[part]!), spec.series.values.map((v) => v.format)), spec.font));
   });
   for (const part of Object.keys(pkg)) {
+    const names = filledRegions[Number(SLIDE_PART.exec(part)?.[1]) - 1] ?? [];
+    if (names.length > 0) pkg[part] = strToU8(withoutPlaceholders(strFromU8(pkg[part]!), names, part));
     if (SLIDE_OR_LAYOUT_PART.test(part)) pkg[part] = strToU8(strFromU8(pkg[part]!).replace(EMPTY_BODY_PR, "$1<a:noAutofit/>$2"));
     if (FONT_PART.test(part)) pkg[part] = toEot(pkg[part]!);
   }
@@ -289,6 +318,7 @@ export function createPptxTsWriter(): DeckWriter {
   // The letter spacing of each placeholder, by layout and placeholder name: every run of a slide carries it.
   const charSpacing = new Map<string, number>();
   const chartSpecs: BarChartSpec[] = [];
+  const filledRegions: (readonly string[])[] = [];
   // The card of each placeholder that has one, by layout and placeholder name: a slide's shape repeats its geometry, or it would be a plain rectangle.
   const cards = new Map<string, NonNullable<TextPlaceholder["card"]>>();
   return {
@@ -315,6 +345,7 @@ export function createPptxTsWriter(): DeckWriter {
     addSlide(layout, text, charts = [], shapes = { before: [], after: [] }) {
       // Resolve every colour first, so a rejected colour adds no slide.
       const runs = Object.entries(text).map(([name, paragraphs]) => [name, paragraphRuns(paragraphs, deckTheme, charSpacing.get(`${layout}/${name}`) ?? 0)] as const);
+      filledRegions.push(shapes.filledRegions ?? []);
       const slide = pptx.addSlide({ masterTitle: layout });
       const addShape = (shape: TextShape) => {
         const { runs, options } = shapeText(shape);
@@ -343,7 +374,7 @@ export function createPptxTsWriter(): DeckWriter {
     // pptx-ts writeFile() throws on Bun by design; toBytes() is the Bun path.
     async toBytes() {
       await Promise.all(fonts);
-      return patchPackage(await pptx.toBytes(), chartSpecs);
+      return patchPackage(await pptx.toBytes(), chartSpecs, filledRegions);
     },
   };
 }

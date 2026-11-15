@@ -206,8 +206,36 @@ describe("decision tree in PowerPoint (#44)", () => {
   }, BUILD_TIMEOUT_MS);
 });
 
+/** The top-level shapes of a slide part in drawing order (folio nests no group in a group): name, box, and whether each is a placeholder that holds no text. */
+function topLevelShapes(xml: string) {
+  return [...xml.matchAll(/<p:grpSp>[\s\S]*?<\/p:grpSp>|<p:sp>[\s\S]*?<\/p:sp>|<p:graphicFrame>[\s\S]*?<\/p:graphicFrame>/g)].map(([el]) => ({
+    name: el.match(/<p:cNvPr id="\d+" name="([^"]*)"/)![1]!,
+    box: xfrmBox(el),
+    emptyPlaceholder: /<p:ph\b/.test(el) && !/<a:t>/.test(el),
+  }));
+}
+
+/** Whether two boxes share an area (touching edges do not count). */
+const overlaps = (a: StageBox, b: StageBox) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
 describe("both diagrams (#44)", () => {
   const CASES = [{ deck: "sample", slide: 3 }, { deck: "tree", slide: 1 }] as const;
+
+  // #63: in PowerPoint the owner could not select a tree node. The tree's
+  // region placeholder, empty because the group fills the region, was written
+  // after the group: it lay over the whole tree, took the click ("Click to add
+  // title" showed over the nodes) and moved instead of the node.
+  test("nothing lies over a diagram in PowerPoint: no shape drawn after the group overlaps it, and no empty placeholder overlaps it", () => {
+    for (const c of CASES) {
+      const top = topLevelShapes(slidePart(built[c.deck]!.pptx, c.slide));
+      const g = top.findIndex((s) => s.name.endsWith("-diagram"));
+      expect(g).toBeGreaterThanOrEqual(0);
+      const over = (s: (typeof top)[number], i: number) => i !== g && overlaps(s.box, top[g]!.box);
+      expect({ deck: c.deck, after: top.filter((s, i) => i > g && over(s, i)).map((s) => s.name) }).toEqual({ deck: c.deck, after: [] });
+      expect({ deck: c.deck, empty: top.filter((s, i) => over(s, i) && s.emptyPlaceholder).map((s) => s.name) }).toEqual({ deck: c.deck, empty: [] });
+    }
+  });
+
   test("the slide parts and their layout parts hold no literal colour and no literal font name", () => {
     for (const c of CASES) {
       for (const xml of [slidePart(built[c.deck]!.pptx, c.slide), layoutPart(built[c.deck]!.pptx, c.slide)]) {

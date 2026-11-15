@@ -701,6 +701,7 @@ function tileGridSlide(slide: Slide, style: Style, theme: DeckTheme, measure: Me
   const text: Record<string, SlideParagraph[]> = {};
   const before: TextShape[] = [];
   const after: TextShape[] = [];
+  const filledRegions: string[] = [];
   const boxes = new Map<string, Region>(regionsOf("tile-grid"));
   for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
     const box = boxes.get(region.name)!.box;
@@ -709,12 +710,13 @@ function tileGridSlide(slide: Slide, style: Style, theme: DeckTheme, measure: Me
     if (region.name === "tiles" && region.body.some((block) => isComponent(block, "stat-row") || isComponent(block, "grid"))) {
       const blockBoxList = blockBoxes(box, region.body.length, ctx.grid(style.roles["grid-gutter"]));
       region.body.forEach((block, i) => after.push(...tileBlockShapes(block, blockBoxList[i]!, i, region, ctx)));
+      filledRegions.push(region.name);
       continue;
     }
     const paragraphs = regionParagraphs({ ...region, body: region.body.filter((block) => !labels.includes(block)) }, style.variants, notice);
     if (paragraphs.length > 0) text[region.name] = paragraphs;
   }
-  return { text, charts: [], shapes: { before, after } };
+  return { text, charts: [], shapes: { before, after, filledRegions } };
 }
 
 /** Room left and right of a label's words for the bracket lines of the bracket variant, in grid units. */
@@ -874,6 +876,7 @@ function regionSlide(slide: Slide, style: Style, theme: DeckTheme, measure: Meas
   const text: Record<string, SlideParagraph[]> = {};
   const before: TextShape[] = [];
   const groups: DiagramGroup[] = [];
+  const filledRegions: string[] = [];
   const boxes = new Map<string, Region>(regionsOf(slide.layout) as [string, Region][]);
   for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
     const box = boxes.get(region.name)!.box;
@@ -886,8 +889,10 @@ function regionSlide(slide: Slide, style: Style, theme: DeckTheme, measure: Meas
     });
     const paragraphs = regionParagraphs({ ...region, body: region.body.filter((block) => !labels.includes(block) && !native.includes(block)) }, style.variants, notice);
     if (paragraphs.length > 0) text[region.name] = paragraphs;
+    // A region that holds text as well keeps its placeholder, drawn before the group.
+    else if (native.length > 0) filledRegions.push(region.name);
   }
-  return { text, charts: [], shapes: { before, after: [], groups } };
+  return { text, charts: [], shapes: { before, after: [], groups, filledRegions } };
 }
 
 function slideContent(slide: Slide, style: Style, theme: DeckTheme, measure: Measure, notice: Notice): SlideContent {
