@@ -1,0 +1,85 @@
+// folio sample <style> (#38, D33, D71): builds the sample sheet of a style from
+// the sources in samples/. T1: the command runs as a subprocess in a fresh
+// working folder; the test inspects only its exit code, output and files.
+import { afterAll, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { extractText, getDocumentProxy } from "unpdf";
+import { decodePng } from "./reference-image";
+
+const repoRoot = join(import.meta.dir, "..");
+const cli = join(repoRoot, "src", "cli.ts");
+const workDirs: string[] = [];
+
+afterAll(() => {
+  for (const dir of workDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+function sample(...args: string[]) {
+  const cwd = mkdtempSync(join(tmpdir(), "folio-sample-"));
+  workDirs.push(cwd);
+  const run = Bun.spawnSync(["bun", cli, "sample", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  return { cwd, exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
+}
+
+async function pdfPages(path: string): Promise<string[]> {
+  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(path)));
+  return (await extractText(pdf, { mergePages: false })).text.map((page) => page.replace(/\s+/g, " "));
+}
+
+const pngs = (dir: string) => readdirSync(dir).filter((file) => file.endsWith(".png")).sort();
+
+test("the Gulf sample sheet: two PDFs of 3 pages and 3 slides, six page images, one contact image, beside the sources (D59)", async () => {
+  const run = sample("gulf");
+  expect(run.stderr.split("\n").filter((line) => line !== "" && !line.includes("as plain text"))).toEqual([]);
+  expect(run.exitCode).toBe(0);
+  const folder = join(run.cwd, "gulf-sample");
+  // D59: each output folder sits beside its source and is named after it.
+  for (const source of ["sheet.md", "deck.md"]) expect(existsSync(join(folder, source))).toBe(true);
+  const sheet = await pdfPages(join(folder, "sheet", "sheet.pdf"));
+  const deck = await pdfPages(join(folder, "deck", "deck.pdf"));
+  expect(sheet).toHaveLength(3);
+  expect(deck).toHaveLength(3);
+  expect(pngs(join(folder, "sheet"))).toEqual(["sheet-page-1.png", "sheet-page-2.png", "sheet-page-3.png"]);
+  expect(pngs(join(folder, "deck"))).toEqual(["deck-page-1.png", "deck-page-2.png", "deck-page-3.png"]);
+  const contact = decodePng(join(folder, "contact.png"));
+  // Two rows of three pages side by side: wider than it is high, and higher than one row of slides alone.
+  expect(contact.width).toBeGreaterThan(contact.height);
+  expect(contact.height).toBeGreaterThan(contact.width / 3);
+  expect(run.stdout).toContain(join(folder, "contact.png"));
+
+  // D71: the five items, each on its page. The decision tree and the ranked bar
+  // list and nested arcs on the document; the timeline and the bar chart on the deck.
+  const [cover, textPage, statsPage] = sheet as [string, string, string];
+  expect(cover).toContain("Shorter waits at every clinic");
+  for (const node of ["Walk-in visit", "Chest pain, breathing trouble or bleeding?", "Doctor now", "Telehealth call within 2 hours"]) expect(textPage).toContain(node);
+  for (const row of ["Visits by reason", "48,200", "visits in total", "Chronic care", "14,900", "Other", "3,600"]) expect(statsPage).toContain(row);
+  for (const arc of ["Vaccination", "86%", "Follow-up calls", "41%", "Follow-up calls are furthest behind, with six weeks left."]) expect(statsPage).toContain(arc);
+  const [tiles, chart, timeline] = deck as [string, string, string];
+  expect(tiles).toContain("Six clinics, one shorter wait");
+  for (const bar of ["North Bay cut its wait the most: 43 to 22 minutes", "North Bay", "21 min", "East Quay", "3 min"]) expect(chart).toContain(bar);
+  for (const phase of ["Hire 12 nurses", "Evening slots at North Bay", "Board review", "Q1", "Q4"]) expect(timeline).toContain(phase);
+}, 120_000);
+
+test("the test fixture style runs; when it fails, it fails only on a named build check", () => {
+  const run = sample(join(repoRoot, "tests", "fixtures", "styles", "harbour"));
+  if (run.exitCode === 0) return;
+  expect(run.exitCode).toBe(1);
+  const problems = run.stderr.split("\n").filter((line) => line !== "" && !line.includes("as plain text"));
+  expect(problems.length).toBeGreaterThan(0);
+  for (const line of problems) expect(line).toMatch(/^folio: build check "[a-z -]+" failed: /);
+}, 120_000);
+
+test("an unknown style fails with a clear error and writes nothing", () => {
+  const run = sample("no-such-style");
+  expect(run.exitCode).toBe(1);
+  expect(run.stderr).toBe("folio: style not found: no-such-style\n");
+  expect(readdirSync(run.cwd)).toEqual([]);
+});
+
+test("the usage text shows the sample command", () => {
+  const run = sample();
+  expect(run.exitCode).toBe(2);
+  expect(run.stderr).toContain("folio sample <style name or path>");
+});

@@ -3,15 +3,17 @@ import { parseArgs } from "node:util";
 import { build } from "./build";
 import { describeAll, describeComponent } from "./describe";
 import { FolioError } from "./errors";
+import { buildSample } from "./sample";
 
-const USAGE = "usage: folio build <source.md> [--style <name or path>]\n       folio describe [<component>]";
+const USAGE = "usage: folio build <source.md> [--style <name or path>]\n       folio describe [<component>]\n       folio sample <style name or path>";
 
 /** Every form in USAGE has a command word and at most one more word. */
 const MAX_WORDS = 2;
 
 type Command =
   | { name: "describe"; component: string | undefined }
-  | { name: "build"; source: string; style: string | undefined };
+  | { name: "build"; source: string; style: string | undefined }
+  | { name: "sample"; style: string };
 
 /**
  * The words and the --style value, or undefined when the arguments break the
@@ -36,12 +38,15 @@ function parseCommand(argv: string[]): Command | undefined {
   const { words: [command, argument], style } = read;
   if (command === "describe") return style === undefined ? { name: "describe", component: argument } : undefined;
   if (command === "build") return argument === undefined ? undefined : { name: "build", source: argument, style };
+  // D33: the style is the one word after sample; --style is not taken.
+  if (command === "sample") return argument === undefined || style !== undefined ? undefined : { name: "sample", style: argument };
   return undefined;
 }
 
 /** Runs a command and returns what it prints on success. */
 async function run(command: Command): Promise<string> {
   if (command.name === "build") return build(command.source, command.style);
+  if (command.name === "sample") return buildSample(command.style);
   return command.component === undefined ? describeAll() : describeComponent(command.component);
 }
 
