@@ -27,6 +27,9 @@ const DECKS: { name: string; source: string; args: string[] }[] = [
   // #43: native cards and tiles on the tile grid slide.
   { name: "tile-grid-cards", source: "deck/tile-grid-cards.md", args: [] },
   { name: "sample-deck", source: "../../samples/deck.md", args: [] },
+  // #44: the native decision tree (the sample deck above holds the native timeline).
+  { name: "decision-tree-deck", source: "decision-tree/deck.md", args: [] },
+  { name: "timeline-outside-names", source: "deck/timeline-outside-names.md", args: [] },
 ];
 
 let workDir: string;

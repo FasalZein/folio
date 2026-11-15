@@ -150,7 +150,7 @@ describe("tile grid slide in PowerPoint (#43)", () => {
     // Gulf's mark is the grey part: the marked words are muted (accent 3) by theme reference, the others are ink (text 1).
     const runs = [...sp[title]!.xml.matchAll(/<a:r>([\s\S]*?)<\/a:r>/g)].map(([, r]) => ({ text: r!.match(/<a:t>([^<]*)<\/a:t>/)![1], colour: r!.match(/<a:schemeClr val="(\w+)"/)?.[1] }));
     expect(runs).toEqual([{ text: "Six clinics, ", colour: "tx1" }, { text: "one shorter wait", colour: "accent3" }]);
-    // The tile grid slides: slide 1 of the sample deck (its slide 3, a timeline, still writes its label as plain text) and both slides of the card fixture.
+    // The tile grid slides: slide 1 of the sample deck (its slide 2, a chart, still writes its label as plain text) and both slides of the card fixture.
     expect(built.sample!.stderr.split("\n").filter((line) => / slide 1: /.test(line))).toEqual([]);
     expect(built.cards!.stderr).toBe("");
   });

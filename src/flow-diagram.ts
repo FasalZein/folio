@@ -84,7 +84,7 @@ type ColourRole = Extract<RoleName, "paper" | "ink" | "card" | "tile" | "panel" 
  * labels as ink pills. The places come from the data and do not change with
  * the look.
  */
-const FLOW_LOOK: {
+export const FLOW_LOOK: {
   readonly node: { readonly [K in FlowNodeKind]: { readonly fill: ColourRole; readonly text: ColourRole } };
   readonly nodeRole: TypeRoleName;
   readonly label: { readonly fill: ColourRole; readonly text: ColourRole };
@@ -153,7 +153,7 @@ const along = (point: FlowPoint, u: FlowPoint, by: number): FlowPoint => ({ x: p
  * LINE_START_GAP from its source node; the last point stays the arrow tip.
  * A first segment shorter than the gap keeps its start.
  */
-function drawnPoints(line: FlowLine): FlowPoint[] {
+export function drawnPoints(line: FlowLine): FlowPoint[] {
   const points = [...line.points];
   const [first, second] = points;
   if (first !== undefined && second !== undefined && Math.hypot(second.x - first.x, second.y - first.y) > LINE_START_GAP) points[0] = along(first, direction(first, second), LINE_START_GAP);

@@ -279,7 +279,8 @@ describe("decision tree", () => {
     async () => {
       const source = fixtureSource("deck");
       const run = folio("build", source);
-      expect(run.stderr).toBe(`folio: ${source}:${lineOf("deck", "\`\`\`decision-tree")}: slide 1: region "statement": the PowerPoint file holds this decision-tree as plain text\n`);
+      // #44: the PowerPoint file holds the tree as native shapes, so the build gives no plain-text notice.
+      expect(run.stderr).toBe("");
       expect(run.exitCode).toBe(0);
       expect(existsSync(join(workDir, "deck", "deck.pptx"))).toBe(true);
       const text = await pdfText(join(workDir, "deck", "deck.pdf"));

@@ -139,10 +139,43 @@ export type ShapeParagraph = {
  * number tile (with a card: a filled round rectangle) or a label (no card,
  * zero insets). Text is top aligned; autofit is off (D42).
  */
-export type TextShape = { readonly name: string; readonly box: Box; readonly card: Card | undefined; readonly align: "left" | "right"; readonly paragraphs: readonly ShapeParagraph[] };
+export type TextShape = {
+  readonly name: string;
+  readonly box: Box;
+  readonly card: Card | undefined;
+  readonly align: "left" | "right" | "center";
+  readonly paragraphs: readonly ShapeParagraph[];
+  /** #44: middle centres the text in the box; default top. */
+  readonly valign?: "top" | "middle" | undefined;
+  /** #44: false keeps each paragraph on one line, as the HTML's nowrap does; default true. */
+  readonly wrap?: boolean | undefined;
+  /** #44: written as a text box (a diagram's line label), not as a shape. */
+  readonly textBox?: boolean | undefined;
+};
 
-/** The native shapes of a slide: before, drawn ahead of the placeholder text (so they come first in reading order); after, drawn after it. */
-export type SlideShapes = { readonly before: readonly TextShape[]; readonly after: readonly TextShape[] };
+/** A point in inches from the top left corner of the slide. */
+export type Point = { readonly x: number; readonly y: number };
+
+/**
+ * #44, D66: a line of a diagram: an open freeform path through its points, no
+ * fill, an arrowhead at its last point when arrow is true. It is not glued to
+ * any shape, so it stays where it is drawn and each point can be edited.
+ */
+export type LineShape = { readonly name: string; readonly points: readonly Point[]; readonly colour: ThemeColour; readonly widthPt: number; readonly arrow: boolean };
+
+/**
+ * #44, D66: a diagram as one group of native shapes: its lines, then its
+ * shapes and text boxes in reading order. box is the group's frame: the
+ * diagram's place and size in its region.
+ */
+export type DiagramGroup = { readonly name: string; readonly box: Box; readonly lines: readonly LineShape[]; readonly shapes: readonly TextShape[] };
+
+/**
+ * The native shapes of a slide: before, drawn ahead of the placeholder text
+ * (so they come first in reading order); after, drawn after it; groups, the
+ * diagrams, drawn last.
+ */
+export type SlideShapes = { readonly before: readonly TextShape[]; readonly after: readonly TextShape[]; readonly groups?: readonly DiagramGroup[] | undefined };
 
 /** D42: a font file embedded in the package, in one face slot of its family. */
 export type EmbeddedFont = { readonly family: string; readonly slot: "regular" | "italic"; readonly data: Uint8Array };

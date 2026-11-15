@@ -155,11 +155,11 @@ describe("timeline", () => {
   }
 
   test(
-    "a deck slide with a timeline builds: the PowerPoint file holds it as plain text in the PDF text order, and the labels add the year when the phases cross one",
+    "a deck slide with a timeline builds with no plain-text notice (#44: the PowerPoint file holds it as native shapes), and the labels add the year when the phases cross one",
     async () => {
       const source = fixtureSource("deck");
       const run = folio("build", source);
-      expect(run.stderr).toBe(`folio: ${source}:${lineOf("deck", "\`\`\`timeline")}: slide 1: region "statement": the PowerPoint file holds this timeline as plain text\n`);
+      expect(run.stderr).toBe("");
       expect(run.exitCode).toBe(0);
       expect(existsSync(join(workDir, "deck", "deck.pptx"))).toBe(true);
       const text = await pdfText(join(workDir, "deck", "deck.pdf"));
