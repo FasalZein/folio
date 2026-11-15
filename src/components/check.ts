@@ -14,9 +14,9 @@ export type FieldPath = readonly (string | number)[];
 /**
  * One failed check: the component, the field (when one is at fault) and the
  * reason. `path` is the field as a path, so that a source form can find the
- * line of the faulty entry.
+ * line of the faulty entry; `fieldLine` is a line inside that entry's text.
  */
-export type Problem = { component: string; field?: string; path?: FieldPath; reason: string };
+export type Problem = { component: string; field?: string; path?: FieldPath; reason: string; fieldLine?: number };
 
 export type LocatedProblem = SourceLocation & Problem;
 
@@ -41,7 +41,7 @@ export function checkFields<S extends Schema>(definition: ComponentDefinition<S>
   // Every schema field was checked against its rule.
   const checked = values as FieldValues<S>;
   const crossField = definition.check?.(checked) ?? [];
-  if (crossField.length > 0) return { ok: false, problems: crossField.map(({ path, reason }) => ({ component: definition.name, field: fieldName(path), path, reason })) };
+  if (crossField.length > 0) return { ok: false, problems: crossField.map(({ path, reason, fieldLine }) => ({ component: definition.name, field: fieldName(path), path, reason, ...(fieldLine === undefined ? {} : { fieldLine }) })) };
   return { ok: true, values: checked };
 }
 

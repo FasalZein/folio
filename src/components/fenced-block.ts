@@ -52,9 +52,10 @@ export function fencedComponent(node: Code, definition: ComponentDefinition<Sche
 
   const checked = checkFields(definition, body as Record<string, unknown>, data);
   if (!checked.ok) {
-    for (const problem of checked.problems) {
+    for (const { fieldLine, ...problem } of checked.problems) {
+      const textLine = fieldLine === undefined || problem.path === undefined ? undefined : blockTextLine(doc.contents, problem.path, fieldLine, lineCounter);
       const offset = problem.path === undefined ? undefined : entryOffset(doc.contents, problem.path);
-      const line = offset === undefined ? start : sourceLine(lineCounter.linePos(offset).line);
+      const line = textLine !== undefined ? sourceLine(textLine) : offset === undefined ? start : sourceLine(lineCounter.linePos(offset).line);
       problems.push({ file, line, ...problem });
     }
     return node;
@@ -84,6 +85,22 @@ function splitNumbers(node: unknown, source: string, path: FieldPath): { path: F
     if (between === "," && /^\d{3}$/.test(second)) found.push({ path: [...path, i + 1], offset: item.range[0], text: `${source.slice(item.range[0], item.range[1])},${second}` });
   });
   return found;
+}
+
+/**
+ * The body line of one line of a block text value ("flow: |" and the lines
+ * under it): line 1 is the line after the "|". Only a literal block keeps
+ * every line where the source has it, so another value gives no line.
+ */
+function blockTextLine(root: YamlNode | null, path: FieldPath, fieldLine: number, lineCounter: LineCounter): number | undefined {
+  let node: unknown = root;
+  for (const step of path) {
+    if (isMap(node)) node = node.items.find((p) => isScalar(p.key) && p.key.value === step)?.value;
+    else if (isSeq(node) && typeof step === "number") node = node.items[step];
+    else return undefined;
+  }
+  if (!isScalar(node) || node.type !== "BLOCK_LITERAL" || node.range === undefined || node.range === null) return undefined;
+  return lineCounter.linePos(node.range[0]).line + fieldLine;
 }
 
 /**

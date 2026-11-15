@@ -18,6 +18,7 @@ export const fixture = defineComponent({
 .allowed { margin: 0 0 var(--space-3); padding: 0px; color: var(--ink); background: transparent; }
 .allowed p { font-family: inherit; line-height: 1.4; width: 100%; border-color: currentColor; }
 .allowed a:hover { break-inside: avoid; }
+.allowed span { width: calc(100cqw / 3); height: min(100cqh, 100cqi, 100cqb); }
 .allowed em { color: var(--${role}); border-color: ${"var(--rule)"}; }
 @media screen and (orientation: landscape) { .allowed { margin: 0; } }
 `,

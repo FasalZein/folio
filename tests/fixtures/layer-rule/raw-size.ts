@@ -13,6 +13,8 @@ export const fixture = defineComponent({
         plain: `
 .raw-size { color: var(--ink); }
 .raw-size p { margin: 0 0 12px; }
+.raw-size ul { width: 50cqw; }
+.raw-size ol { height: 100cqmin; }
 `,
       },
     },

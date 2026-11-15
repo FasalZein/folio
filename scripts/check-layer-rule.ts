@@ -165,6 +165,10 @@ const COLOUR = new RegExp(
 );
 
 const LENGTH_UNITS = "px|pt|pc|cm|mm|q|in|r?em|r?ex|r?cap|r?ch|r?ic|r?lh|[sld]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max)";
+// A container's whole size (#34: a flow diagram scales to its region) is the
+// container's 100%, as a percentage is, not a size value: it is allowed.
+const WHOLE_CONTAINER = /^100cq[whib]$/i;
+const isRawSize = (token: string) => parseFloat(token) !== 0 && !WHOLE_CONTAINER.test(token);
 const LENGTH = new RegExp("(?<![\\w.#-])[-+]?(?:\\d*\\.\\d+|\\d+)(?:" + LENGTH_UNITS + ")(?![\\w-])", "gi");
 const FONT_SIZE_KEYWORD = /(?<![\w-])(?:xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|smaller|larger)(?![\w-])/gi;
 const GLOBAL_KEYWORD = /(?<![\w-])(?:inherit|initial|unset|revert-layer|revert)(?![\w-])/gi;
@@ -197,7 +201,7 @@ function check(file: string): Hit[] {
       const at = (index: number) => literal.start + (m.index ?? 0) + index;
       for (const c of prelude.matchAll(COLOUR)) add(at(c.index ?? 0), { kind: "raw colour", value: c[0], declaration });
       for (const l of prelude.matchAll(LENGTH)) {
-        if (parseFloat(l[0]) !== 0) add(at(l.index ?? 0), { kind: "raw size", value: l[0], declaration });
+        if (isRawSize(l[0])) add(at(l.index ?? 0), { kind: "raw size", value: l[0], declaration });
       }
     }
     for (const m of blank(text, AT_RULE_PRELUDE).matchAll(DECLARATION)) {
@@ -217,7 +221,7 @@ function check(file: string): Hit[] {
       const plain = plainValue(rawValue);
       for (const c of plain.matchAll(COLOUR)) report("raw colour", c.index ?? 0, c[0]);
       for (const l of plain.matchAll(LENGTH)) {
-        if (parseFloat(l[0]) !== 0) report("raw size", l.index ?? 0, l[0]);
+        if (isRawSize(l[0])) report("raw size", l.index ?? 0, l[0]);
       }
       if (prop === "font-size") for (const k of plain.matchAll(FONT_SIZE_KEYWORD)) report("raw size", k.index ?? 0, k[0]);
     }

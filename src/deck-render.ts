@@ -1,5 +1,5 @@
 import type { Element, Root as HastRoot } from "hast";
-import type { MarkdownBody, Place } from "./components/definition";
+import type { MarkdownBody, Place, PlaceBox } from "./components/definition";
 import type { Deck, Slide } from "./deck";
 import type { FrontMatter } from "./front-matter";
 import { BASE_CSS, componentCss, fontFaces, roleVariables, treeToHtml, typeRole } from "./render";
@@ -38,7 +38,7 @@ const PT_PER_MM = 72 / 25.4;
  * The box a layout gives a component's drawing (D81), in slide body sizes:
  * the chart card of the chart layout. Other regions give none.
  */
-function placeOf(slide: Slide, box: GridBox, style: Style, slideHeightMm: number): Place | undefined {
+function boxOf(slide: Slide, box: GridBox, style: Style, slideHeightMm: number): PlaceBox | undefined {
   if (slide.layout !== "chart") return undefined;
   const scale = style.roles["slide-type-scale"];
   // A slide body size in grid units: the print body size times the slide type scale.
@@ -46,9 +46,9 @@ function placeOf(slide: Slide, box: GridBox, style: Style, slideHeightMm: number
   return { width: (box.width - CHART_LEFT - CHART_GAP) / bodyUnits, height: box.height / bodyUnits, rem: 1 / scale, lineHeight: style.roles.body["line-height"] };
 }
 
-/** A region's blocks, each component given the place of its region's drawing. */
-function placed(body: MarkdownBody, place: Place | undefined): MarkdownBody {
-  if (place === undefined) return body;
+/** A region's blocks, each component given its place: in a slide region, with the box of its region's drawing where the layout gives one. */
+function placed(body: MarkdownBody, box: PlaceBox | undefined): MarkdownBody {
+  const place: Place = box === undefined ? { inSlideRegion: true } : { inSlideRegion: true, box };
   return body.map((node) => (node.type === "folioComponent" ? { ...node, place } : node));
 }
 
@@ -59,7 +59,7 @@ async function slideElement(slide: Slide, style: Style, slideHeightMm: number): 
     const definition = roles.get(region.name);
     // parseDeck keeps only regions of the slide's layout.
     if (definition === undefined) throw new Error(`layout ${slide.layout} has no region ${region.name}`);
-    const html = (await treeToHtml.run({ type: "root", children: placed(region.body, placeOf(slide, definition.box, style, slideHeightMm)) })) as HastRoot;
+    const html = (await treeToHtml.run({ type: "root", children: placed(region.body, boxOf(slide, definition.box, style, slideHeightMm)) })) as HastRoot;
     regions.push({
       type: "element",
       tagName: "div",
