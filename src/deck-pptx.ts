@@ -16,7 +16,7 @@ import { FolioError } from "./errors";
 import { embeddingForbidden } from "./font-file";
 import { COMPONENTS } from "./components";
 import { createPptxTsWriter } from "./pptx-ts-writer";
-import { predictLines, textWidthMeasure, type TextBox, type TextBoxLines } from "./text-fit";
+import { predictLines, textWidthMeasure, wrappedLineCount, type TextBox, type TextBoxLines } from "./text-fit";
 import { regionsOf, STAGE, type GridBox, type Region, type RegionName, type SlideLayoutName } from "./slide-layouts";
 import type { TypeRoleName } from "./roles";
 import { bodySizePt, lengthPt, type ComponentVariants, type Style } from "./style";
@@ -524,19 +524,11 @@ function roleType(name: TypeRoleName, style: Style, theme: DeckTheme, factor = 1
 
 const plainRuns = (text: string): TextRun[] => [{ ...PLAIN, text }];
 
-/** The number of lines a text takes in a width, broken at spaces: what the room above a tile's number allows for. */
-function wrappedLines(text: string, type: RoleType, widthPt: number, measure: Measure): number {
-  let lines = 1;
-  let line = "";
-  for (const word of text.split(/\s+/).filter((w) => w !== "")) {
-    const next = line === "" ? word : `${line} ${word}`;
-    if (line !== "" && measure(next, type.sizePt) + type.charSpacingPt * [...next].length > widthPt) {
-      lines++;
-      line = word;
-    } else line = next;
-  }
-  return lines;
-}
+/** The width of one line of text in a type, in points: the measured words and the letter spacing after every character. */
+const trackedWidthPt = (text: string, type: RoleType, measure: Measure): number => measure(text, type.sizePt) + type.charSpacingPt * [...text].length;
+
+/** The number of lines a text takes in a width, as the text fit prediction breaks it: what the room above a tile's number allows for. */
+const wrappedLines = (text: string, type: RoleType, widthPt: number, measure: Measure): number => wrappedLineCount(text, (line) => trackedWidthPt(line, type, measure) <= widthPt);
 
 /** The fill of each card and tile fill (src/components/card.ts fillRules): card, tile, and the panel (dark 2). */
 const FILL_COLOUR = { card: "bg2", tile: "accent2", panel: "tx2" } as const satisfies Record<string, ThemeColour>;
@@ -729,7 +721,7 @@ const LABEL_WIDTH_ALLOWANCE = 1.15;
 /** The label of a title region (D77): one line in the label role, right aligned at the top right of the region, as the HTML floats it. */
 function labelShape(words: string, region: GridBox, ctx: TileContext): TextShape {
   const type = roleType("label", ctx.style, ctx.theme);
-  const wordsPt = (ctx.measure(words, type.sizePt) + type.charSpacingPt * [...words].length) * LABEL_WIDTH_ALLOWANCE;
+  const wordsPt = trackedWidthPt(words, type, ctx.measure) * LABEL_WIDTH_ALLOWANCE;
   const width = Math.min(region.width, wordsPt * GRID_PER_PT + 2 * ctx.grid(ctx.style.roles[LABEL_SIDE_ROOM]));
   const box: GridBox = { x: region.x + region.width - width, y: region.y, width, height: type.lineSpacingPt * GRID_PER_PT };
   return { name: "label", box: inches(box), card: undefined, align: "right", paragraphs: [paragraph(plainRuns(words), type, "tx1", 0)] };
@@ -748,7 +740,7 @@ function diagramParagraph(text: string, role: TypeRoleName, colour: ThemeColour,
 }
 
 /** The width of one line of text in a type, in points, allowing for bold letters measured with the regular font file. */
-const lineWidthPt = (text: string, type: RoleType, measure: Measure) => (measure(text, type.sizePt) + type.charSpacingPt * [...text].length) * (type.bold ? BOLD_ALLOWANCE : 1);
+const lineWidthPt = (text: string, type: RoleType, measure: Measure) => trackedWidthPt(text, type, measure) * (type.bold ? BOLD_ALLOWANCE : 1);
 
 /**
  * #44, D66: a timeline (or any grid diagram) as one group: the white card,

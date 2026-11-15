@@ -108,6 +108,17 @@ function segmentLines(segment: string, fits: (line: string) => boolean): number 
   return lines;
 }
 
+/**
+ * The lines of a text in a box, as the prediction breaks them: greedy, at
+ * spaces only (a no-break space holds its words together), a word wider than
+ * the box broken between characters, and a hard break ("\n") ending a line.
+ * fits says whether one line fits the box. The tile writer (#79) counts a
+ * tile's label and caption lines with it, so they agree with the prediction.
+ */
+export function wrappedLineCount(text: string, fits: (line: string) => boolean): number {
+  return text.split("\n").reduce((sum, segment) => sum + segmentLines(segment, fits), 0);
+}
+
 /** A measure of one line of text in a font file, in points, as the prediction measures it (#45: the native chart's label room). */
 export function textWidthMeasure(fontFile: Uint8Array): (text: string, sizePt: number) => number {
   const shaper = new FontShaper(parse(fontFile.buffer.slice(fontFile.byteOffset, fontFile.byteOffset + fontFile.byteLength) as ArrayBuffer));
@@ -130,8 +141,7 @@ export async function predictLines(boxes: readonly TextBox[]): Promise<TextBoxLi
     }
     const width = shaper;
     const fits = (line: string) => width.widthPt(line, box.sizePt, box.charSpacingPt) <= box.widthPt;
-    // A hard break ("\n") ends a line inside a paragraph.
-    const lines = box.paragraphs.flatMap((p) => p.split("\n")).reduce((sum, segment) => sum + segmentLines(segment, fits), 0);
+    const lines = box.paragraphs.reduce((sum, paragraph) => sum + wrappedLineCount(paragraph, fits), 0);
     return { slide: box.slide, region: box.region, lines };
   });
 }
