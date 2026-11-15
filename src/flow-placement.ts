@@ -34,7 +34,13 @@ export class PeleShapeError extends FolioError {
 /** A fault in the flow source, at a line of it (1-based) when Pele or folio can name one. */
 export type FlowSourceProblem = { readonly line: number | undefined; readonly reason: string };
 
-export type Placement = { readonly ok: true; readonly diagram: FlowDiagram } | { readonly ok: false; readonly problem: FlowSourceProblem };
+/**
+ * A placed flow source: diagram holds Pele's places, the drawing in a slide
+ * region (D90); pageDiagram is the drawing on a page, folio's column grid for
+ * a question chain (D89), else the same as diagram. Both hold the same texts
+ * in the same order.
+ */
+export type Placement = { readonly ok: true; readonly diagram: FlowDiagram; readonly pageDiagram: FlowDiagram } | { readonly ok: false; readonly problem: FlowSourceProblem };
 
 /**
  * The size Pele lays node text out at, in its units. Every drawing scales the
@@ -71,8 +77,8 @@ export function placeFlow(source: string): Placement {
   diagramCount += 1;
   const svg = render(model, { idPrefix: `folio-flow-${diagramCount}-`, fontSize: PELE_TEXT_UNITS, padding: NO_PADDING }).svg;
   const placed = readPlacement(model, svg, source);
-  // D89: a question chain takes folio's column grid; any other tree keeps Pele's places (D66).
-  return placed.ok ? { ok: true, diagram: placeQuestionChain(placed.diagram) ?? placed.diagram } : placed;
+  // D89: on a page a question chain takes folio's column grid; any other tree, and every tree in a slide region (D90), keeps Pele's places (D66).
+  return placed.ok ? { ...placed, pageDiagram: placeQuestionChain(placed.diagram) ?? placed.diagram } : placed;
 }
 
 /** Pele's message without its own line header and snippet: the last line says what it expected. */
@@ -201,7 +207,7 @@ function nodeKinds(ids: readonly string[], model: FlowchartModel): Map<string, F
  * flowTexts gives the reading order). Exported for the shape check test, which feeds
  * it an SVG that no Pele release writes (see tests/flow-placement.test.ts).
  */
-export function readPlacement(model: FlowchartModel, svg: string, source: string): Placement {
+export function readPlacement(model: FlowchartModel, svg: string, source: string): { readonly ok: true; readonly diagram: FlowDiagram } | { readonly ok: false; readonly problem: FlowSourceProblem } {
   const root = parseSvg(svg);
   const box = (root.getAttribute("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
   if (box.length !== 4 || box.some((v) => !Number.isFinite(v)) || box[0] !== 0 || box[1] !== 0 || !(box[2]! > 0) || !(box[3]! > 0)) throw new PeleShapeError(`the root <svg> has no viewBox "0 0 width height" (found "${root.getAttribute("viewBox") ?? ""}")`);

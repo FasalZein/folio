@@ -4,7 +4,7 @@ import rehypeStringify from "rehype-stringify";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import type { Element, Root as HtmlRoot, RootContent as HtmlContent } from "hast";
-import type { ComponentNode } from "./components/definition";
+import type { ComponentNode, RenderPlace } from "./components/definition";
 import { COMPONENTS } from "./components/index";
 import type { FrontMatter } from "./front-matter";
 import { COVER_CLASS } from "./components/cover";
@@ -47,7 +47,8 @@ function dropNoteBackLinks() {
 // remark-rehype drops raw HTML by default; rejecting it is ticket #13.
 // D63: remark-rehype numbers note markers in citation order (a note cited
 // twice keeps its number) and adds the notes list after the last body block.
-export const treeToHtml = unified()
+function htmlProcessor(where: RenderPlace) {
+  return unified()
   .use(remarkRehype, {
     footnoteLabel: NOTES_HEADING,
     footnoteLabelTagName: "h2",
@@ -55,12 +56,18 @@ export const treeToHtml = unified()
     footnoteLabelProperties: {},
     handlers: {
       folioComponent: (state, node: ComponentNode) =>
-        markComponent(node, definitionOf(node).renderers.html.render(node.content, (body) => state.all({ type: "root", children: body }))),
+        markComponent(node, definitionOf(node).renderers.html.render(node.content, (body) => state.all({ type: "root", children: body }), where)),
     },
   })
   .use(dropNoteBackLinks)
   .use(markSourceLines)
   .use(rehypeStringify);
+}
+
+/** Markdown to HTML for the flow of a page. */
+export const treeToHtml = htmlProcessor({ inSlideRegion: false });
+/** Markdown to HTML for the body of a slide region (src/deck-render.ts). */
+export const regionTreeToHtml = htmlProcessor({ inSlideRegion: true });
 
 // Component styling lives with each component's HTML renderer (src/components/).
 /** The styling of every component, in the variant the style chooses (D26). A CSS block that several components list (the diagram card, src/diagram.ts DIAGRAM_CSS) appears once. */

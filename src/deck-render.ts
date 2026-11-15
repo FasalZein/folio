@@ -1,7 +1,7 @@
 import type { Element, Root as HastRoot } from "hast";
 import type { Deck, Slide } from "./deck";
 import type { FrontMatter } from "./front-matter";
-import { BASE_CSS, componentCss, fontFaces, roleVariables, treeToHtml, typeRole } from "./render";
+import { BASE_CSS, componentCss, fontFaces, regionTreeToHtml, roleVariables, treeToHtml, typeRole } from "./render";
 import { regionsOf, STAGE, type GridBox, type Region, type TypeRoleName } from "./slide-layouts";
 import { ROLE_NAMES } from "./roles";
 import type { Style } from "./style";
@@ -31,7 +31,7 @@ async function slideElement(slide: Slide, slideHeightMm: number): Promise<Elemen
     const definition = roles.get(region.name);
     // parseDeck keeps only regions of the slide's layout.
     if (definition === undefined) throw new Error(`layout ${slide.layout} has no region ${region.name}`);
-    const html = (await treeToHtml.run({ type: "root", children: region.body })) as HastRoot;
+    const html = (await regionTreeToHtml.run({ type: "root", children: region.body })) as HastRoot;
     regions.push({
       type: "element",
       tagName: "div",

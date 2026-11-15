@@ -96,9 +96,12 @@ export type MarkdownBody = Array<BlockContent | DefinitionContent>;
  */
 export type Content<S extends Schema> = { fields: FieldValues<S>; body: MarkdownBody };
 
+/** Where a component is drawn: in the flow of a page, or in a slide region (D90: a decision tree keeps Pele's places there). */
+export type RenderPlace = { readonly inSlideRegion: boolean };
+
 export type HtmlRenderer<S extends Schema, V extends string> = {
-  /** Maps content to one HTML element. `markdown` renders the Markdown body. */
-  render(content: Content<S>, markdown: (body: MarkdownBody) => ElementContent[]): Element;
+  /** Maps content to one HTML element. `markdown` renders the Markdown body; `where` tells where the element is placed. */
+  render(content: Content<S>, markdown: (body: MarkdownBody) => ElementContent[], where: RenderPlace): Element;
   /**
    * All styling of the component, in one place: one entry per variant, and a
    * page carries only the entry of the variant its style chooses (D26). D14:

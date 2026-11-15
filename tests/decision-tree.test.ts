@@ -130,9 +130,9 @@ describe("decision tree", () => {
   test(
     "the drawn tree fills its slide region in width or in height, to the nearest pixel of the page image, centred in the other",
     () => {
-      const source = fixtureSource("deck-branching");
+      const source = fixtureSource("deck");
       expect(folio("build", source).exitCode).toBe(0);
-      const image = decodePng(join(workDir, "deck-branching", "deck-branching-page-1.png"));
+      const image = decodePng(join(workDir, "deck", "deck-page-1.png"));
       const scale = image.width / STAGE_WIDTH;
       const region = SLIDE_LAYOUTS.statement.regions.statement.box;
       const paper = rgbOf((JSON.parse(readFileSync(gulfStyle, "utf8")) as { roles: Record<string, string> }).roles.paper!);
@@ -249,16 +249,28 @@ describe("decision tree", () => {
   );
 
   // T5: the look of styles/gulf/DESIGN.md "Diagram rules" (D74), in a slide region, on a page and in the worst case (long node text, many nodes, a wide LR tree).
-  test("a decision tree in a Gulf slide region equals its stored reference image", () => expectReferenceImages("decision-tree/deck-branching", "decision-tree-deck-gulf"), BUILD_TIMEOUT_MS);
+  test("the spike decision tree in a Gulf slide region equals its stored reference image", () => expectReferenceImages("decision-tree/deck", "decision-tree-deck-gulf"), BUILD_TIMEOUT_MS);
+  test("a tree that is not a chain in a Gulf slide region equals its stored reference image", () => expectReferenceImages("decision-tree/deck-branching", "decision-tree-deck-branching-gulf"), BUILD_TIMEOUT_MS);
   test("the spike question chain on a Gulf page equals its stored reference image", () => expectReferenceImages("decision-tree/spike-page", "decision-tree-spike-page-gulf"), BUILD_TIMEOUT_MS);
 
   test(
-    "the spike question chain in a statement slide region is too tall for the smallest type role and fails the diagram text check, located at its block (D66, D89)",
-    () => {
+    "the decision tree of the spike builds in Gulf on a statement slide: all 7 node texts and all 4 line labels are in the PDF text, in reading order, and the question chain keeps Pele's places there (D90)",
+    async () => {
       const source = fixtureSource("deck");
       const run = folio("build", source);
-      expect(run.exitCode).toBe(1);
-      expect(run.stderr).toMatch(new RegExp(`^folio: build check "diagram text" failed: ${escape(source)}:${lineOf("deck", "\`\`\`decision-tree")}: component "decision-tree": text "[^"]+" is [\\d.]+ px, smaller than the smallest type role "label"`));
+      expect(run.stderr).toBe(`folio: ${source}:${lineOf("deck", "\`\`\`decision-tree")}: slide 1: region "statement": the PowerPoint file holds this decision-tree as plain text\n`);
+      expect(run.exitCode).toBe(0);
+      expect(existsSync(join(workDir, "deck", "deck.pptx"))).toBe(true);
+      const text = await pdfText(join(workDir, "deck", "deck.pdf"));
+      for (const node of NODES) expect(text).toContain(node);
+      expect(count(text, "yes")).toBe(2);
+      expect(count(text, "no")).toBe(2);
+      expect(text).toContain("Pilot request Fits the roadmap? yes no Budget this quarter? yes no Park in backlog");
+      // Pele's LR places: the start and the first question sit side by side on one row, not down a column.
+      const nodes = drawnNodes(join(workDir, "deck", "deck.html"));
+      const at = (name: string) => nodes.find((node) => node.text === name)!;
+      expect(at("Fits the roadmap?").left).toBeGreaterThan(at("Pilot request").left + at("Pilot request").width);
+      expect(at("Fits the roadmap?").middle).toBeCloseTo(at("Pilot request").middle, 2);
     },
     BUILD_TIMEOUT_MS,
   );

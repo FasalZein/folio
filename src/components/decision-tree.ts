@@ -21,11 +21,16 @@ function placement(flow: string): Placement {
   return placed;
 }
 
-/** The diagram data of a checked source: the check has failed the build on any other. */
-function diagramOf(flow: string): FlowDiagram {
+/**
+ * The diagram data of a checked source (the check has failed the build on
+ * any other): Pele's places in a slide region (D90), the page drawing
+ * elsewhere (D89). Both hold the same texts in the same order, so the
+ * plain-text copy reads either.
+ */
+function diagramOf(flow: string, inSlideRegion = false): FlowDiagram {
   const placed = placement(flow);
   if (!placed.ok) throw new Error(`decision tree drawn from a source that failed its check: ${placed.problem.reason}`);
-  return placed.diagram;
+  return inSlideRegion ? placed.diagram : placed.pageDiagram;
 }
 
 /** D17, D37: the source must be one that Pele reads and places; a fault names its line in the flow source. */
@@ -54,7 +59,7 @@ export const decisionTree = defineComponent({
   plainText: (fields) => flowTexts(diagramOf(fields.flow)).map(flowTextWords),
   renderers: {
     html: {
-      render: (content) => renderFlowHtml(diagramOf(content.fields.flow), "decision-tree"),
+      render: (content, _markdown, where) => renderFlowHtml(diagramOf(content.fields.flow, where.inSlideRegion), "decision-tree"),
       css: { plain: FLOW_DIAGRAM_CSS },
     },
   },
