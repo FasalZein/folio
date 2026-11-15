@@ -140,6 +140,8 @@ describe("timeline", () => {
     { name: "item-data-key", marker: "items: [!data", field: "phases[0].items[0]", reason: "takes no data key (an item line is plain text; write the words in the line)" },
     // YAML reads true as a yes/no value: the reason gives the quotes hint of a text field.
     { name: "item-yes-no", marker: "items: [true]", field: "phases[0].items[0]", reason: 'true is not a line of text (write it in quotes: "true")' },
+    // An empty line is no text: the reason gives the form a text line list takes.
+    { name: "item-empty", marker: 'items: ["Post the roles", ""]', field: "phases[0].items[1]", reason: '"" is not a line of text (a list of text lines, such as ["Post the roles", "Interview"])' },
     { name: "two-current", marker: "current: true", field: "phases[1].current", reason: 'only one phase can be current, and phases[0] ("Hire 12 nurses") is current already', after: "- name: Evening slots" },
   ] as const;
 
