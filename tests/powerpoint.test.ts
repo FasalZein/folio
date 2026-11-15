@@ -683,16 +683,37 @@ describe("deck inputs the PowerPoint checks must pass", () => {
   );
 
   test(
-    "D87, #72: a report page keeps a soft hyphen from a data file value",
-    () => {
+    "D87, #72: a report page keeps the soft hyphens of a data file value: a word longer than the line breaks at one, with a printed hyphen",
+    async () => {
       const dir = join(workDir, "report-data-shy");
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, "numbers.yaml"), 'word: "light\u00adhouse"\n');
+      // One word of 30 parts, each joined by a soft hyphen: wider than the text column.
+      writeFileSync(join(dir, "numbers.yaml"), `word: "${Array.from({ length: 30 }, () => "harbour").join("\u00ad")}"\n`);
       const source = join(dir, "source.md");
       writeFileSync(source, readFileSync(reportSource, "utf8").replace("---\n", "---\ndata: numbers.yaml\n").replace("This invented review follows", ":data[word] This invented review follows"));
       const run = folio("build", source);
       expect(run.exitCode).toBe(0);
-      expect(readFileSync(join(dir, "source", "source.html"), "utf8")).toContain("light\u00adhouse");
+      const page = await (await getDocumentProxy(new Uint8Array(readFileSync(join(dir, "source", "source.pdf"))))).getPage(1);
+      const text = (await page.getTextContent()).items.map((item) => ("str" in item ? item.str : "")).join("");
+      expect(text).toMatch(/harbour[-\u2010]/);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "D87, #72: two data file keys that differ only by a soft hyphen fail a deck build, naming the data file and both keys",
+    () => {
+      const dir = join(workDir, "data-shy-keys");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "numbers.yaml"), 'season:\n  ab: "plain key"\n  a\u00adb: "shy key"\n');
+      const source = join(dir, "source.md");
+      writeFileSync(source, `---\ntype: deck\nstyle: gulf\ntitle: Harbour\ndate: 2026-11-13\nstatus: draft\nconfidentiality: Internal\ndata: numbers.yaml\n---\n\n${statementSlide("Two keys.", "The value is :data[season.ab].")}`);
+      const run = folio("build", source);
+      expect(run.exitCode).not.toBe(0);
+      expect(run.stderr).toContain("numbers.yaml");
+      expect(run.stderr).toContain('"season.ab"');
+      expect(run.stderr).toContain('"season.a\\u00adb"');
+      expect(existsSync(join(dir, "source"))).toBe(false);
     },
     BUILD_TIMEOUT_MS,
   );

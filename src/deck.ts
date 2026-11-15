@@ -2,7 +2,7 @@ import type { RootContent } from "mdast";
 import { checkGrids } from "./components/grid";
 import { checkComponents, closingFence, isLeftOpen, parseMarkdown, SourceCheckError, type ReferenceProblem } from "./components/named-block";
 import type { MarkdownBody } from "./components/definition";
-import type { DataFile } from "./data-file";
+import { DataFileError, type DataFile } from "./data-file";
 import { rejectNotes } from "./notes";
 import { rejectCovers } from "./components/cover";
 import { contents } from "./components/contents";
@@ -94,7 +94,7 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
   // the slides nor the PowerPoint file break there. Line numbers stay the same.
   markdown = markdown.replaceAll(SOFT_HYPHEN, "");
   // #72: a data file value reaches a slide as text too, so its soft hyphens go the same way.
-  if (data !== undefined) data = { ref: data.ref, values: withoutSoftHyphens(data.values) as DataFile["values"] };
+  if (data !== undefined) data = { ref: data.ref, values: withoutSoftHyphens(data.values, data.ref, []) as DataFile["values"] };
   const tree = parseMarkdown(markdown);
   const rawHtml = findRawHtml(tree, file);
   // Images and link addresses anywhere in the deck, slide regions included.
@@ -115,13 +115,31 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
   return { slides };
 }
 
-/** A data file's values with every U+00AD dropped from the keys and the text, so a key still matches the source that names it (D87). */
-function withoutSoftHyphens(value: unknown): unknown {
+/**
+ * A data file's values with every U+00AD dropped from the keys and the text, so
+ * a key still matches the source that names it (D87). Two keys of one group
+ * that become the same key fail, naming the data file (ref) and both keys:
+ * otherwise one value would replace the other with no message.
+ */
+function withoutSoftHyphens(value: unknown, ref: string, path: readonly string[]): unknown {
   if (typeof value === "string") return value.replaceAll(SOFT_HYPHEN, "");
-  if (Array.isArray(value)) return value.map(withoutSoftHyphens);
-  if (typeof value === "object" && value !== null) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key.replaceAll(SOFT_HYPHEN, ""), withoutSoftHyphens(item)]));
-  return value;
+  if (Array.isArray(value)) return value.map((item, index) => withoutSoftHyphens(item, ref, [...path, String(index)]));
+  if (typeof value !== "object" || value === null) return value;
+  const clean = new Map<string, string>();
+  const entries = Object.entries(value).map(([key, item]): [string, unknown] => {
+    const cleanKey = key.replaceAll(SOFT_HYPHEN, "");
+    const first = clean.get(cleanKey);
+    if (first !== undefined) {
+      throw new DataFileError(`${ref}: data file: keys ${writtenKey([...path, first])} and ${writtenKey([...path, key])} are one key on a slide, because a deck drops soft hyphens (U+00AD): rename one`);
+    }
+    clean.set(cleanKey, key);
+    return [cleanKey, withoutSoftHyphens(item, ref, [...path, key])];
+  });
+  return Object.fromEntries(entries);
 }
+
+/** A key path as a message shows it: names joined by dots, quoted, with a soft hyphen written as \u00ad so it can be seen. */
+const writtenKey = (path: readonly string[]) => `"${path.join(".").replaceAll(SOFT_HYPHEN, "\\u00ad")}"`;
 
 /** What parseDeck reads and collects while it walks the top-level blocks. */
 type DeckRead = {
