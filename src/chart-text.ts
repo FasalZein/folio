@@ -14,10 +14,15 @@ export const CHART_ATTRIBUTE = "data-chart";
 /**
  * D77, D78: the takeaway may mark words, `:mark[words]`; a chart draws them
  * as the title's grey part (the mark component's styling). Only the takeaway
- * reads marks: each chart fails one in any other field (marksOutsideTakeaway).
- * The words cannot hold a "]", as in a title.
+ * reads marks: each chart fails one in any other field, and an unclosed one
+ * anywhere (takeawayMarkProblems). The words cannot hold a "]", as in a title,
+ * nor another mark's opening: in "a :mark[b :mark[c]" only ":mark[c]" is a
+ * mark, so the first one is unclosed.
  */
-export const MARK = new RegExp(`:${mark.name}\\[([^\\]]*)\\]`, "g");
+export const MARK = new RegExp(`:${mark.name}\\[((?:(?!:${mark.name}\\[)[^\\]])*)\\]`, "g");
+
+/** The opening of a mark, closed or not. */
+const MARK_OPENING = `:${mark.name}[`;
 
 /** The takeaway in parts, each plain or marked, in order. */
 function takeawayParts(takeaway: string): { text: string; marked: boolean }[] {
@@ -45,13 +50,17 @@ export function takeawayElement(className: string, takeaway: string): Element {
 }
 
 /**
- * D77: a mark belongs in the takeaway only. One problem per field text that
- * holds one; `drawnAs` says what the mark draws in this chart's takeaway.
+ * D77: a mark belongs in the takeaway only, closed by "]". A takeaway with an
+ * unclosed mark fails, as its raw text would print. Each other field text that
+ * holds a mark, closed or not, fails. `drawnAs` says what the mark draws in
+ * this chart's takeaway.
  */
-export function marksOutsideTakeaway(texts: readonly { path: FieldProblem["path"]; text: string | undefined }[], drawnAs: string): FieldProblem[] {
-  return texts
-    .filter(({ text }) => text !== undefined && new RegExp(MARK.source).test(text))
+export function takeawayMarkProblems(takeaway: string, texts: readonly { path: FieldProblem["path"]; text: string | undefined }[], drawnAs: string): FieldProblem[] {
+  const unclosed: FieldProblem[] = takeaway.replace(MARK, "").includes(MARK_OPENING) ? [{ path: ["takeaway"], reason: `"${MARK_OPENING}" has no closing "]"; end the marked words with "]"` }] : [];
+  const elsewhere = texts
+    .filter(({ text }) => text !== undefined && text.includes(MARK_OPENING))
     .map(({ path }) => ({ path, reason: `a :${mark.name} is allowed only in the takeaway, where it ${drawnAs}; write these words without it` }));
+  return [...unclosed, ...elsewhere];
 }
 
 /**

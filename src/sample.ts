@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { build } from "./build";
+import { FolioError } from "./errors";
 import { blockRequests } from "./offline-page";
 import { loadStyle } from "./style";
 
@@ -24,11 +25,28 @@ const isStylePath = (ref: string) => /[/\\]|\.json$/.test(ref);
 
 /**
  * The folder name for a style: <name>-sample, where a path names the style by
- * its folder (tests/fixtures/styles/harbour gives harbour-sample).
+ * its folder (tests/fixtures/styles/harbour gives harbour-sample). The path is
+ * resolved first, so ./ inside a style folder names that folder, not "." (#69).
  */
-function sampleFolderName(ref: string): string {
-  const name = isStylePath(ref) ? basename(ref.replace(/[/\\]style\.json$|[/\\]+$/, "")).replace(/\.json$/, "") : ref;
+function sampleFolderName(ref: string, workDir: string): string {
+  const name = isStylePath(ref) ? basename(resolve(workDir, ref).replace(/[/\\]style\.json$/, "")).replace(/\.json$/, "") : ref;
   return `${name}-sample`;
+}
+
+/**
+ * Makes the sample folder and writes the shipped sources into it, with the
+ * style line set to styleLine. A folder that cannot be made or written (a
+ * read-only working folder, a file at the folder name) fails with one line
+ * that names the folder (#69).
+ */
+function writeSampleSources(folder: string, styleLine: string): void {
+  try {
+    mkdirSync(folder, { recursive: true });
+    // A replacer function: a string replacement would read $& or $' in a style path as a pattern.
+    for (const name of SAMPLE_SOURCES) writeFileSync(join(folder, name), readFileSync(join(SAMPLES, name), "utf8").replace(STYLE_LINE, () => styleLine));
+  } catch (error) {
+    throw new FolioError(`could not write the sample folder ${folder}: ${(error as Error).message}`);
+  }
 }
 
 /**
@@ -40,15 +58,12 @@ export async function buildSample(ref: string, workDir = process.cwd()): Promise
   loadStyle(ref, workDir);
   // A path in front matter is relative to the source, so the copy names the style by its absolute path.
   const styleValue = isStylePath(ref) ? resolve(workDir, ref) : ref;
-  const folder = join(workDir, sampleFolderName(ref));
-  mkdirSync(folder, { recursive: true });
+  const folder = join(workDir, sampleFolderName(ref, workDir));
+  writeSampleSources(folder, `style: ${JSON.stringify(styleValue)}`);
   const written: string[] = [];
   const pages: string[] = [];
   for (const name of SAMPLE_SOURCES) {
-    const source = join(folder, name);
-    const text = readFileSync(join(SAMPLES, name), "utf8").replace(STYLE_LINE, `style: ${JSON.stringify(styleValue)}`);
-    writeFileSync(source, text);
-    const pdf = await build(source, undefined);
+    const pdf = await build(join(folder, name), undefined);
     const outputDir = join(folder, basename(name, ".md"));
     const images = readdirSync(outputDir).filter((file) => file.endsWith(".png")).sort().map((file) => join(outputDir, file));
     written.push(pdf, ...images);

@@ -82,6 +82,11 @@ describe("ranked bar list", () => {
     { name: "key-not-number", marker: "value: !data visits.reason", field: "rows[1].value", reason: 'data key "visits.reason" holds "Chronic", which is not a number (a number, such as 14,900 or 9.5, or !data visits.minor-injury)' },
     // A value past the largest number folio can read fails at its field.
     { name: "too-large", marker: "value: 1e400", field: "rows[1].value", reason: "is too large to draw; give a value under 1e308" },
+    // D98: an unquoted 20-digit number is past the precision of a double and would print other digits.
+    { name: "unquoted-digits", marker: "value: 12345678901234567890", field: "rows[1].value", reason: 'the unquoted number 12345678901234567890 would print as 12345678901234567000; write it in quotes ("12345678901234567890") to print it as written' },
+    // D77: a mark in the takeaway needs its closing "]", or its raw text would print; in another field it fails as any mark there does.
+    { name: "unclosed-mark", marker: "takeaway:", field: "takeaway", reason: '":mark[" has no closing "]"; end the marked words with "]"' },
+    { name: "unclosed-mark-elsewhere", marker: "- label: Chronic care :mark", field: "rows[0].label", reason: "a :mark is allowed only in the takeaway, where it draws the second part of the title; write these words without it" },
   ];
   for (const { name, marker, field, reason } of fieldErrors) {
     test(
