@@ -655,6 +655,70 @@ describe("deck inputs the PowerPoint checks must pass", () => {
   );
 
   test(
+    "D87, #72: a soft hyphen in a data file value on a slide is dropped: the deck builds, and neither the HTML nor the PowerPoint file holds U+00AD",
+    () => {
+      const dir = join(workDir, "data-shy");
+      mkdirSync(dir, { recursive: true });
+      const shy = "\u00ad";
+      // The same nearly full line 2 as the deck source case: a break at a soft hyphen would change the line count.
+      const word = `harbour${shy}master${shy}ship${shy}wright${shy}ings`;
+      const lead = "the north lantern burned every night of the quarter while the keeper kept watch over the harbour and the";
+      const tail = "at dawn and at dusk in every season of the year when the boats came home late with the catch of the.";
+      writeFileSync(join(dir, "numbers.yaml"), `word: "${word}"\nnights: "214"\nchange: "light${shy}house nights"\n`);
+      const stats = "```stat-row\nitems:\n  - value: !data nights\n    label: Nights lit\n    caption: !data change\n```";
+      const slides = statementSlide("A soft hyphen from a data file.", `${lead} :data[word] ${tail}`) + `::slide{layout="statement"}\n\n:::statement\n${stats}\n:::\n`;
+      const source = join(dir, "source.md");
+      writeFileSync(source, `---\ntype: deck\nstyle: gulf\ntitle: Harbour\ndate: 2026-11-13\nstatus: draft\nconfidentiality: Internal\ndata: numbers.yaml\n---\n\n${slides}`);
+      const run = folio("build", source);
+      expect(run.stderr).not.toMatch(/text parity|text fit|error/i);
+      expect(run.exitCode).toBe(0);
+      const out = join(dir, "source");
+      expect(readFileSync(join(out, "source.html"), "utf8")).not.toContain(shy);
+      const pkg = readPackage(join(out, "source.pptx"));
+      for (const slide of [1, 2]) expect(pkg[`ppt/slides/slide${slide}.xml`]!).not.toContain(shy);
+      expect(regionText(pkg, 1, "body")).toEqual([`${lead} harbourmastershipwrightings ${tail}`]);
+      expect(regionText(pkg, 2, "statement").join(" ")).toContain("lighthouse nights");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "D87, #72: a report page keeps the soft hyphens of a data file value: a word longer than the line breaks at one, with a printed hyphen",
+    async () => {
+      const dir = join(workDir, "report-data-shy");
+      mkdirSync(dir, { recursive: true });
+      // One word of 30 parts, each joined by a soft hyphen: wider than the text column.
+      writeFileSync(join(dir, "numbers.yaml"), `word: "${Array.from({ length: 30 }, () => "harbour").join("\u00ad")}"\n`);
+      const source = join(dir, "source.md");
+      writeFileSync(source, readFileSync(reportSource, "utf8").replace("---\n", "---\ndata: numbers.yaml\n").replace("This invented review follows", ":data[word] This invented review follows"));
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(0);
+      const page = await (await getDocumentProxy(new Uint8Array(readFileSync(join(dir, "source", "source.pdf"))))).getPage(1);
+      const text = (await page.getTextContent()).items.map((item) => ("str" in item ? item.str : "")).join("");
+      expect(text).toMatch(/harbour[-\u2010]/);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "D87, #72: two data file keys that differ only by a soft hyphen fail a deck build, naming the data file and both keys",
+    () => {
+      const dir = join(workDir, "data-shy-keys");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "numbers.yaml"), 'season:\n  ab: "plain key"\n  a\u00adb: "shy key"\n');
+      const source = join(dir, "source.md");
+      writeFileSync(source, `---\ntype: deck\nstyle: gulf\ntitle: Harbour\ndate: 2026-11-13\nstatus: draft\nconfidentiality: Internal\ndata: numbers.yaml\n---\n\n${statementSlide("Two keys.", "The value is :data[season.ab].")}`);
+      const run = folio("build", source);
+      expect(run.exitCode).not.toBe(0);
+      expect(run.stderr).toContain("numbers.yaml");
+      expect(run.stderr).toContain('"season.ab"');
+      expect(run.stderr).toContain('"season.a\\u00adb"');
+      expect(existsSync(join(dir, "source"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "a link to an anchor in the document is written as its text with no link; a web link keeps its target",
     () => {
       const run = buildDeck("anchor", statementSlide("The north lantern.", "Back to [the start](#top), or read [the log](https://example.com/log)."));

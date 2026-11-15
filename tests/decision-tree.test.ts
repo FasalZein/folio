@@ -196,8 +196,48 @@ describe("decision tree", () => {
     { name: "empty-flow", marker: "flowchart TD", reason: "the flow source holds no node; add the lines of the tree under this line" },
     { name: "click", marker: "click roadmap", reason: '"click" is not supported in a decision tree: a page and a slide cannot follow it; remove the line' },
     { name: "two-starts", marker: "idea(Team idea)", reason: 'a decision tree has one start, the first node with no line in ("request"); node "idea" has no line in too; give it a line in or remove it' },
+    // D100: only the line types folio draws; every other Mermaid line fails at its own line and names the line types folio draws.
+    { name: "two-way-line", marker: "roadmap <-->", reason: "the line from \"roadmap\" to \"budget\" has an arrow at both ends; folio draws only \"-->\" (a line with an arrow) and \"---\" (a line with no arrow) in a decision tree (D100); write roadmap --> budget" },
+    { name: "cross-line", marker: "roadmap --x", reason: "the line from \"roadmap\" to \"backlog\" ends in a cross; folio draws only \"-->\" (a line with an arrow) and \"---\" (a line with no arrow) in a decision tree (D100); write roadmap --> backlog" },
+    { name: "circle-line", marker: "roadmap --o", reason: "the line from \"roadmap\" to \"backlog\" ends in a circle; folio draws only \"-->\" (a line with an arrow) and \"---\" (a line with no arrow) in a decision tree (D100); write roadmap --> backlog" },
+    { name: "cross-both-line", marker: "roadmap x--x", reason: "the line from \"roadmap\" to \"backlog\" has a cross at both ends; folio draws only \"-->\" (a line with an arrow) and \"---\" (a line with no arrow) in a decision tree (D100); write roadmap --> backlog" },
+    { name: "dotted-line", marker: "roadmap -.->", reason: "the line from \"roadmap\" to \"backlog\" is dotted; folio draws only \"-->\" (a line with an arrow) and \"---\" (a line with no arrow) in a decision tree (D100); write roadmap --> backlog" },
+    { name: "thick-line", marker: "roadmap ==>", reason: "the line from \"roadmap\" to \"backlog\" is thick; folio draws only \"-->\" (a line with an arrow) and \"---\" (a line with no arrow) in a decision tree (D100); write roadmap --> backlog" },
     { name: "front-matter", marker: "roadmap -->|yes| -->", reason: "Pele cannot read the flow source: Expecting 'NODE_STRING', got 'LINK'" },
   ];
+
+  test(
+    "a --- line draws in the HTML with no arrowhead, and each --> line keeps its arrowhead at its end (D100)",
+    () => {
+      const source = fixtureSource("open-line");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const html = readFileSync(join(workDir, "open-line", "open-line.html"), "utf8");
+      const svg = html.match(/<svg class="flow-lines" viewBox="0 0 ([\d.]+) ([\d.]+)"[^>]*>(.*?)<\/svg>/)!;
+      const [width, height] = [Number(svg[1]), Number(svg[2])];
+      // The end of each line path, in percent of the stage, as the arrowheads are placed.
+      const ends = [...svg[3]!.matchAll(/<path d="([^"]+)"/g)].map((m) => {
+        const last = [...m[1]!.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].at(-1)!;
+        return { x: (100 * Number(last[1])) / width, y: (100 * Number(last[2])) / height };
+      });
+      const arrows = [...html.matchAll(/<span class="flow-arrow"[^>]*style="left: ([\d.]+)%; top: ([\d.]+)%;/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+      // Three lines are drawn; only the two --> lines have an arrowhead.
+      expect(ends.length).toBe(3);
+      expect(arrows.length).toBe(2);
+      // An arrowhead sits near the end of its line (the line stops inside the arrowhead); the line with none ends at "Park in backlog".
+      const NEAR_PERCENT = 3;
+      const bare = ends.filter((end) => !arrows.some((arrow) => Math.hypot(arrow.x - end.x, arrow.y - end.y) < NEAR_PERCENT));
+      expect(bare.length).toBe(1);
+      const backlog = drawnNodes(join(workDir, "open-line", "open-line.html")).find((node) => node.text === "Park in backlog")!;
+      const end = bare[0]!;
+      expect(end.x).toBeGreaterThanOrEqual(backlog.left - NEAR_PERCENT);
+      expect(end.x).toBeLessThanOrEqual(backlog.left + backlog.width + NEAR_PERCENT);
+      expect(end.y).toBeGreaterThanOrEqual(backlog.top - NEAR_PERCENT);
+      expect(end.y).toBeLessThanOrEqual(backlog.middle);
+    },
+    BUILD_TIMEOUT_MS,
+  );
 
   test(
     "the word end in a line text and nodes named End or END draw: only a node named end is reserved (D37)",
