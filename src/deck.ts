@@ -103,9 +103,14 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
   const drafts: Draft[] = [];
   const report = (line: number, reason: string) => structure.push({ file, line, reason });
   const reportOnSlide = (slide: Draft, line: number, reason: string) => report(line, `slide ${slide.number}: ${reason}`);
-  const read: DeckRead = { markdown, file, data, structure, components, drafts, report, reportOnSlide, afterCut: false };
+  const read: DeckRead = { markdown, file, data, structure, components, drafts, report, reportOnSlide };
 
-  for (const node of tree.children) readNode(node, read);
+  tree.children.forEach((node, i) => {
+    // #81: a block that a colon line ended inside its last code block leaves
+    // that code block's closing fence, which opens a code block of its own; the
+    // cut (reportBlockEnd) is the one reason.
+    if (!isLeftoverFence(node, tree.children[i - 1], markdown)) readNode(node, read);
+  });
 
   if (drafts.length + structure.length === 0) report(1, `a deck has no slides: start each slide with a ::${SLIDE}{${LAYOUT_ATTRIBUTE}="..."} line (layouts: ${SLIDE_LAYOUT_NAMES.join(", ")})`);
   const slides = drafts.flatMap((draft) => finishSlide(draft, reportOnSlide));
@@ -152,18 +157,12 @@ type DeckRead = {
   drafts: Draft[];
   report: (line: number, reason: string) => void;
   reportOnSlide: ReportOnSlide;
-  /** The block before was ended by a line of colons inside its last code block (reportBlockEnd). */
-  afterCut: boolean;
 };
 
 /** One top-level block of the deck: a ::slide line starts a slide, and any other block belongs to the slide before it. */
 function readNode(node: RootContent, read: DeckRead): void {
   // Raw HTML is reported once, by findRawHtml.
   if (node.type === "html") return;
-  // #81: the cut code block's closing fence opens a code block that runs to the end of the file; the cut is the one reason.
-  const afterCut = read.afterCut;
-  read.afterCut = false;
-  if (afterCut && node.type === "code") return;
   if (node.type === "leafDirective" && node.name === SLIDE) {
     read.drafts.push(startSlide(node, read.drafts.length + 1, read.reportOnSlide));
     return;
@@ -273,8 +272,14 @@ function reportBlockEnd(node: ContainerDirective, what: string, slide: Draft, re
   const cut = cutCodeBlock(node, markdown);
   if (cut === undefined) return false;
   reportOnSlide(slide, cut.line, `the code block has no closing line before the line of colons on line ${cut.colonsLine}, which ends ${what}: a line of colons ends a block inside a code block too, so close the code block first, or open ${what} with more colons than that line`);
-  read.afterCut = true;
   return true;
+}
+
+/** Whether node is a code block on the line after the colon line that ended the block before it inside its last code block. */
+function isLeftoverFence(node: RootContent, before: RootContent | undefined, markdown: string): boolean {
+  if (node.type !== "code" || before?.type !== "containerDirective") return false;
+  const cut = cutCodeBlock(before, markdown);
+  return cut !== undefined && lineOf(node) === cut.colonsLine + 1;
 }
 
 /** The first ::slide line inside a block below node, with the block that holds it. */

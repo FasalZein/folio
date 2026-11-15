@@ -366,7 +366,7 @@ function reportUnclosed(child: ContainerDirective, fence: string, childClosed: b
   const cut = cutCodeBlock(child, markdown);
   const cutByOuter = !childClosed && endsOnColons && cut !== undefined;
   if ((!childClosed && !cutByOuter) || endsInSameFence(child, markdown)) walk.problems.push({ ...blockAt(child, walk), reason: `has no closing ${fence} line: a named block ends with a line of ${fence}` });
-  if ((childClosed || cutByOuter) && cut !== undefined) walk.problems.push({ ...blockAt(child, walk), line: cut.line, reason: `the code block has no closing line before the line of colons on line ${cut.colonsLine}, which ends the named block: a line of colons ends a named block inside a code block too, so close the code block first, or open the named block with more colons than that line` });
+  if ((childClosed || cutByOuter) && cut !== undefined) walk.problems.push({ ...blockAt(child, walk), line: cut.line, reason: `the code block has no closing line before the line of colons on line ${cut.colonsLine}, which ends the named block: a line of colons ends a named block inside a code block too, so close the code block before that line, or give this block more colons than that line and each block around it more colons than the block it holds` });
 }
 
 /**

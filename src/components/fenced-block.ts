@@ -3,6 +3,7 @@ import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Node as YamlNo
 import { DATA_REF_TAG, DataRef, type DataFile } from "../data-file";
 import { checkFields, fieldName, NUMBER, type FieldPath, type LocatedProblem, type SourceLocation } from "./check";
 import type { ComponentDefinition, ComponentNode, Field, Schema } from "./definition";
+import { yamlValues } from "../yaml-values";
 
 // D16: components that hold data are fenced blocks: a code fence tagged with
 // the component name and a short YAML data body. The research recommendation
@@ -31,9 +32,9 @@ export function fencedComponent(node: Code, definition: ComponentDefinition<Sche
     return node;
   }
 
-  const read = bodyFields(doc, definition);
+  const read = bodyFields(doc, node.value, definition);
   if ("reason" in read) {
-    problems.push({ ...at, component, reason: read.reason });
+    problems.push({ file, line: read.offset === undefined ? start : sourceLine(lineCounter.linePos(read.offset).line), component, reason: read.reason });
     return node;
   }
   const body = read.fields;
@@ -70,23 +71,15 @@ function yamlMessage(message: string): string {
   return (message.split("\n")[0] ?? "").replace(/ at line \d+, column \d+:$/, "");
 }
 
-/** The yaml package's message when aliases would expand past its limit (maxAliasCount); the limit bounds the work. */
-const ALIAS_LIMIT_MESSAGE = "Excessive alias count";
-
 /**
- * The body as fields, or the reason it is not fields. An empty body holds no
- * fields, so the check reports each missing one. The yaml package reports an
- * alias it cannot resolve, or aliases that expand past its limit, by throwing
- * a ReferenceError from toJS, not as a parse error (#81).
+ * The body as fields, or the reason it is not fields, with the body offset of
+ * the alias at fault (yamlValues). An empty body holds no fields, so the check
+ * reports each missing one.
  */
-function bodyFields(doc: ReturnType<typeof parseDocument>, definition: ComponentDefinition<Schema>): { fields: Record<string, unknown> } | { reason: string } {
-  let body: unknown;
-  try {
-    body = doc.contents === null ? {} : doc.toJS();
-  } catch (error) {
-    if (!(error instanceof ReferenceError)) throw error;
-    return { reason: error.message.startsWith(ALIAS_LIMIT_MESSAGE) ? "the body uses too many YAML aliases (*name); write the values out" : `body is not valid YAML: ${yamlMessage(error.message)}` };
-  }
+function bodyFields(doc: ReturnType<typeof parseDocument>, source: string, definition: ComponentDefinition<Schema>): { fields: Record<string, unknown> } | { reason: string; offset?: number } {
+  const read = doc.contents === null ? { value: {} } : yamlValues(doc, source);
+  if ("reason" in read) return { reason: `body is not valid YAML: ${read.reason}`, offset: read.offset };
+  const body = read.value;
   if (typeof body !== "object" || body === null || Array.isArray(body) || body instanceof DataRef) {
     return { reason: `the body must be fields, one "name: value" per line (fields: ${Object.keys(definition.schema).join(", ")})` };
   }

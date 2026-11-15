@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { isMap, LineCounter, parseDocument, type ScalarTag, type YAMLError } from "yaml";
 import { FolioError } from "./errors";
 import { FrontMatterError } from "./front-matter";
+import { yamlValues } from "./yaml-values";
 
 // D20: a source may name a data file (front matter key "data", D18). Text and
 // component fields take values from it by key. folio does no arithmetic and no
@@ -50,11 +51,14 @@ export function loadDataFile(ref: string, baseDir: string, at: { file: string; l
     throw new FrontMatterError(at.file, [{ line: at.line, key: "data", reason: `data file not found: ${path}` }]);
   }
   const lineCounter = new LineCounter();
-  const doc = parseDocument(readFileSync(path, "utf8"), { schema: "failsafe", lineCounter });
+  const text = readFileSync(path, "utf8");
+  const doc = parseDocument(text, { schema: "failsafe", lineCounter });
   const [error] = doc.errors;
   if (error !== undefined) throw notValidYaml(path, error);
   if (!isMap(doc.contents)) throw new DataFileError(`${path}:1: data file: must be keys, one "key: value" per line`);
-  return { ref, values: doc.toJS() as Record<string, unknown> };
+  const read = yamlValues(doc, text);
+  if ("reason" in read) throw new DataFileError(`${path}:${lineCounter.linePos(read.offset).line}: data file: not valid YAML: ${read.reason}`);
+  return { ref, values: read.value as Record<string, unknown> };
 }
 
 /** A YAML parse error as one line: the data file, the error's line, and the parser's reason without its position. */

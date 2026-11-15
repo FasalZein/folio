@@ -299,7 +299,7 @@ describe("callout named block", () => {
   });
 
   // #81: the YAML parser stops a body with too many aliases; the build reports it at the block, quickly, with no stack trace.
-  test("a fenced block body with nested aliases fails with the file and the block's line", () => {
+  test("a fenced block body with nested aliases fails with the file and the line of its first alias", () => {
     const name = "yaml-alias-bomb";
     const source = fixtureSource(name);
     const started = performance.now();
@@ -307,7 +307,7 @@ describe("callout named block", () => {
     // A generous bound for a loaded host; the expanded body would hold 10^9 entries.
     expect(performance.now() - started).toBeLessThan(15_000);
     expect(run.exitCode).toBe(1);
-    expect(run.stderr).toBe(`folio: ${source}:${lineOf(name, "```stat-row")}: component "stat-row": the body uses too many YAML aliases (*name); write the values out\n`);
+    expect(run.stderr).toBe(`folio: ${source}:${lineOf(name, "b: &b")}: component "stat-row": body is not valid YAML: too many YAML aliases (*name): write the values out\n`);
     expect(existsSync(join(workDir, name))).toBe(false);
   });
 
@@ -322,7 +322,7 @@ describe("callout named block", () => {
     expect(run.stderr).toContain(
       `${source}:${code}: component "callout": the code block has no closing line before the line of colons on line ${colons}, which ends the named block`,
     );
-    expect(run.stderr).toContain("open the named block with more colons than that line");
+    expect(run.stderr).toContain("close the code block before that line, or give this block more colons than that line and each block around it more colons than the block it holds");
     expect(existsSync(join(workDir, "colons-in-code"))).toBe(false);
   });
 
