@@ -1,6 +1,6 @@
 import PptxTs from "pptx-ts";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import type { BarChartSpec, DeckTheme, DeckWriter, EmbeddedFont, LayoutSpec, SlideParagraph, TextPlaceholder, ThemeFont } from "./deck-writer";
+import type { BarChartSpec, Card, DeckTheme, DeckWriter, DiagramGroup, EmbeddedFont, LayoutSpec, LineShape, SlideParagraph, TextPlaceholder, TextShape, ThemeFont } from "./deck-writer";
 import { toEot } from "./eot";
 import { FolioError } from "./errors";
 
@@ -29,8 +29,8 @@ function placeholderOptions(p: TextPlaceholder) {
     idx: p.idx,
     type: p.kind,
     ...p.box,
-    // D42: zero insets, but inside a card. pptx-ts reads a margin list as left, right, bottom, top.
-    margin: p.card === undefined ? 0 : ([p.card.insets.left, p.card.insets.right, p.card.insets.bottom, p.card.insets.top] as [number, number, number, number]),
+    // D42: zero insets, but inside a card.
+    margin: p.card === undefined ? 0 : cardMargin(p.card),
     ...(p.card === undefined ? {} : { fill: { color: p.card.fill }, shape: "roundRect" as const, rectRadius: p.card.radius }),
     fontFace: THEME_FONT_REF[p.font],
     fontSize: p.sizePt,
@@ -46,6 +46,97 @@ function placeholderOptions(p: TextPlaceholder) {
     align: "left" as const,
     bullet: false,
   };
+}
+
+/**
+ * A card's text insets as pptx-ts reads a margin list: top, right, bottom,
+ * left (resolveInsetsEmu in pptx-ts 5.0.0). #44: the order was left, right,
+ * bottom, top before; no card had unequal insets that showed it.
+ */
+const cardMargin = (card: Card): [number, number, number, number] => [card.insets.top, card.insets.right, card.insets.bottom, card.insets.left];
+
+/**
+ * #43: the runs and options of a native text shape. Each run carries its
+ * paragraph's type; the first run of a paragraph carries its line spacing and
+ * the room above it (pptx-ts takes paragraph settings from a paragraph's runs).
+ */
+function shapeText(shape: TextShape) {
+  const runs = shape.paragraphs.flatMap((p, i) =>
+    p.runs.map((run, j) => ({
+      text: run.text,
+      options: {
+        breakLine: i < shape.paragraphs.length - 1 && j === p.runs.length - 1,
+        softBreakBefore: run.lineBreakBefore,
+        fontFace: THEME_FONT_REF[p.font],
+        fontSize: p.sizePt,
+        color: run.colour ?? p.colour,
+        charSpacing: p.charSpacingPt,
+        kerning: KERN_FROM_PT,
+        lineSpacing: p.lineSpacingPt,
+        paraSpaceBefore: p.spaceBeforePt,
+        bold: run.bold,
+        italic: run.italic,
+        align: shape.align,
+        ...(run.link === undefined ? {} : { hyperlink: { url: run.link } }),
+      },
+    })),
+  );
+  const options = {
+    objectName: shape.name,
+    ...shape.box,
+    margin: shape.card === undefined ? 0 : cardMargin(shape.card),
+    ...(shape.card === undefined ? {} : { fill: { color: shape.card.fill }, shape: "roundRect" as const, rectRadius: shape.card.radius }),
+    fit: "none" as const,
+    valign: shape.valign ?? ("top" as const),
+    align: shape.align,
+    bullet: false,
+    ...(shape.wrap === false ? { wrap: false } : {}),
+    ...(shape.textBox === true ? { isTextBox: true } : {}),
+  };
+  return { runs, options };
+}
+
+/**
+ * A custom geometry path needs a box with a width and a height, so a straight
+ * line's box is at least this long on each side: one stage pixel, in inches.
+ */
+const MIN_LINE_EXTENT_IN = 1 / 144;
+
+/**
+ * #44: a diagram line as an open freeform (custom geometry, no fill) in the
+ * box of its points; its path points are relative to that box. A freeform
+ * takes a line end arrowhead and keeps each point editable.
+ */
+function lineShape(line: LineShape) {
+  const xs = line.points.map((p) => p.x);
+  const ys = line.points.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  const w = Math.max(MIN_LINE_EXTENT_IN, Math.max(...xs) - x);
+  const h = Math.max(MIN_LINE_EXTENT_IN, Math.max(...ys) - y);
+  const points = line.points.map((p, i) => ({ x: p.x - x, y: p.y - y, ...(i === 0 ? { moveTo: true } : {}) }));
+  return {
+    shape: {
+      type: "custGeom" as const,
+      options: { objectName: line.name, x, y, w, h, points, fill: { type: "none" as const }, line: { color: line.colour, width: line.widthPt, ...(line.arrow ? { endArrowType: "triangle" as const } : {}) } },
+    },
+  };
+}
+
+/** #44: the children and options of a diagram's group: its lines first, then its shapes in reading order. */
+function groupOf(group: DiagramGroup) {
+  const children = [
+    ...group.lines.map(lineShape),
+    ...group.shapes.map((shape) => {
+      // A shape with no text (the timeline's card) is a plain shape: pptx-ts writes an empty text run in literal black.
+      if (shape.paragraphs.length === 0 && shape.card !== undefined) {
+        return { shape: { type: "roundRect" as const, options: { objectName: shape.name, ...shape.box, fill: { color: shape.card.fill }, rectRadius: shape.card.radius } } };
+      }
+      const { runs, options } = shapeText(shape);
+      return { text: { text: runs, options } };
+    }),
+  ];
+  return { children, options: { objectName: group.name, ...group.box } };
 }
 
 /**
@@ -70,7 +161,7 @@ const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme |
     if ("colour" in p) return [{ text: p.text, options: { breakLine, charSpacing, kerning: KERN_FROM_PT, color: fixedColour(theme, p.colour) } }];
     return p.runs.map((run, j) => ({
       text: run.text,
-      options: { breakLine: breakLine && j === p.runs.length - 1, softBreakBefore: run.lineBreakBefore, charSpacing, kerning: KERN_FROM_PT, bold: run.bold, italic: run.italic, ...(run.link === undefined ? {} : { hyperlink: { url: run.link } }) },
+      options: { breakLine: breakLine && j === p.runs.length - 1, softBreakBefore: run.lineBreakBefore, charSpacing, kerning: KERN_FROM_PT, bold: run.bold, italic: run.italic, ...(run.colour === undefined ? {} : { color: run.colour }), ...(run.link === undefined ? {} : { hyperlink: { url: run.link } }) },
     }));
   });
 
@@ -221,13 +312,23 @@ export function createPptxTsWriter(): DeckWriter {
         objects: layout.placeholders.map((p) => ({ placeholder: { options: placeholderOptions(p) } })),
       });
     },
-    addSlide(layout, text, charts = []) {
+    addSlide(layout, text, charts = [], shapes = { before: [], after: [] }) {
       // Resolve every colour first, so a rejected colour adds no slide.
       const runs = Object.entries(text).map(([name, paragraphs]) => [name, paragraphRuns(paragraphs, deckTheme, charSpacing.get(`${layout}/${name}`) ?? 0)] as const);
       const slide = pptx.addSlide({ masterTitle: layout });
+      const addShape = (shape: TextShape) => {
+        const { runs, options } = shapeText(shape);
+        slide.addText(runs, options);
+      };
+      shapes.before.forEach(addShape);
       for (const [name, paragraphRuns] of runs) {
         const card = cards.get(`${layout}/${name}`);
         slide.addText(paragraphRuns, { placeholder: name, ...(card === undefined ? {} : { shape: "roundRect" as const, rectRadius: card.radius }) });
+      }
+      shapes.after.forEach(addShape);
+      for (const group of shapes.groups ?? []) {
+        const { children, options } = groupOf(group);
+        slide.addGroup(children, options);
       }
       for (const chart of charts) {
         const values = chart.series.values;

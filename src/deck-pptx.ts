@@ -1,7 +1,14 @@
 import type { Nodes } from "mdast";
 import type { Deck, FilledRegion, Slide } from "./deck";
 import { readFileSync } from "node:fs";
-import { FIXED_COLOUR_ROLES, type BarChartSpec, type Box, type Card, type DeckTheme, type DeckWriter, type EmbeddedFont, type LayoutSpec, type SlideParagraph, type TextPlaceholder, type TextRun, type ThemeColour, type ThemeFont } from "./deck-writer";
+import { FIXED_COLOUR_ROLES, type BarChartSpec, type Box, type Card, type DeckTheme, type DeckWriter, type DiagramGroup, type EmbeddedFont, type LayoutSpec, type LineShape, type ShapeParagraph, type SlideParagraph, type SlideShapes, type TextPlaceholder, type TextRun, type TextShape, type ThemeColour, type ThemeFont } from "./deck-writer";
+import type { ColourRole, GridDiagram } from "./diagram";
+import { drawnPoints, FLOW_LOOK, flowTexts, lineMiddle, type FlowDiagram, type FlowPoint } from "./flow-diagram";
+import { flowStage, gridDiagramBoxes } from "./diagram-boxes";
+import { timelineDiagram } from "./components/timeline";
+import { slideFlowDiagram } from "./components/decision-tree";
+import { BENTO_TILES, blockBoxes, cardGridBoxes, statRowBoxes } from "./tile-grid-boxes";
+import { LEAD_NUMBER_SCALE } from "./components/stat-row";
 import { barChartData } from "./components/bar-chart";
 import { barChartParts, PLACED_BAR_SHARE, PLACED_PADDING_REM, UNIT_MARGIN_REM, withUnit, type BarChartParts } from "./chart";
 import { FolioError } from "./errors";
@@ -21,7 +28,12 @@ import { bodySizePt, lengthPt, type ComponentVariants, type Style } from "./styl
 //
 // A region's paragraphs become placeholder paragraphs, with bold, italic and
 // links as formatted runs. The bar chart of a chart slide is a native chart
-// (#45). Not written natively yet: every other block
+// (#45). On a tile grid slide (#43) each card and each big number tile is a
+// native shape that holds its own text, placed by the grid rules of
+// src/tile-grid-boxes.ts, and the title's label is a native text shape. A
+// timeline or a decision tree is one group of native shapes written from its
+// diagram data (#44, D66), placed by src/diagram-boxes.ts.
+// Not written natively yet: every other block
 // (a list, a heading, a callout, a stat row, a code block, a table, a quote)
 // is written as plain text in its placeholder, and the build names each one in
 // a notice. D42: the theme font files are embedded, and the line count of each
@@ -219,7 +231,7 @@ const softBreaks = (text: string) => text.replace(/[ \t]*\r?\n[ \t]*/g, " ");
 function inlineText(node: Nodes): string {
   if (node.type === "text" || node.type === "inlineCode") return softBreaks(node.value);
   if (node.type === "break") return " ";
-  // An inline component (a mark, #29) holds its words in its body; until #43 styles it, they are plain words.
+  // An inline component (a mark, #29) holds its words in its body.
   if (node.type === "folioComponent") return node.content.body.map(inlineText).join("");
   return "children" in node ? node.children.map(inlineText).join("") : "";
 }
@@ -234,15 +246,15 @@ const PLAIN: RunFormat = { bold: false, italic: false, link: undefined, lineBrea
 const linkTarget = (url: string) => (url.startsWith("#") ? undefined : url);
 
 /** The runs of inline content: bold (strong), italic (emphasis) and links keep their formatting and target. */
-function inlineRuns(node: Nodes, format: RunFormat): TextRun[] {
+function inlineRuns(node: Nodes, format: RunFormat, markColour: ThemeColour | undefined): TextRun[] {
   if (node.type === "text" || node.type === "inlineCode") return [{ ...format, text: softBreaks(node.value) }];
   // A hard break: an empty marker run; paragraphRuns puts the break on the next run.
   if (node.type === "break") return [{ ...format, text: "", lineBreakBefore: true }];
-  // An inline component (a mark, #29) holds its words in its body; until #43 styles it, they are plain words.
-  if (node.type === "folioComponent") return node.content.body.flatMap((child) => inlineRuns(child, format));
+  // An inline component (a mark, #29) holds its words in its body, in the mark's colour (#43).
+  if (node.type === "folioComponent") return node.content.body.flatMap((child) => inlineRuns(child, node.name === "mark" && markColour !== undefined ? { ...format, colour: markColour } : format, markColour));
   const inner: RunFormat =
     node.type === "strong" ? { ...format, bold: true } : node.type === "emphasis" ? { ...format, italic: true } : node.type === "link" ? { ...format, link: linkTarget(node.url) } : format;
-  return "children" in node ? node.children.flatMap((child) => inlineRuns(child, inner)) : [];
+  return "children" in node ? node.children.flatMap((child) => inlineRuns(child, inner, markColour)) : [];
 }
 
 /**
@@ -250,10 +262,10 @@ function inlineRuns(node: Nodes, format: RunFormat): TextRun[] {
  * one format joined. A hard break starts a new run that carries the line
  * break, with the whitespace around the break trimmed, as in the HTML.
  */
-function paragraphRuns(node: Nodes): TextRun[] {
+function paragraphRuns(node: Nodes, markColour?: ThemeColour): TextRun[] {
   const runs: TextRun[] = [];
   let pendingBreak = false;
-  for (const run of inlineRuns(node, PLAIN)) {
+  for (const run of inlineRuns(node, PLAIN, markColour)) {
     if (run.lineBreakBefore) {
       pendingBreak = runs.length > 0;
       continue;
@@ -266,7 +278,7 @@ function paragraphRuns(node: Nodes): TextRun[] {
       runs[runs.length - 1] = { ...last, text: last.text.trimEnd() };
       runs.push({ ...run, text, lineBreakBefore: true });
       pendingBreak = false;
-    } else if (last !== undefined && last.bold === run.bold && last.italic === run.italic && last.link === run.link) runs[runs.length - 1] = { ...last, text: last.text + run.text };
+    } else if (last !== undefined && last.bold === run.bold && last.italic === run.italic && last.link === run.link && last.colour === run.colour) runs[runs.length - 1] = { ...last, text: last.text + run.text };
     else runs.push(run);
   }
   if (runs.length > 0) {
@@ -342,10 +354,17 @@ function blockName(node: Nodes): string {
 type Notice = (line: number, reason: string) => void;
 
 /** A region's paragraphs, as runs. Each block that is not a paragraph is written as plain text, with a notice. */
+/**
+ * #43: the colour of a marked title part (src/components/mark.ts): the grey
+ * part is muted (accent 3). The marker variant's tint highlight is not
+ * written yet: its words keep the title colour.
+ */
+const markColourOf = (variants: ComponentVariants): ThemeColour | undefined => (variants.get("mark") === "grey-part" ? "accent3" : undefined);
+
 function regionParagraphs(region: FilledRegion<SlideLayoutName>, variants: ComponentVariants, notice: Notice): SlideParagraph[] {
   return region.body.flatMap((block): SlideParagraph[] => {
     if (block.type === "paragraph") {
-      const runs = paragraphRuns(block);
+      const runs = paragraphRuns(block, markColourOf(variants));
       return runs.length === 0 ? [] : [{ runs }];
     }
     notice(block.position?.start.line ?? region.line, `region "${region.name}": the PowerPoint file holds this ${blockName(block)} as plain text`);
@@ -436,7 +455,7 @@ function barChartSpec(parts: BarChartParts, box: Box, style: Style, theme: DeckT
   };
 }
 
-type SlideContent = { text: Record<string, SlideParagraph[]>; charts: BarChartSpec[] };
+type SlideContent = { text: Record<string, SlideParagraph[]>; charts: BarChartSpec[]; shapes?: SlideShapes };
 
 /**
  * D81: a chart slide by the chart layout's placeholders: the label, the
@@ -487,14 +506,394 @@ function chartSlide(slide: Slide, style: Style, theme: DeckTheme, chartBox: Box,
   return { text, charts };
 }
 
-function slideContent(slide: Slide, style: Style, theme: DeckTheme, measure: Measure, notice: Notice): SlideContent {
-  if (slide.layout === "chart") return chartSlide(slide, style, theme, chartLayout(style).chart, measure, notice);
+/** A type role's settings on a slide, in points (D73: the print size times the slide type scale), times factor; bold when its weight is. */
+type RoleType = { font: ThemeFont; sizePt: number; lineSpacingPt: number; charSpacingPt: number; bold: boolean };
+
+/** The lowest CSS weight drawn bold in a native shape: PowerPoint has regular and bold only (Gulf's label is 650). */
+const BOLD_FROM_WEIGHT = 600;
+
+function roleType(name: TypeRoleName, style: Style, theme: DeckTheme, factor = 1): RoleType {
+  const role = style.roles[name];
+  const scale = style.roles["slide-type-scale"];
+  const remPt = bodySizePt(style);
+  const sizePt = lengthPt(role.size, remPt) * scale * factor;
+  return { font: themeFontOf(name, style, theme), sizePt, lineSpacingPt: sizePt * role["line-height"], charSpacingPt: trackingPt(role.tracking, sizePt, remPt, scale), bold: Number(role.weight) >= BOLD_FROM_WEIGHT };
+}
+
+const plainRuns = (text: string): TextRun[] => [{ ...PLAIN, text }];
+
+/** The number of lines a text takes in a width, broken at spaces: what the room above a tile's number allows for. */
+function wrappedLines(text: string, type: RoleType, widthPt: number, measure: Measure): number {
+  let lines = 1;
+  let line = "";
+  for (const word of text.split(/\s+/).filter((w) => w !== "")) {
+    const next = line === "" ? word : `${line} ${word}`;
+    if (line !== "" && measure(next, type.sizePt) + type.charSpacingPt * [...next].length > widthPt) {
+      lines++;
+      line = word;
+    } else line = next;
+  }
+  return lines;
+}
+
+/** The fill of each card and tile fill (src/components/card.ts fillRules): card, tile, and the panel (dark 2). */
+const FILL_COLOUR = { card: "bg2", tile: "accent2", panel: "tx2" } as const satisfies Record<string, ThemeColour>;
+type Fill = keyof typeof FILL_COLOUR;
+
+/** What the shapes of a tile grid slide are built from. Lengths are in grid units. */
+type TileContext = { style: Style; theme: DeckTheme; measure: Measure; notice: Notice; grid: (length: string) => number };
+
+function paragraph(runs: readonly TextRun[], type: RoleType, colour: ThemeColour, spaceBeforePt: number): ShapeParagraph {
+  const { bold, ...rest } = type;
+  return { runs: bold ? runs.map((run) => ({ ...run, bold: true })) : runs, ...rest, colour, spaceBeforePt };
+}
+
+function cardOf(fill: Fill, padding: number, ctx: TileContext): Card {
+  const inset = padding / GRID_PER_INCH;
+  return { fill: FILL_COLOUR[fill], radius: lengthPt(ctx.style.roles["radius-card"], bodySizePt(ctx.style)) / POINTS_PER_INCH, insets: { left: inset, top: inset, right: inset, bottom: inset } };
+}
+
+type StatTile = StatItem & { fill?: Fill | undefined; lead?: boolean | undefined };
+
+/**
+ * A big number tile (src/components/stat-row.ts tilesCss): the label at the
+ * top, the number and the caption at the foot. One shape holds all three; the
+ * room above the number puts it at the foot, as the HTML's free row does.
+ * footPt is the room under the number: the tile's own caption in the bento;
+ * in a row of tiles the tallest caption of the row, because the HTML's tiles
+ * share their rows (a subgrid), so the numbers of one row stay level.
+ */
+function tileShape(name: string, item: StatTile, box: GridBox, padding: number, footPt: number, ctx: TileContext): TextShape {
+  const { style, theme, measure, grid } = ctx;
+  const fill = item.fill ?? "card";
+  const panel = fill === "panel";
+  const label = roleType("label", style, theme);
+  const value = roleType("number", style, theme, item.lead === true ? LEAD_NUMBER_SCALE : 1);
+  const caption = roleType("body", style, theme);
+  const widthPt = (box.width - 2 * padding) / GRID_PER_PT;
+  const innerPt = (box.height - 2 * padding) / GRID_PER_PT;
+  const captionGapPt = grid(style.roles["space-2"]) / GRID_PER_PT;
+  const labelPt = wrappedLines(item.label, label, widthPt, measure) * label.lineSpacingPt;
+  const labelGapPt = (grid(style.roles["space-6"]) + grid(style.roles["space-2"])) / GRID_PER_PT;
+  const valueBeforePt = Math.max(labelGapPt, innerPt - labelPt - value.lineSpacingPt - footPt);
+  const soft: ThemeColour = panel ? "accent5" : "tx1";
+  return {
+    name,
+    box: inches(box),
+    card: cardOf(fill, padding, ctx),
+    align: "left",
+    paragraphs: [
+      paragraph(plainRuns(item.label), label, soft, 0),
+      paragraph(plainRuns(item.value), value, panel ? "accent6" : "tx1", valueBeforePt),
+      ...(item.caption === undefined ? [] : [paragraph(plainRuns(item.caption), caption, soft, captionGapPt)]),
+    ],
+  };
+}
+
+/** The room a tile's caption takes under its number, in points: the space-2 gap and its lines. */
+function captionRoomPt(item: StatTile, box: GridBox, padding: number, ctx: TileContext): number {
+  if (item.caption === undefined) return 0;
+  const caption = roleType("body", ctx.style, ctx.theme);
+  const widthPt = (box.width - 2 * padding) / GRID_PER_PT;
+  return ctx.grid(ctx.style.roles["space-2"]) / GRID_PER_PT + wrappedLines(item.caption, caption, widthPt, ctx.measure) * caption.lineSpacingPt;
+}
+
+/** A stat in the plain or ruled variant (no fill): the value, then the label and the caption in muted. */
+function plainStatShape(name: string, item: StatItem, box: GridBox, ctx: TileContext): TextShape {
+  const { style, theme, grid } = ctx;
+  const gapPt = grid(style.roles["space-1"]) / GRID_PER_PT;
+  return {
+    name,
+    box: inches(box),
+    card: undefined,
+    align: "left",
+    paragraphs: [
+      paragraph(plainRuns(item.value), roleType("number", style, theme), "tx1", 0),
+      paragraph(plainRuns(item.label), roleType("label", style, theme), "accent3", gapPt),
+      ...(item.caption === undefined ? [] : [paragraph(plainRuns(item.caption), roleType("body", style, theme), "accent3", gapPt)]),
+    ],
+  };
+}
+
+/**
+ * A card (src/components/card.ts): its label, its heading and its text in
+ * one filled shape, top aligned, a space-2 gap between them and space-4 more
+ * under the label. A block in a card that is not a paragraph or a heading is
+ * plain body text, with a notice.
+ */
+function cardShape(name: string, node: Nodes, box: GridBox, ctx: TileContext, line: number): TextShape {
+  const { style, theme, grid } = ctx;
+  const fields = node.type === "folioComponent" ? node.content.fields : {};
+  const body = node.type === "folioComponent" ? node.content.body : [];
+  const fill = (fields.fill as Fill | undefined) ?? "card";
+  const panel = fill === "panel";
+  const ink: ThemeColour = panel ? "accent6" : "tx1";
+  const gapPt = grid(style.roles["space-2"]) / GRID_PER_PT;
+  const [first, ...rest] = body;
+  const hasLabel = first?.type === "paragraph" && rest.some((child) => child.type === "heading");
+  const paragraphs: ShapeParagraph[] = [];
+  let before = 0;
+  body.forEach((child, i) => {
+    if (hasLabel && i === 0) {
+      paragraphs.push(paragraph(paragraphRuns(child), roleType("label", style, theme), panel ? "accent5" : "tx1", 0));
+      before = gapPt + grid(style.roles["space-4"]) / GRID_PER_PT;
+      return;
+    }
+    // A card heading on a slide is in the body role, as the HTML draws it: the
+    // deck's region rule (.region-body h3, src/deck-render.ts) comes after the
+    // card's heading rule and wins.
+    const type = roleType("body", style, theme);
+    const lines: TextRun[][] = child.type === "paragraph" || child.type === "heading" ? [paragraphRuns(child)] : plainLines(child, style, ctx.notice, child.position?.start.line ?? line, "card").map(plainRuns);
+    for (const runs of lines.filter((r) => r.length > 0)) {
+      paragraphs.push(paragraph(runs, type, ink, paragraphs.length === 0 ? 0 : before));
+      before = gapPt;
+    }
+  });
+  return { name, box: inches(box), card: cardOf(fill, grid(style.roles["space-5"]), ctx), align: "left", paragraphs };
+}
+
+/** A block as plain lines, with a notice that the PowerPoint file holds it as plain text. */
+function plainLines(block: Nodes, style: Style, notice: Notice, line: number, where: string): string[] {
+  notice(line, `${where}: the PowerPoint file holds this ${blockName(block)} as plain text`);
+  return blockParagraphs(block, style.variants).map((p) => p.trim()).filter((p) => p !== "");
+}
+
+/** The shapes of one block of the tiles region in its box: a stat row's tiles, a grid's cards, or a text shape. */
+function tileBlockShapes(block: Nodes, box: GridBox, index: number, region: FilledRegion<SlideLayoutName>, ctx: TileContext): TextShape[] {
+  const { style, grid } = ctx;
+  const gutter = grid(style.roles["grid-gutter"]);
+  const name = `block-${index + 1}`;
+  const line = block.position?.start.line ?? region.line;
+  if (block.type === "folioComponent" && block.name === "stat-row") {
+    const items = (block.content.fields as { items: StatTile[] }).items;
+    const tiles = style.variants.get("stat-row") === "tiles";
+    const boxes = statRowBoxes(box, items.length, tiles, gutter);
+    // The bento pads its tiles by space-6, a row of tiles by space-5 (src/deck-render.ts, src/components/stat-row.ts).
+    const bento = tiles && items.length === BENTO_TILES;
+    const padding = grid(style.roles[bento ? "space-6" : "space-5"]);
+    const feet = items.map((item, i) => captionRoomPt(item, boxes[i]!, padding, ctx));
+    const rowFoot = Math.max(0, ...feet);
+    return items.map((item, i) => (tiles ? tileShape(`${name}-tile-${i + 1}`, item, boxes[i]!, padding, bento ? feet[i]! : rowFoot, ctx) : plainStatShape(`${name}-stat-${i + 1}`, item, boxes[i]!, ctx)));
+  }
+  if (block.type === "folioComponent" && block.name === "grid") {
+    const cards = block.content.body.filter((child) => child.type === "folioComponent" && child.name === "card");
+    const spans = cards.map((card) => Number((card.type === "folioComponent" ? card.content.fields.span : undefined) ?? "1"));
+    const boxes = cardGridBoxes(box, Number(block.content.fields.columns), spans, gutter);
+    return cards.map((card, i) => cardShape(`${name}-card-${i + 1}`, card, boxes[i]!, ctx, line));
+  }
+  const body = roleType("body", style, ctx.theme);
+  const lines: TextRun[][] = block.type === "paragraph" ? [paragraphRuns(block)] : plainLines(block, style, ctx.notice, line, `region "${region.name}"`).map(plainRuns);
+  return [{ name, box: inches(box), card: undefined, align: "left", paragraphs: lines.filter((r) => r.length > 0).map((runs) => paragraph(runs, body, "tx1", 0)) }];
+}
+
+const isComponent = (node: Nodes, name: string) => node.type === "folioComponent" && node.name === name;
+
+/**
+ * #43: a tile grid slide. The title's label is a native text shape at the
+ * right of the title, in the label role, drawn before the title so that it
+ * reads first, as in the PDF. A tiles region that holds a stat row or a card
+ * grid is native shapes, one per tile and per card; a tiles region of
+ * paragraphs only stays in its placeholder, so the text fit check compares it.
+ */
+function tileGridSlide(slide: Slide, style: Style, theme: DeckTheme, measure: Measure, notice: Notice): SlideContent {
+  const remPt = bodySizePt(style);
+  const ctx: TileContext = { style, theme, measure, notice, grid: (length) => lengthPt(length, remPt) * GRID_PER_PT };
   const text: Record<string, SlideParagraph[]> = {};
+  const before: TextShape[] = [];
+  const after: TextShape[] = [];
+  const boxes = new Map<string, Region>(regionsOf("tile-grid"));
   for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
-    const paragraphs = regionParagraphs(region, style.variants, notice);
+    const box = boxes.get(region.name)!.box;
+    const labels = region.name === "title" ? region.body.filter((block) => isComponent(block, "label")) : [];
+    for (const label of labels) before.push(labelShape(blockParagraphs(label, style.variants).join(" ").trim(), box, ctx));
+    if (region.name === "tiles" && region.body.some((block) => isComponent(block, "stat-row") || isComponent(block, "grid"))) {
+      const blockBoxList = blockBoxes(box, region.body.length, ctx.grid(style.roles["grid-gutter"]));
+      region.body.forEach((block, i) => after.push(...tileBlockShapes(block, blockBoxList[i]!, i, region, ctx)));
+      continue;
+    }
+    const paragraphs = regionParagraphs({ ...region, body: region.body.filter((block) => !labels.includes(block)) }, style.variants, notice);
     if (paragraphs.length > 0) text[region.name] = paragraphs;
   }
-  return { text, charts: [] };
+  return { text, charts: [], shapes: { before, after } };
+}
+
+/** Room left and right of a label's words for the bracket lines of the bracket variant, in grid units. */
+const LABEL_SIDE_ROOM = "space-3";
+/** Allows for the label's weight: the words are measured with the regular font file. */
+const LABEL_WIDTH_ALLOWANCE = 1.15;
+
+/** The label of a title region (D77): one line in the label role, right aligned at the top right of the region, as the HTML floats it. */
+function labelShape(words: string, region: GridBox, ctx: TileContext): TextShape {
+  const type = roleType("label", ctx.style, ctx.theme);
+  const wordsPt = (ctx.measure(words, type.sizePt) + type.charSpacingPt * [...words].length) * LABEL_WIDTH_ALLOWANCE;
+  const width = Math.min(region.width, wordsPt * GRID_PER_PT + 2 * ctx.grid(ctx.style.roles[LABEL_SIDE_ROOM]));
+  const box: GridBox = { x: region.x + region.width - width, y: region.y, width, height: type.lineSpacingPt * GRID_PER_PT };
+  return { name: "label", box: inches(box), card: undefined, align: "right", paragraphs: [paragraph(plainRuns(words), type, "tx1", 0)] };
+}
+
+/** #44: the theme colour of each colour role a diagram names (D76 slots, as themeFromStyle sets them). */
+const DIAGRAM_COLOUR = { paper: "bg1", ink: "tx1", muted: "accent3", card: "bg2", tile: "accent2", panel: "tx2", "panel-ink": "accent6" } as const satisfies Record<ColourRole, ThemeColour>;
+
+const toInches = (grid: number) => grid / GRID_PER_INCH;
+const NO_INSETS = { left: 0, top: 0, right: 0, bottom: 0 } as const;
+
+/** A diagram text as one paragraph in its type role, drawn at sizePt (a diagram scales its text, D66). */
+function diagramParagraph(text: string, role: TypeRoleName, colour: ThemeColour, sizePt: number, ctx: TileContext): ShapeParagraph {
+  const base = roleType(role, ctx.style, ctx.theme);
+  return paragraph(plainRuns(text), roleType(role, ctx.style, ctx.theme, sizePt / base.sizePt), colour, 0);
+}
+
+/** The width of one line of text in a type, in points, allowing for bold letters measured with the regular font file. */
+const lineWidthPt = (text: string, type: RoleType, measure: Measure) => (measure(text, type.sizePt) + type.charSpacingPt * [...text].length) * (type.bold ? BOLD_ALLOWANCE : 1);
+
+/**
+ * #44, D66: a timeline (or any grid diagram) as one group: the white card,
+ * the quarter labels, then each phase's bar with its name and its notes, in
+ * the reading order of the HTML (diagramTexts). The bar holds its name. A
+ * name wider than its bar sits just after it, or just before it when the
+ * card has no room after it (D80), in ink, as PLACE_NAMES places it in
+ * Chrome: then it is a text box beside its bar, because LibreOffice does not
+ * draw a shape's text outside the shape (an inset as wide as the bar hid it).
+ */
+function gridDiagramGroup(diagram: GridDiagram, region: GridBox, ctx: TileContext): DiagramGroup {
+  const { style, theme, measure, grid } = ctx;
+  const label = roleType("label", style, theme);
+  const role = diagram.nodes[0]?.text.role ?? "body";
+  const text = roleType(role, style, theme);
+  const space = (name: "space-1" | "space-3" | "space-4" | "space-6") => grid(style.roles[name]);
+  const boxes = gridDiagramBoxes(diagram, region, {
+    padding: space("space-6"), rowGap: space("space-3"), pillPadding: space("space-4"), noteGap: space("space-1"),
+    labelSize: label.sizePt * GRID_PER_PT, labelLine: label.lineSpacingPt * GRID_PER_PT,
+    textSize: text.sizePt * GRID_PER_PT, textLineHeight: style.roles[role]["line-height"],
+  });
+  const textPt = boxes.textSize / GRID_PER_PT;
+  const shapes: TextShape[] = [{ name: "card", box: inches(region), card: cardOf("card", 0, ctx), align: "left", paragraphs: [] }];
+  diagram.labels.forEach((l, i) => shapes.push({ name: `label-${i + 1}`, box: inches(boxes.labels[i]!), card: undefined, align: "left", wrap: false, textBox: true, paragraphs: [diagramParagraph(l.text.text, l.text.role, DIAGRAM_COLOUR[l.text.colour], roleType(l.text.role, style, theme).sizePt, ctx)] }));
+  const sidePad = space("space-6");
+  const outsideGap = space("space-3");
+  const innerEnd = boxes.inner.x + boxes.inner.width;
+  diagram.nodes.forEach((node, i) => {
+    const { pill, notes } = boxes.nodes[i]!;
+    const name = diagramParagraph(node.text.text, node.text.role, DIAGRAM_COLOUR[node.text.colour], textPt, ctx);
+    const words = lineWidthPt(node.text.text, roleType(node.text.role, style, theme, textPt / roleType(node.text.role, style, theme).sizePt), measure) * GRID_PER_PT;
+    const radius = toInches(pill.height / 2);
+    const fill = DIAGRAM_COLOUR[node.fill];
+    const bar = { name: `bar-${i + 1}`, box: inches(pill), align: "left", valign: "middle", wrap: false } as const;
+    if (words + 2 * sidePad <= pill.width) shapes.push({ ...bar, card: { fill, radius, insets: { left: toInches(sidePad), top: 0, right: toInches(sidePad), bottom: 0 } }, paragraphs: [name] });
+    else {
+      const ink = { ...name, colour: "tx1" as const };
+      const afterFits = pill.x + pill.width + outsideGap + words <= innerEnd;
+      const beforeFits = pill.x - outsideGap - words >= boxes.inner.x;
+      const after = afterFits || (!beforeFits && innerEnd - (pill.x + pill.width) >= pill.x - boxes.inner.x);
+      const x = after ? pill.x + pill.width + outsideGap : pill.x - outsideGap - words;
+      shapes.push({ ...bar, card: { fill, radius, insets: NO_INSETS }, paragraphs: [] });
+      shapes.push({ name: `bar-${i + 1}-name`, box: inches({ x, y: pill.y, width: words, height: pill.height }), card: undefined, align: after ? "left" : "right", valign: "middle", wrap: false, textBox: true, paragraphs: [ink] });
+    }
+    node.notes.forEach((note, j) => {
+      const box = notes[j]!;
+      shapes.push({ name: `bar-${i + 1}-note-${j + 1}`, box: inches({ ...box, x: box.x + sidePad, width: box.width - 2 * sidePad }), card: undefined, align: "left", textBox: true, paragraphs: [diagramParagraph(note.text, note.role, DIAGRAM_COLOUR[note.colour], roleType(note.role, style, theme).sizePt, ctx)] });
+    });
+  });
+  return { name: "timeline-diagram", box: inches(region), lines: [], shapes };
+}
+
+/** A line label's pill around its words (FLOW_DIAGRAM_CSS .flow-label), as shares of the label size. */
+const LABEL_PADDING = { block: 0.15, inline: 0.7 } as const;
+
+/**
+ * #44, D66, D90: a decision tree (a flow diagram) as one group: its lines,
+ * then each node and the labels of the lines that leave it, in the reading
+ * order of the HTML (flowTexts). The stage fills the region in width or in
+ * height; node text scales with it, label text keeps the label role. Lines
+ * start where the HTML draws them and end at the arrow tip, not glued.
+ */
+function flowDiagramGroup(diagram: FlowDiagram, region: GridBox, ctx: TileContext): DiagramGroup {
+  const { style, theme, measure } = ctx;
+  const { stage, unit, at } = flowStage(diagram, region);
+  const remPt = bodySizePt(style);
+  const point = (p: FlowPoint) => {
+    const g = at(p);
+    return { x: toInches(g.x), y: toInches(g.y) };
+  };
+  const lines: LineShape[] = diagram.lines.map((line, i) => ({ name: `line-${i + 1}`, points: drawnPoints(line).map(point), colour: DIAGRAM_COLOUR[FLOW_LOOK.line], widthPt: lengthPt(style.roles["line-weight"], remPt), arrow: line.arrow }));
+  const nodePt = (diagram.textUnits * unit) / GRID_PER_PT;
+  const label = roleType("label", style, theme);
+  const radius = lengthPt(style.roles["radius-card"], remPt) / POINTS_PER_INCH;
+  const shapes = flowTexts(diagram).map((text, i): TextShape => {
+    if (text.kind === "node") {
+      const { box, kind, lines: words, id } = text.node;
+      const look = FLOW_LOOK.node[kind];
+      const corner = at(box);
+      return {
+        name: `node-${id}`,
+        box: inches({ x: corner.x, y: corner.y, width: box.width * unit, height: box.height * unit }),
+        card: { fill: DIAGRAM_COLOUR[look.fill], radius, insets: NO_INSETS },
+        align: diagram.layout === "columns" ? "left" : "center",
+        valign: "middle",
+        wrap: false,
+        paragraphs: words.map((line) => diagramParagraph(line, FLOW_LOOK.nodeRole, DIAGRAM_COLOUR[look.text], nodePt, ctx)),
+      };
+    }
+    const centre = at(lineMiddle(diagram.lines[text.label.line]!));
+    const padBlock = LABEL_PADDING.block * label.sizePt * GRID_PER_PT;
+    const padInline = LABEL_PADDING.inline * label.sizePt * GRID_PER_PT;
+    const width = lineWidthPt(text.label.text, label, measure) * GRID_PER_PT + 2 * padInline;
+    const height = label.lineSpacingPt * GRID_PER_PT + 2 * padBlock;
+    const insets = { left: toInches(padInline), top: toInches(padBlock), right: toInches(padInline), bottom: toInches(padBlock) };
+    return {
+      name: `label-${i + 1}`,
+      box: inches({ x: centre.x - width / 2, y: centre.y - height / 2, width, height }),
+      card: { fill: DIAGRAM_COLOUR[FLOW_LOOK.label.fill], radius: toInches(height / 2), insets },
+      align: "center",
+      valign: "middle",
+      wrap: false,
+      textBox: true,
+      paragraphs: [paragraph(plainRuns(text.label.text), label, DIAGRAM_COLOUR[FLOW_LOOK.label.text], 0)],
+    };
+  });
+  return { name: "decision-tree-diagram", box: inches(stage), lines, shapes };
+}
+
+/** #44: the group of a diagram block, or none for any other block. */
+function diagramGroupOf(block: Nodes, region: GridBox, ctx: TileContext): DiagramGroup | undefined {
+  if (block.type !== "folioComponent") return undefined;
+  if (block.name === "timeline") return gridDiagramGroup(timelineDiagram(block.content.fields as Parameters<typeof timelineDiagram>[0]), region, ctx);
+  if (block.name === "decision-tree") return flowDiagramGroup(slideFlowDiagram(String(block.content.fields.flow)), region, ctx);
+  return undefined;
+}
+
+/**
+ * #44: a slide of any other layout. A timeline or a decision tree is one
+ * group of native shapes in its region (D66); the title's label on the
+ * timeline layout is a native text shape, as on the tile grid; every other
+ * block fills its placeholder.
+ */
+function regionSlide(slide: Slide, style: Style, theme: DeckTheme, measure: Measure, notice: Notice): SlideContent {
+  const remPt = bodySizePt(style);
+  const ctx: TileContext = { style, theme, measure, notice, grid: (length) => lengthPt(length, remPt) * GRID_PER_PT };
+  const text: Record<string, SlideParagraph[]> = {};
+  const before: TextShape[] = [];
+  const groups: DiagramGroup[] = [];
+  const boxes = new Map<string, Region>(regionsOf(slide.layout) as [string, Region][]);
+  for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
+    const box = boxes.get(region.name)!.box;
+    const labels = slide.layout === "timeline" && region.name === "title" ? region.body.filter((block) => isComponent(block, "label")) : [];
+    for (const label of labels) before.push(labelShape(blockParagraphs(label, style.variants).join(" ").trim(), box, ctx));
+    const native = region.body.filter((block) => {
+      const group = diagramGroupOf(block, box, ctx);
+      if (group !== undefined) groups.push(group);
+      return group !== undefined;
+    });
+    const paragraphs = regionParagraphs({ ...region, body: region.body.filter((block) => !labels.includes(block) && !native.includes(block)) }, style.variants, notice);
+    if (paragraphs.length > 0) text[region.name] = paragraphs;
+  }
+  return { text, charts: [], shapes: { before, after: [], groups } };
+}
+
+function slideContent(slide: Slide, style: Style, theme: DeckTheme, measure: Measure, notice: Notice): SlideContent {
+  if (slide.layout === "chart") return chartSlide(slide, style, theme, chartLayout(style).chart, measure, notice);
+  if (slide.layout === "tile-grid") return tileGridSlide(slide, style, theme, measure, notice);
+  return regionSlide(slide, style, theme, measure, notice);
 }
 
 /**
@@ -544,8 +943,8 @@ export async function renderDeckPptx(deck: Deck, style: Style, file: string, wri
   }
   const notices: string[] = [];
   for (const slide of deck.slides) {
-    const { text, charts } = slideContent(slide, style, theme, measure, (line, reason) => notices.push(`${file}:${line}: slide ${slide.number}: ${reason}`));
-    writer.addSlide(slide.layout, text, charts);
+    const { text, charts, shapes } = slideContent(slide, style, theme, measure, (line, reason) => notices.push(`${file}:${line}: slide ${slide.number}: ${reason}`));
+    writer.addSlide(slide.layout, text, charts, shapes);
   }
   return { bytes: await writer.toBytes(), notices, lineCounts: await predictLines(textBoxes(deck, layouts, fonts)) };
 }

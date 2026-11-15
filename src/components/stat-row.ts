@@ -13,7 +13,7 @@ import { defineComponent } from "./definition";
 // caption as text and do not draw fill or lead.
 
 /** A lead tile sets its number at 1.5 times the number role (DESIGN.md, big number tile). */
-const LEAD_NUMBER_SCALE = 1.5;
+export const LEAD_NUMBER_SCALE = 1.5;
 
 // The rules plain and ruled share: the value, then the label and the caption.
 // The markup puts the label first (the tiles order); order: -1 draws the
