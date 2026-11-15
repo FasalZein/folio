@@ -19,6 +19,9 @@ const ITALIC_BIT = 1;
 const OS2 = { weightClass: 4, fsType: 8, panose: 32, unicodeRange: 42, fsSelection: 62, codePageRange: 78 } as const;
 const OS2_WITH_CODE_PAGES_BYTES = 86;
 const HEAD_CHECKSUM_ADJUSTMENT = 8;
+/** The OS/2 bytes the header reads: up to and including fsSelection. */
+const OS2_READ_BYTES = OS2.fsSelection + 2;
+const HEAD_READ_BYTES = HEAD_CHECKSUM_ADJUSTMENT + 4;
 
 function tables(font: Uint8Array): Map<string, DataView> {
   const view = new DataView(font.buffer, font.byteOffset, font.byteLength);
@@ -54,13 +57,18 @@ function nameUtf16le(name: DataView, id: number): Uint8Array {
   return new Uint8Array();
 }
 
-/** The font file wrapped in an uncompressed EOT record. Font files are checked when the style loads (src/font-file.ts). */
+/**
+ * The font file wrapped in an uncompressed EOT record. Throws when the file
+ * lacks a table the header reads; the deck writer names the font file
+ * (src/deck-pptx.ts, #80), because the style check reads fewer tables.
+ */
 export function toEot(font: Uint8Array): Uint8Array<ArrayBuffer> {
   const t = tables(font);
   const os2 = t.get("OS/2");
   const head = t.get("head");
   const name = t.get("name");
-  if (os2 === undefined || head === undefined || name === undefined) throw new Error("a font file with no OS/2, head or name table cannot be embedded as EOT");
+  if (os2 === undefined || head === undefined || name === undefined) throw new Error("it has no OS/2, head or name table");
+  if (os2.byteLength < OS2_READ_BYTES || head.byteLength < HEAD_READ_BYTES) throw new Error("its OS/2 or head table is too short");
   const names = HEADER_NAME_IDS.map((id) => nameUtf16le(name, id));
   // Each name: its size, its bytes and a padding word (none after the last); then Padding5 and RootStringSize.
   const size = FIXED_HEADER_BYTES + names.reduce((n, s) => n + 2 + s.length, 0) + 2 * (names.length - 1) + 2 + 2 + font.length;
