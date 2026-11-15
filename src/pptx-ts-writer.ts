@@ -1,6 +1,6 @@
 import PptxTs from "pptx-ts";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import type { DeckTheme, DeckWriter, EmbeddedFont, LayoutSpec, SlideParagraph, TextPlaceholder, ThemeFont } from "./deck-writer";
+import type { BarChartSpec, DeckTheme, DeckWriter, EmbeddedFont, LayoutSpec, SlideParagraph, TextPlaceholder, ThemeFont } from "./deck-writer";
 import { toEot } from "./eot";
 import { FolioError } from "./errors";
 
@@ -29,8 +29,9 @@ function placeholderOptions(p: TextPlaceholder) {
     idx: p.idx,
     type: p.kind,
     ...p.box,
-    // D42: zero insets.
-    margin: 0,
+    // D42: zero insets, but inside a card. pptx-ts reads a margin list as left, right, bottom, top.
+    margin: p.card === undefined ? 0 : ([p.card.insets.left, p.card.insets.right, p.card.insets.bottom, p.card.insets.top] as [number, number, number, number]),
+    ...(p.card === undefined ? {} : { fill: { color: p.card.fill }, shape: "roundRect" as const, rectRadius: p.card.radius }),
     fontFace: THEME_FONT_REF[p.font],
     fontSize: p.sizePt,
     lineSpacing: p.lineSpacingPt,
@@ -73,11 +74,59 @@ const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme |
     }));
   });
 
+/**
+ * The pptx-ts options of a native bar chart. Every chart colour and font is
+ * set, the hidden value axis's too: pptx-ts writes its own literal defaults
+ * (black, Arial) for any it is not given (spike/pptx/NOTE.md, finding 19).
+ */
+function barChartOptions(c: BarChartSpec) {
+  const font = THEME_FONT_REF[c.font];
+  const text = { color: c.colours.text, fontFace: font, fontSize: c.sizePt };
+  return {
+    type: "bar" as const,
+    barDir: "bar" as const,
+    ...c.box,
+    chartColors: [c.colours.bar],
+    barGapWidthPct: c.gapWidthPct,
+    // The first category is the top bar.
+    catAxisOrientation: "maxMin" as const,
+    catAxisLabelColor: text.color, catAxisLabelFontFace: text.fontFace, catAxisLabelFontSize: text.fontSize,
+    catAxisLineColor: c.colours.axis, catAxisLineSize: c.axisLinePt, catAxisMajorTickMark: "none" as const,
+    catGridLine: { style: "none" as const },
+    valAxisHidden: true, valGridLine: { style: "none" as const },
+    valAxisLabelColor: text.color, valAxisLabelFontFace: text.fontFace, valAxisLabelFontSize: text.fontSize, valAxisLineColor: c.colours.axis,
+    showLegend: false, showTitle: false,
+    showValue: true, dataLabelPosition: "outEnd" as const, dataLabelFormatCode: c.series.values[0]?.format ?? "General",
+    dataLabelColor: text.color, dataLabelFontFace: text.fontFace, dataLabelFontSize: text.fontSize, dataLabelFontBold: c.boldValues,
+  };
+}
+
+const xmlAttribute = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * D82, D84: a value whose written form needs another number format than the
+ * series' (a decimal among whole numbers, a grouped value among ungrouped
+ * ones) gets a data label of its own with that format: a copy of the series
+ * labels' settings. pptx-ts writes one format per series only.
+ */
+function withPointFormats(chartXml: string, formats: readonly string[]): string {
+  return chartXml.replace(/<c:dLbls>(<c:numFmt formatCode="([^"]*)" sourceLinked="0"\/>)([\s\S]*?)<\/c:dLbls>/, (whole, _numFmt: string, seriesFormat: string, rest: string) => {
+    // CT_DLbl has no leader lines and no extension list.
+    const settings = rest.replace(/<c:showLeaderLines\b[^>]*\/>|<c:leaderLines>[\s\S]*?<\/c:leaderLines>|<c:extLst>[\s\S]*?<\/c:extLst>/g, "");
+    const points = formats
+      .map((format, i) => ({ format: xmlAttribute(format), i }))
+      .filter(({ format }) => format !== seriesFormat)
+      .map(({ format, i }) => `<c:dLbl><c:idx val="${i}"/><c:numFmt formatCode="${format}" sourceLinked="0"/>${settings}</c:dLbl>`);
+    return whole.replace("<c:dLbls>", `<c:dLbls>${points.join("")}`);
+  });
+}
+
 // Changes to the package after the write. pptx-ts has no option for any of them.
 // D42: pptx-ts stores an embedded font as the bare font file; PowerPoint for
 // Mac and LibreOffice read it as EOT (src/eot.ts).
 const FONT_PART = /^ppt\/fonts\/[^/]+\.fntdata$/;
 const SLIDE_OR_LAYOUT_PART = /^ppt\/(slides\/slide|slideLayouts\/slideLayout)\d+\.xml$/;
+const CHART_PART = /^ppt\/charts\/chart(\d+)\.xml$/;
 // D42: autofit off. pptx-ts leaves <a:bodyPr> empty for fit "none", so
 // PowerPoint would take the autofit setting from the master.
 const EMPTY_BODY_PR = /(<a:bodyPr\b[^>]*>)(<\/a:bodyPr>)/g;
@@ -106,9 +155,15 @@ function removeDefaultLayout(pkg: Record<string, Uint8Array>): void {
   }
 }
 
-function patchPackage(bytes: Uint8Array): Uint8Array {
+/** chartFormats: the value formats of each chart, in the order the charts were added (pptx-ts numbers chart parts in that order). */
+function patchPackage(bytes: Uint8Array, chartFormats: readonly (readonly string[])[]): Uint8Array {
   const pkg = unzipSync(bytes);
   removeDefaultLayout(pkg);
+  const charts = Object.keys(pkg).filter((part) => CHART_PART.test(part)).sort((a, b) => Number(CHART_PART.exec(a)![1]) - Number(CHART_PART.exec(b)![1]));
+  if (charts.length !== chartFormats.length) throw new FolioError(`the deck writer added ${chartFormats.length} charts, but pptx-ts wrote ${charts.length} chart parts`);
+  charts.forEach((part, i) => {
+    pkg[part] = strToU8(withPointFormats(strFromU8(pkg[part]!), chartFormats[i]!));
+  });
   for (const part of Object.keys(pkg)) {
     if (SLIDE_OR_LAYOUT_PART.test(part)) pkg[part] = strToU8(strFromU8(pkg[part]!).replace(EMPTY_BODY_PR, "$1<a:noAutofit/>$2"));
     if (FONT_PART.test(part)) pkg[part] = toEot(pkg[part]!);
@@ -127,6 +182,9 @@ export function createPptxTsWriter(): DeckWriter {
   const fonts: Promise<void>[] = [];
   // The letter spacing of each placeholder, by layout and placeholder name: every run of a slide carries it.
   const charSpacing = new Map<string, number>();
+  const chartFormats: (readonly string[])[] = [];
+  // The card of each placeholder that has one, by layout and placeholder name: a slide's shape repeats its geometry, or it would be a plain rectangle.
+  const cards = new Map<string, NonNullable<TextPlaceholder["card"]>>();
   return {
     setSlideSize(width, height) {
       pptx.defineLayout({ name: SLIDE_SIZE_NAME, width, height });
@@ -138,18 +196,30 @@ export function createPptxTsWriter(): DeckWriter {
       pptx.theme = { headFontFace: theme.headingFont, bodyFontFace: theme.bodyFont, colorScheme };
     },
     defineLayout(layout: LayoutSpec) {
-      for (const p of layout.placeholders) charSpacing.set(`${layout.name}/${p.name}`, p.charSpacingPt);
+      for (const p of layout.placeholders) {
+        charSpacing.set(`${layout.name}/${p.name}`, p.charSpacingPt);
+        if (p.card !== undefined) cards.set(`${layout.name}/${p.name}`, p.card);
+      }
       pptx.defineSlideMaster({
         title: layout.name,
         background: { color: layout.background },
         objects: layout.placeholders.map((p) => ({ placeholder: { options: placeholderOptions(p) } })),
       });
     },
-    addSlide(layout, text) {
+    addSlide(layout, text, charts = []) {
       // Resolve every colour first, so a rejected colour adds no slide.
       const runs = Object.entries(text).map(([name, paragraphs]) => [name, paragraphRuns(paragraphs, deckTheme, charSpacing.get(`${layout}/${name}`) ?? 0)] as const);
       const slide = pptx.addSlide({ masterTitle: layout });
-      for (const [name, paragraphRuns] of runs) slide.addText(paragraphRuns, { placeholder: name });
+      for (const [name, paragraphRuns] of runs) {
+        const card = cards.get(`${layout}/${name}`);
+        slide.addText(paragraphRuns, { placeholder: name, ...(card === undefined ? {} : { shape: "roundRect" as const, rectRadius: card.radius }) });
+      }
+      for (const chart of charts) {
+        const values = chart.series.values;
+        const data = { name: chart.series.name, labels: [...chart.categories], values: values.map((v) => v.value), ...(chart.highlight === undefined ? {} : { pointStyles: values.map((_, i) => (i === chart.highlight ? { fill: chart.colours.highlight } : {})) }) };
+        slide.addChart([data], barChartOptions(chart));
+        chartFormats.push(values.map((v) => v.format));
+      }
     },
     embedFont(font: EmbeddedFont) {
       fonts.push(pptx.embedFont({ data: font.data, typeface: font.family, style: font.slot }));
@@ -157,7 +227,7 @@ export function createPptxTsWriter(): DeckWriter {
     // pptx-ts writeFile() throws on Bun by design; toBytes() is the Bun path.
     async toBytes() {
       await Promise.all(fonts);
-      return patchPackage(await pptx.toBytes());
+      return patchPackage(await pptx.toBytes(), chartFormats);
     },
   };
 }

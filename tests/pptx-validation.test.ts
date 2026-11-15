@@ -21,6 +21,9 @@ const DECKS: { name: string; source: string; args: string[] }[] = [
   { name: "three-slides-harbour", source: "deck/three-slides.md", args: ["--style", harbourStyle] },
   { name: "scaled-type", source: "deck/scaled-type.md", args: [] },
   { name: "labels-deck", source: "labels/deck.md", args: [] },
+  // #45: native bar charts, one with per-point label formats.
+  { name: "three-layouts", source: "slide-layouts/three-layouts.md", args: [] },
+  { name: "chart-slide-formats", source: "bar-chart/chart-slide-formats.md", args: [] },
 ];
 
 let workDir: string;
