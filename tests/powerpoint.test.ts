@@ -143,11 +143,6 @@ function expectedTheme(style: StyleFile) {
   };
 }
 
-/** D76: the only literal colours a layout or slide part may hold: the style's status and evidence values. */
-function fixedColourValues(style: StyleFile): Set<string> {
-  return new Set(Object.entries(style.roles).filter(([name]) => /^(status|evidence)-/.test(name)).map(([, value]) => `<a:srgbClr val="${(value as string).slice(1).toUpperCase()}"/>`));
-}
-
 /** Every literal colour element of an XML part, as written. */
 const literalColours = (xml: string) => xml.match(/<a:(srgbClr|sysClr|scrgbClr|hslClr|prstClr)\b[^>]*>/g) ?? [];
 
@@ -217,14 +212,17 @@ describe("PowerPoint output", () => {
     }
   });
 
-  test("the layout and slide parts hold no literal colour but a status or evidence value of the style, and no literal font name", () => {
-    for (const [pkg, style] of [[gulfPkg, gulfStyle], [harbourPkg, join(harbourStyle, "style.json")]] as const) {
-      const allowed = fixedColourValues(readStyle(style));
+  // #43 (from the slice review of #59): a layout part holds no literal colour;
+  // a slide part holds a status or evidence value only where a block asks for
+  // that colour by role, and no block of three-slides.md does. The writer
+  // test (tests/deck-writer.test.ts) covers a colour asked for by role.
+  test("the layout and slide parts hold no literal colour (no block asks for a status or evidence colour), and no literal font name", () => {
+    for (const pkg of [gulfPkg, harbourPkg]) {
       const parts = [...partsMatching(pkg, LAYOUT_PART), ...partsMatching(pkg, SLIDE_PART)];
       expect(parts.length).toBe(2 + SLIDES);
       for (const part of parts) {
         const xml = pkg[part]!;
-        expect({ part, colours: literalColours(xml).filter((colour) => !allowed.has(colour)) }).toEqual({ part, colours: [] });
+        expect({ part, colours: literalColours(xml) }).toEqual({ part, colours: [] });
         const faces = [...xml.matchAll(/<a:(?:latin|ea|cs|sym)\b[^>]*typeface="([^"]*)"/g)].map(([, face]) => face!);
         expect({ part, faces: faces.filter((face) => !face.startsWith("+")) }).toEqual({ part, faces: [] });
         // Text uses the theme fonts by reference.

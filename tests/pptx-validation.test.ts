@@ -24,6 +24,9 @@ const DECKS: { name: string; source: string; args: string[] }[] = [
   // #45: native bar charts, one with per-point label formats.
   { name: "three-layouts", source: "slide-layouts/three-layouts.md", args: [] },
   { name: "chart-slide-formats", source: "bar-chart/chart-slide-formats.md", args: [] },
+  // #43: native cards and tiles on the tile grid slide.
+  { name: "tile-grid-cards", source: "deck/tile-grid-cards.md", args: [] },
+  { name: "sample-deck", source: "../../samples/deck.md", args: [] },
 ];
 
 let workDir: string;
