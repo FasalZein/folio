@@ -54,28 +54,23 @@ export function describeComponent(name: string): string {
   ].join("\n");
 }
 
+/** The words after the head line of a field whose kind has a fixed help text. */
+const FIELD_HINTS = {
+  text: "",
+  flag: ", true or false",
+  month: ", written YYYY-MM",
+  "text-list": ", one line of text per entry",
+  "number-list": `, one number per entry, printed as written; commas may group the digits in threes ("14,900"); an entry takes a value from the data file by key: !data waits.harbour`,
+  number: ", printed as written; commas may group the digits in threes (14,900); it takes a value from the data file by key: !data visits.minor-injury",
+} as const;
+
 /** "name: kind, required|optional[, allowed: ...]", with list item fields indented below. */
 function fieldLines(fields: { readonly [field: string]: Field }, indent: string): string[] {
   return Object.entries(fields).flatMap(([name, field]) => {
     const head = `${indent}${name}: ${field.kind}, ${field.required ? "required" : "optional"}`;
-    switch (field.kind) {
-      case "choice":
-        return [`${head}, allowed: ${field.values.join(", ")}`];
-      case "text":
-        return [head];
-      case "flag":
-        return [`${head}, true or false`];
-      case "month":
-        return [`${head}, written YYYY-MM`];
-      case "text-list":
-        return [`${head}, one line of text per entry`];
-      case "number-list":
-        return [`${head}, one number per entry, printed as written; commas may group the digits in threes ("14,900"); an entry takes a value from the data file by key: !data waits.harbour`];
-      case "number":
-        return [`${head}, printed as written; commas may group the digits in threes (14,900); it takes a value from the data file by key: !data visits.minor-injury`];
-      case "list":
-        return [`${head}, each item has:`, ...fieldLines(field.item, `${indent}  `)];
-    }
+    if (field.kind === "choice") return [`${head}, allowed: ${field.values.join(", ")}`];
+    if (field.kind === "list") return [`${head}, each item has:`, ...fieldLines(field.item, `${indent}  `)];
+    return [`${head}${FIELD_HINTS[field.kind]}`];
   });
 }
 

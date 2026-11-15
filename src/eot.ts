@@ -31,12 +31,17 @@ function tables(font: Uint8Array): Map<string, DataView> {
   return found;
 }
 
+/** Whether the name record at this offset is the Windows Unicode (BMP) record for the name ID. */
+function isWindowsUnicodeName(name: DataView, record: number, id: number): boolean {
+  return name.getUint16(record) === PLATFORM_WINDOWS && name.getUint16(record + 2) === ENCODING_UNICODE_BMP && name.getUint16(record + 6) === id;
+}
+
 /** A Windows Unicode name record as UTF-16LE (the name table stores UTF-16BE), or no bytes. */
 function nameUtf16le(name: DataView, id: number): Uint8Array {
   const strings = name.getUint16(4);
   for (let i = 0; i < name.getUint16(2); i++) {
     const record = 6 + i * 12;
-    if (name.getUint16(record) !== PLATFORM_WINDOWS || name.getUint16(record + 2) !== ENCODING_UNICODE_BMP || name.getUint16(record + 6) !== id) continue;
+    if (!isWindowsUnicodeName(name, record, id)) continue;
     const start = name.byteOffset + strings + name.getUint16(record + 10);
     const be = new Uint8Array(name.buffer, start, name.getUint16(record + 8));
     const le = new Uint8Array(be.length);
