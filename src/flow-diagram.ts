@@ -31,8 +31,12 @@ export type FlowNode = { readonly id: string; readonly kind: FlowNodeKind; reado
  */
 export type FlowLine = { readonly from: string; readonly to: string; readonly arrow: boolean; readonly points: readonly FlowPoint[] };
 
-/** A line label: the index of its line in FlowDiagram.lines, the centre of the label on the line, the width of its text on one line (at labelUnits), and its text. */
-export type FlowLabel = { readonly line: number; readonly centre: FlowPoint; readonly width: number; readonly text: string };
+/**
+ * A line label: the index of its line in FlowDiagram.lines, the width of its
+ * text on one line (at labelUnits), and its text. A renderer puts it on the
+ * middle of its line (lineMiddle).
+ */
+export type FlowLabel = { readonly line: number; readonly width: number; readonly text: string };
 
 /**
  * A flow diagram (D67) in Pele's units: its size, the size of node text and
@@ -74,12 +78,11 @@ export const flowTextWords = (text: FlowText): string => (text.kind === "node" ?
 type ColourRole = Extract<RoleName, "paper" | "ink" | "card" | "tile" | "panel" | "panel-ink">;
 
 /**
- * THE RENDERER SEAM (part 2 of #34, the Gulf look): every role a flow diagram
- * is drawn with sits in this table and in FLOW_DIAGRAM_CSS below. The places
- * come from the data and do not change with the look. Part 1 draws a plain,
- * correct diagram: one fill per node kind, as DESIGN.md "Diagram rules" names
- * them; ink lines at the line weight role with a filled arrowhead; labels as
- * chips.
+ * THE RENDERER SEAM: every role a flow diagram is drawn with sits in this
+ * table and in FLOW_DIAGRAM_CSS below (DESIGN.md "Diagram rules"): one fill
+ * per node kind, ink lines at the line weight role with a filled arrowhead,
+ * labels as ink pills. The places come from the data and do not change with
+ * the look.
  */
 const FLOW_LOOK: {
   readonly node: { readonly [K in FlowNodeKind]: { readonly fill: ColourRole; readonly text: ColourRole } };

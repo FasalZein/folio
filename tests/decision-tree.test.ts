@@ -189,7 +189,28 @@ describe("decision tree", () => {
     { name: "syntax-error", marker: "roadmap -->|yes| -->", reason: "Pele cannot read the flow source: Expecting 'NODE_STRING', got 'LINK'" },
     { name: "end-node", marker: "-->|no| end", reason: '"end" is a reserved word in a flow source and cannot name a node (D37); use another name, such as "done"' },
     { name: "diamond", marker: "roadmap{", reason: 'node "roadmap" has a shape that folio does not draw; write it as roadmap(text) or roadmap[text] (D37: rounded nodes, no diamonds)' },
+    // Pele reads each of these; folio cannot draw them, so each fails at its own line with its own reason, never as a change in Pele's result.
+    { name: "subgraph", marker: "subgraph review", reason: 'a subgraph ("review") is not drawn in a decision tree, and its title would be lost; remove the subgraph lines and join its nodes to the tree' },
+    { name: "subgraph-line", marker: "subgraph review", reason: 'a subgraph ("review") is not drawn in a decision tree, and its title would be lost; remove the subgraph lines and join its nodes to the tree' },
+    { name: "single-node", marker: "flowchart TD", reason: "a decision tree needs at least one line between two nodes, such as a(Question?) -->|Yes| b[Step]" },
+    { name: "empty-flow", marker: "flowchart TD", reason: "the flow source holds no node; add the lines of the tree under this line" },
+    { name: "click", marker: "click roadmap", reason: '"click" is not supported in a decision tree: a page and a slide cannot follow it; remove the line' },
+    { name: "two-starts", marker: "idea(Team idea)", reason: 'a decision tree has one start, the first node with no line in ("request"); node "idea" has no line in too; give it a line in or remove it' },
+    { name: "front-matter", marker: "roadmap -->|yes| -->", reason: "Pele cannot read the flow source: Expecting 'NODE_STRING', got 'LINK'" },
   ];
+
+  test(
+    "the word end in a line text and nodes named End or END draw: only a node named end is reserved (D37)",
+    async () => {
+      const source = fixtureSource("end-words");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const text = await pdfText(join(workDir, "end-words", "end-words.pdf"));
+      for (const words of ["the end of intake", "Run to the end", "Park in backlog"]) expect(text).toContain(words);
+    },
+    BUILD_TIMEOUT_MS,
+  );
   for (const { name, marker, reason } of sourceErrors) {
     test(
       `a flow source that is refused fails with its file and the line at fault: ${name}`,

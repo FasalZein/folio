@@ -64,16 +64,19 @@ let diagramCount = 0;
  * the form read here.
  */
 export function placeFlow(source: string): Placement {
-  const reserved = reservedNameLine(source);
-  if (reserved !== undefined) return { ok: false, problem: { line: reserved, reason: `"${RESERVED_NAME}" is a reserved word in a flow source and cannot name a node (D37); use another name, such as "done"` } };
   let model;
   try {
     model = parse(source);
   } catch (error) {
-    if (error instanceof PeleError) return { ok: false, problem: { line: error.line > 0 ? error.line : undefined, reason: `Pele cannot read the flow source: ${peleReason(error)}` } };
-    throw error;
+    if (!(error instanceof PeleError)) throw error;
+    const line = error.line > 0 ? error.line : undefined;
+    // Pele itself refuses a node named end (Mermaid's reserved word; End and END are names).
+    if (error.message.includes(`got '${RESERVED_NAME}'`)) return { ok: false, problem: { line, reason: `"${RESERVED_NAME}" is a reserved word in a flow source and cannot name a node (D37); use another name, such as "done"` } };
+    return { ok: false, problem: { line, reason: `Pele cannot read the flow source: ${peleReason(error)}` } };
   }
   if (model.type !== "flowchart") return { ok: false, problem: { line: 1, reason: `the flow source must be a flowchart ("flowchart LR" or "flowchart TD" on its first line); Pele reads it as ${model.mermaidType}` } };
+  const unsupported = unsupportedSource(model, source);
+  if (unsupported !== undefined) return { ok: false, problem: unsupported };
   diagramCount += 1;
   const svg = render(model, { idPrefix: `folio-flow-${diagramCount}-`, fontSize: PELE_TEXT_UNITS, padding: NO_PADDING }).svg;
   const placed = readPlacement(model, svg, source);
@@ -90,17 +93,31 @@ function peleReason(error: PeleError): string {
   return `${detail || error.message}${error.column > 0 ? ` (column ${error.column})` : ""}`;
 }
 
-/**
- * The first line that names a node `end`: the word outside labels ([...],
- * (...), {...}, |...|, "..."), on a line that is not a lone `end`.
- */
-function reservedNameLine(source: string): number | undefined {
-  const lines = source.split("\n");
-  const index = lines.findIndex((line) => {
-    const bare = line.replace(/\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|\|[^|]*\||"[^"]*"/g, " ").replace(/%%.*$/, "");
-    return bare.trim() !== RESERVED_NAME && new RegExp(`(^|[^\\w-])${RESERVED_NAME}($|[^\\w-])`, "i").test(bare);
-  });
+/** The first source line that matches a pattern, 1-based. */
+function lineMatching(source: string, pattern: RegExp): number | undefined {
+  const index = source.split("\n").findIndex((line) => pattern.test(line));
   return index < 0 ? undefined : index + 1;
+}
+
+/**
+ * What Pele reads but a decision tree cannot draw (D17: each fails at its
+ * line, never as a change in Pele's result): a subgraph (its title would be
+ * lost), a click (a page cannot follow it), a flow with no node or no line,
+ * and a tree with more or fewer than one start.
+ */
+function unsupportedSource(model: FlowchartModel, source: string): FlowSourceProblem | undefined {
+  const subgraph = model.subgraphs[0];
+  if (subgraph !== undefined) return { line: lineMatching(source, /^\s*subgraph\b/), reason: `a subgraph ("${subgraph.id}") is not drawn in a decision tree, and its title would be lost; remove the subgraph lines and join its nodes to the tree` };
+  const click = lineMatching(source, /^\s*click\s/);
+  if (click !== undefined) return { line: click, reason: `"click" is not supported in a decision tree: a page and a slide cannot follow it; remove the line` };
+  const header = lineMatching(source, /^\s*(flowchart|graph)\b/);
+  if (model.nodes.size === 0) return { line: header, reason: "the flow source holds no node; add the lines of the tree under this line" };
+  if (model.edges.length === 0) return { line: header, reason: "a decision tree needs at least one line between two nodes, such as a(Question?) -->|Yes| b[Step]" };
+  const hasLineIn = new Set(model.edges.map((edge) => edge.end));
+  const starts = [...model.nodes.keys()].filter((id) => !hasLineIn.has(id));
+  if (starts.length === 0) return { line: header, reason: "every node has a line in, so the tree has no start; a decision tree starts at one node with no line in" };
+  if (starts.length > 1) return { line: nodeLine(source, starts[1]!), reason: `a decision tree has one start, the first node with no line in ("${starts[0]}"); node "${starts[1]}" has no line in too; give it a line in or remove it` };
+  return undefined;
 }
 
 const elements = (parent: Element): Element[] => Array.from(parent.childNodes).filter((child): child is Element => child.nodeType === 1);
@@ -255,7 +272,7 @@ export function readPlacement(model: FlowchartModel, svg: string, source: string
     if (labelGroup === undefined) throw new PeleShapeError(`no <g class="pele-edge-label" data-id="${edge.id ?? ""}"> for the label "${edge.text}"`);
     const rect = child(labelGroup, (e) => e.tagName === "rect", "label <rect>");
     const text = child(labelGroup, (e) => e.tagName === "text", "label <text>");
-    labels.push({ line: i, centre: { x: number(rect, "x") + number(rect, "width") / 2, y: number(rect, "y") + number(rect, "height") / 2 }, width: oneLineWidth(number(rect, "width"), textLines(text)), text: textLines(text).join(" ") });
+    labels.push({ line: i, width: oneLineWidth(number(rect, "width"), textLines(text)), text: textLines(text).join(" ") });
   });
   const labelUnits = labelLayer === undefined ? textUnits : number(labelLayer, "font-size");
   return { ok: true, diagram: { layout: "pele", width: box[2]!, height: box[3]!, textUnits, labelUnits, nodes, lines, labels } };

@@ -103,11 +103,7 @@ export function placeQuestionChain(diagram: FlowDiagram): FlowDiagram | undefine
   }
   const nodes = diagram.nodes.map((node) => ({ ...node, box: boxes.get(node.id)! }));
   const lines = diagram.lines.map((line): FlowLine => ({ ...line, points: linePoints(boxes.get(line.from)!, boxes.get(line.to)!) }));
-  const labels = diagram.labels.map((label) => {
-    const [a, b] = lines[label.line]!.points as [FlowPoint, FlowPoint];
-    return { ...label, centre: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
-  });
-  return { ...diagram, layout: "columns", width, height, nodes, lines, labels };
+  return { ...diagram, layout: "columns", width, height, nodes, lines };
 }
 
 /** A straight line between two boxes: down from the source's bottom, or across to a box on the same row. */

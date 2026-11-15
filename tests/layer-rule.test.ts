@@ -78,6 +78,9 @@ describe("layer rule check", () => {
     const run = checkLayerRule(file);
     expect(run.exitCode).toBe(1);
     expect(run.stderr).toContain(`${file}:${lineOf(file, "12px")}: raw size "12px"`);
+    // Only a container's whole size (100cqw, 100cqh, 100cqi, 100cqb) is allowed; a part of it or another container unit is a raw size.
+    expect(run.stderr).toContain(`${file}:${lineOf(file, "50cqw")}: raw size "50cqw"`);
+    expect(run.stderr).toContain(`${file}:${lineOf(file, "100cqmin")}: raw size "100cqmin"`);
   });
 
   test("fails on a raw size inside media query brackets and names file and line", () => {
@@ -103,7 +106,7 @@ describe("layer rule check", () => {
   test("reports every hit of a folder, one line each", () => {
     const run = checkLayerRule(fixtures);
     expect(run.exitCode).toBe(1);
-    expect(run.stderr.trim().split("\n")).toHaveLength(7 + 1);
+    expect(run.stderr.trim().split("\n")).toHaveLength(9 + 1);
   });
 
   test("fails on a path that does not exist", () => {
