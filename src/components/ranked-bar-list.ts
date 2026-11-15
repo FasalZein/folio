@@ -56,7 +56,7 @@ function ranked(rows: readonly RankedRow[]): RankedRow[] {
 /**
  * The text of a ranked bar list in the order the HTML prints it: the
  * takeaway, the total and its caption, then each row's label and value,
- * ranked. The PowerPoint plain-text copy (src/deck-pptx.ts) prints from it, so
+ * ranked. The PowerPoint plain-text copy (the plainText hook below) prints from it, so
  * the text parity check (T4) holds.
  */
 export function rankedBarListTexts(fields: RankedBarListFields): string[] {
@@ -149,6 +149,8 @@ export const rankedBarList = defineComponent({
     plain: `the takeaway is the title of the block, its :${MARK_NAME}[words] drawn as the title's second part; in the card the total comes first in the number role, its caption after it; then one row per value, largest first whatever the source order (equal values keep their order): the label, a pill whose length is the value's share of the largest, the value as written; the top row's pill takes the panel colour, the others the tile colour`,
   },
   check: checkList,
+  // Until native charts (#45), plain lines.
+  plainText: rankedBarListTexts,
   renderers: {
     html: {
       render: (content) => renderRankedBarList(content.fields),

@@ -61,11 +61,19 @@ export function takeawayParts(takeaway: string): { text: string; marked: boolean
 /** The takeaway as it prints: each mark's words in place. */
 export const takeawayText = (takeaway: string): string => takeaway.replace(MARK, "$1");
 
-/** The value label of one bar: the value as written, then the unit. */
-function valueText(series: BarSeries, index: number): string {
-  const value = series.values[index]!.written;
-  return series.unit === undefined ? value : `${value} ${series.unit}`;
+/**
+ * D84: a value as written, then its unit. A unit that starts with a letter
+ * or a digit follows a space ("21 min", "21 2x": tight, a digit would join
+ * the value into another number); one that starts with a symbol follows
+ * tight ("86%"). The nested arcs print their values with it too.
+ */
+export function withUnit(written: string, unit: string | undefined): string {
+  if (unit === undefined) return written;
+  return /^[\p{L}\p{N}]/u.test(unit) ? `${written} ${unit}` : `${written}${unit}`;
 }
+
+/** The value label of one bar: the value as written, then the unit. */
+const valueText = (series: BarSeries, index: number): string => withUnit(series.values[index]!.written, series.unit);
 
 /** D68: with more than one series, each series is named in place, on its first bar. */
 function barLabel(chart: BarChart, series: BarSeries, index: number): string {
@@ -103,7 +111,7 @@ const totalTexts = (chart: BarChart): string[] => (chart.total === undefined ? [
  * The text of a bar chart in the order the HTML prints it: the takeaway, the
  * highlight and total tiles, the unit line, the category names (ranked),
  * then each series' bar labels. The PowerPoint plain-text copy
- * (src/deck-pptx.ts) prints from it, so the text parity check (T4) holds.
+ * (the bar chart's plainText hook) prints from it, so the text parity check (T4) holds.
  */
 export function barChartTexts(source: BarChart): string[] {
   const chart = ranked(source);
