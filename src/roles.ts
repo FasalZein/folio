@@ -3,7 +3,7 @@
 // page styling reads only the CSS variables made from it (D14).
 
 /** How a role value is written in a style file. */
-export type RoleKind = "colour" | "type" | "length" | "count" | "factor";
+export type RoleKind = "colour" | "type" | "length" | "absolute-length" | "count" | "factor";
 
 export const ROLES = {
   // Colour roles.
@@ -53,10 +53,14 @@ export const ROLES = {
   "grid-columns": "count",
   "grid-gutter": "length",
   // Page geometry: the page margins. The page size belongs to the document type (D5, D6).
-  "page-margin-top": "length",
-  "page-margin-right": "length",
-  "page-margin-bottom": "length",
-  "page-margin-left": "length",
+  // Absolute units only (#51): Chrome reads em in the @page rule against the
+  // root font size, while the header band probe in the page body reads it
+  // against the body size. rem agrees in both, but the ticket keeps margins
+  // absolute so one rule holds.
+  "page-margin-top": "absolute-length",
+  "page-margin-right": "absolute-length",
+  "page-margin-bottom": "absolute-length",
+  "page-margin-left": "absolute-length",
 } as const satisfies Record<string, RoleKind>;
 
 export type RoleName = keyof typeof ROLES;

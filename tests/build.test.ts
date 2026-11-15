@@ -189,6 +189,27 @@ describe("folio build", () => {
     expect(existsSync(join(workDir, "unknown-key"))).toBe(false);
   });
 
+  // #51: a page margin goes into the @page rule and the running header measures
+  // it in the page, so it takes absolute units only. A type size in em would be
+  // scaled twice on a slide (D73), so a type size takes rem but not em.
+  const relativeLengths: { role: string; value: string; set: (roles: Record<string, unknown>) => void; message: string }[] = [
+    { role: "page-margin-top", value: "2em", set: (r) => (r["page-margin-top"] = "2em"), message: 'page-margin-top must be a length in px, pt, mm, cm or in, got "2em"' },
+    { role: "page-margin-left", value: "1.5rem", set: (r) => (r["page-margin-left"] = "1.5rem"), message: 'page-margin-left must be a length in px, pt, mm, cm or in, got "1.5rem"' },
+    { role: "label.size", value: "0.75em", set: (r) => ((r.label as Record<string, unknown>).size = "0.75em"), message: 'label.size must be a length in px, pt, mm, cm, in or rem, got "0.75em"' },
+  ];
+  for (const { role, value, set, message } of relativeLengths) {
+    test(`fails and names the style file, the role and the allowed units when ${role} is ${value}`, () => {
+      const slug = `relative-${role.replace(".", "-")}`;
+      const style = brokenStyle(slug, (s) => set(s.roles));
+
+      const run = folio("build", plainSource(slug), "--style", style);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe(`folio: style file ${join(style, "style.json")}: ${message}\n`);
+      expect(existsSync(join(workDir, slug))).toBe(false);
+    });
+  }
+
   // D31: a style carries TrueType or OpenType font files. Any other file fails
   // the style check with a message that names the style file and the font
   // entry, before anything is printed.
@@ -243,6 +264,24 @@ describe("folio build", () => {
     expect(run.stderr).toContain('no variant for component "stat-row"');
     expect(existsSync(join(workDir, "no-variant"))).toBe(false);
   });
+
+  // #52 (from the slice review of #25): the other variants checks of a style file (D26).
+  const badVariants: { name: string; change: (variants: Record<string, unknown>, style: { variants: unknown }) => void; reason: string }[] = [
+    { name: "variants-not-object", change: (_, s) => (s.variants = ["plain"]), reason: 'variants must be an object of component names to variant names, got ["plain"]' },
+    { name: "variants-unknown-component", change: (v) => (v["stat-rows"] = "plain"), reason: "variants: unknown component: stat-rows (known: " },
+    { name: "variant-not-string", change: (v) => (v["stat-row"] = 3), reason: 'variants: component "stat-row": unknown variant 3 (allowed: plain, ruled, tiles)' },
+  ];
+  for (const { name, change, reason } of badVariants) {
+    test(`fails, names the style file and writes no output folder when a style's variants are wrong (${name})`, () => {
+      const style = brokenStyle(name, (s) => change(s.variants, s as { variants: unknown }));
+
+      const run = folio("build", plainSource(name), "--style", style);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(`style file ${join(style, "style.json")}: ${reason}`);
+      expect(existsSync(join(workDir, name))).toBe(false);
+    });
+  }
 
   test("exits non-zero with a clear message when the source does not exist", () => {
     const missing = join(workDir, "no-such-source.md");

@@ -39,7 +39,7 @@ const TITLE_REGION = { cover: "title", statement: "statement" } as const satisfi
 const HEADING_ROLES: ReadonlySet<TypeRoleName> = new Set(["display", "title", "heading"]);
 
 const POINTS_PER = { pt: 1, px: 0.75, in: 72, mm: 72 / 25.4, cm: 72 / 2.54 } as const;
-/** CSS's initial font size, 16px: what rem means when the body size itself is in rem or em. */
+/** CSS's initial font size, 16px: what rem means when the body size itself is in rem. */
 const CSS_INITIAL_FONT_PT = 12;
 
 /** A style length (src/style.ts LENGTH) in points. rem and em are the print body size: the root font size of both renderers. */
