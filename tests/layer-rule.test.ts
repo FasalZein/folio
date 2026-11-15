@@ -97,6 +97,17 @@ describe("layer rule check", () => {
     expect(run.stderr).toContain(`${file}:${lineOf(file, "#a1b2c3")}: raw colour "#a1b2c3"`);
   });
 
+  // #73: a string inside the interpolation holds CSS punctuation; it must not end the declaration or start an at-rule.
+  test("fails on a raw value after an interpolation whose string holds ; { } or @", () => {
+    const file = join(fixtures, "raw-interpolation-punctuation.ts");
+    const run = checkLayerRule(file);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`${file}:${lineOf(file, "#a1a1a1")}: raw colour "#a1a1a1"`);
+    expect(run.stderr).toContain(`${file}:${lineOf(file, "#b2b2b2")}: raw colour "#b2b2b2"`);
+    expect(run.stderr).toContain(`${file}:${lineOf(file, "#c3c3c3")}: raw colour "#c3c3c3"`);
+    expect(run.stderr).toContain(`${file}:${lineOf(file, "small")}: raw size "small"`);
+  });
+
   test("passes on roles, zero, keywords, percentages, a container's whole size (100cqw), unitless numbers, comments, role interpolations and media types", () => {
     const run = checkLayerRule(join(fixtures, "allowed.ts"));
     expect(run.stderr).toBe("");
@@ -106,7 +117,7 @@ describe("layer rule check", () => {
   test("reports every hit of a folder, one line each", () => {
     const run = checkLayerRule(fixtures);
     expect(run.exitCode).toBe(1);
-    expect(run.stderr.trim().split("\n")).toHaveLength(9 + 1);
+    expect(run.stderr.trim().split("\n")).toHaveLength(13 + 1);
   });
 
   test("fails on a path that does not exist", () => {

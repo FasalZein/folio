@@ -10,7 +10,9 @@
 // CSS are skipped. The code of an interpolation ${...} counts as no value: the
 // raw values it brings in come from the style (src/render.ts writes the role
 // variables and font faces this way). A string or template literal inside the
-// interpolation is read in its place, so ${"#fff"} is a hit.
+// interpolation is read in its place, so ${"#fff"} is a hit. In that copy, the
+// CSS punctuation ; { } @ counts as code too (#73): a string such as "x;" does
+// not end the declaration around it or start an at-rule.
 // The prelude of an at-rule (@media (max-width: 600px) {) is checked for raw
 // colours and sizes too.
 //
@@ -33,6 +35,8 @@ import { join } from "node:path";
 
 /** Stands in for interpolated code inside a template literal. */
 const MASK = "\u0001";
+/** CSS punctuation that ends a declaration or starts a block or an at-rule: in a literal inside an interpolation it is code. */
+const CSS_PUNCTUATION = /[;{}@]/g;
 
 /** A string or template literal: its text, the same length as its source span. */
 type Literal = { start: number; text: string };
@@ -92,7 +96,8 @@ function literals(src: string): Literal[] {
     const span = [...src.slice(j, end)].map((c): string => (c === "\n" ? "\n" : MASK));
     // Each literal inside spans its own source text, so it lands in place.
     for (const inner of found.slice(firstInner)) {
-      for (let k = 0; k < inner.text.length; k++) span[inner.start - j + k] = inner.text[k] ?? MASK;
+      const text = inner.text.replace(CSS_PUNCTUATION, MASK);
+      for (let k = 0; k < text.length; k++) span[inner.start - j + k] = text[k] ?? MASK;
     }
     return [span.join(""), end];
   }
