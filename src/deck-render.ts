@@ -113,7 +113,7 @@ const BENTO = '.slide-tile-grid [data-region="tiles"] > .stat-row:has(> .stat:nt
 // The tiles region fills its height: a card grid's rows share it, stat rows
 // share it, and a stat row of five tiles is the approved bento (the first
 // two rows high on 5 of 12 columns, the others 4, 3 / 3, 4). The rows keep
-// their equal shares, so each tile and card, and each row, clips its content:
+// their equal shares, so each tile and card, and each block, clips its content:
 // content taller than its share fails the overflow check (D22), named by its
 // component and region, and is never drawn under the next row.
 // The chart region is the chart block in two columns (D81).
@@ -124,7 +124,7 @@ const LAYOUT_CSS = `
 .slide-tile-grid [data-region="tiles"] { display: flex; flex-direction: column; gap: var(--grid-gutter); }
 .slide-tile-grid [data-region="tiles"] > * { flex: 1 1 0; min-height: 0; margin: 0; }
 .slide-tile-grid [data-region="tiles"] > .grid { grid-auto-rows: minmax(0, 1fr); }
-.slide-tile-grid [data-region="tiles"] > :is(.grid, .stat-row), .slide-tile-grid [data-region="tiles"] > :is(.grid, .stat-row) > * { overflow: hidden; }
+.slide-tile-grid [data-region="tiles"] > *, .slide-tile-grid [data-region="tiles"] > :is(.grid, .stat-row) > * { overflow: hidden; }
 ${BENTO} { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: var(--grid-gutter); }
 ${BENTO} > .stat { grid-row: auto; display: flex; flex-direction: column; padding: var(--space-6); }
 ${BENTO} > .stat > .stat-value { margin-top: auto; }

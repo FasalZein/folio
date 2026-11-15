@@ -183,6 +183,16 @@ describe("slide layouts", () => {
     }, BUILD_TIMEOUT_MS);
   }
 
+  // D22: any block in the tiles region, not only a stat row or a card grid, is clipped to its share and named by the overflow check (#37 review round 2).
+  test("a paragraph taller than its share of the tiles region fails the overflow check with the slide and its line; nothing is written", () => {
+    const source = fixtureSource("tile-overflow-paragraph");
+    const run = folio("build", source);
+    expect(run.exitCode).not.toBe(0);
+    const paragraph = readFileSync(join(fixtures, "tile-overflow-paragraph.md"), "utf8").split("\n").findIndex((line) => line.startsWith("Sentence number 1 ")) + 1;
+    expect(run.stderr).toMatch(new RegExp(`^folio: build check "overflow" failed: slide 1 at line ${lineOf("tile-overflow-paragraph", "::slide")}: .*line ${paragraph}.* is clipped by \\d+\\.\\d mm$`, "m"));
+    expect(existsSync(join(workDir, "tile-overflow-paragraph"))).toBe(false);
+  }, BUILD_TIMEOUT_MS);
+
   // D81: the chart region holds one bar chart, with an optional label above it; nothing else has a place in its two columns.
   test("a second bar chart in a chart region fails on its line; nothing is written", () => {
     const source = fixtureSource("chart-two-charts");
