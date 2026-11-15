@@ -202,6 +202,21 @@ describe("native bar chart on the chart slide (#45)", () => {
     expect(ser).toMatch(/<c:dLbl><c:idx val="2"\/><c:numFmt formatCode="0,000&quot; visits&quot;"/);
   });
 
+  // #80: the per-point labels once went into the chart through a replacement
+  // string, so a unit holding "$&" put the matched XML into a format code.
+  test('#80: a unit holding "$&" prints as written in every value label, the series\' and each point\'s own', () => {
+    const dir = join(workDir, "replacement-unit");
+    mkdirSync(dir);
+    copyFileSync(join(fixtures, "bar-chart/chart-slide-replacement-unit.md"), join(dir, "source.md"));
+    const run = Bun.spawnSync(["bun", cli, "build", join(dir, "source.md")], { stdout: "pipe", stderr: "pipe" });
+    if (run.exitCode !== 0) throw new Error(`the deck did not build:\n${run.stderr.toString()}`);
+    const parts = unzipSync(new Uint8Array(readFileSync(join(dir, "source", "source.pptx"))));
+    const labels = text(parts, chartPart({ parts } as Built)).match(/<c:dLbls>[\s\S]*?<\/c:dLbls>/)![0];
+    // "3" and "1" take the series format; "2.50" (index 1) has its own.
+    expect([...labels.matchAll(/<c:numFmt formatCode="([^"]*)"/g)].map(([, code]) => code)).toEqual(['0.00&quot;$&amp;&quot;', '0&quot;$&amp;&quot;']);
+    expect(labels).toMatch(/^<c:dLbls><c:dLbl><c:idx val="1"\/><c:numFmt formatCode="0.00&quot;\$&amp;&quot;" sourceLinked="0"\/>/);
+  }, BUILD_TIMEOUT_MS);
+
   test("the text parity check reads the chart: a changed value in the chart cache names the slide", async () => {
     const deck = built.worst!;
     const chart = chartPart(deck);

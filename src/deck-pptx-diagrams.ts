@@ -13,8 +13,9 @@ import { decisionTree, slideFlowDiagram } from "./components/decision-tree";
 import { regionsOf, type GridBox, type Region, type SlideLayoutName } from "./slide-layouts";
 import type { TypeRoleName } from "./roles";
 import { bodySizePt, lengthPt, type Style } from "./style";
-import { plainRuns, regionParagraphs, type Notice } from "./deck-pptx-text";
-import { cardOf, GRID_PER_PT, inches, lineWidthPt, NO_INSETS, paragraph, POINTS_PER_INCH, ROLE_COLOUR, roleType, titleLabelShapes, toInches, type Measure, type SlideContent, type TileContext } from "./deck-pptx-type";
+import { plainRuns, regionParagraphs } from "./deck-pptx-text";
+import { titleLabelShapes } from "./deck-pptx-label";
+import { cardOf, GRID_PER_PT, inches, lineWidthPt, NO_INSETS, paragraph, POINTS_PER_INCH, ROLE_COLOUR, roleType, toInches, type Measure, type Notice, type SlideContent, type TileContext } from "./deck-pptx-type";
 
 
 
@@ -144,6 +145,23 @@ function diagramGroupOf(block: Nodes, region: GridBox, ctx: TileContext): Diagra
 }
 
 /**
+ * #74: PowerPoint's Selection Pane, and pptx-ts's duplicate-name check, read
+ * each shape name once per slide, group children included, but a diagram
+ * names its shapes within itself (line-1, node-<id>). On a slide with two or
+ * more diagrams each group takes its place number on the slide, and its lines
+ * and shapes take the group's name before theirs. A slide with one diagram
+ * keeps the plain names.
+ */
+function slideUniqueNames(groups: readonly DiagramGroup[]): readonly DiagramGroup[] {
+  if (groups.length < 2) return groups;
+  return groups.map((group, i) => {
+    const name = `${group.name}-${i + 1}`;
+    const inGroup = <T extends { readonly name: string }>(shape: T): T => ({ ...shape, name: `${name}-${shape.name}` });
+    return { ...group, name, lines: group.lines.map(inGroup), shapes: group.shapes.map(inGroup) };
+  });
+}
+
+/**
  * #44: a slide of any other layout. A timeline or a decision tree is one
  * group of native shapes in its region (D66); the title's label on the
  * timeline layout is a native text shape, as on the tile grid; every other
@@ -171,6 +189,6 @@ export function regionSlide(slide: Slide, style: Style, theme: DeckTheme, measur
     // A region that holds text as well keeps its placeholder, drawn before the group.
     else if (native.length > 0) filledRegions.push(region.name);
   }
-  return { text, charts: [], shapes: { before, after: [], groups, filledRegions } };
+  return { text, charts: [], shapes: { before, after: [], groups: slideUniqueNames(groups), filledRegions } };
 }
 

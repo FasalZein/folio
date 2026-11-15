@@ -119,9 +119,12 @@ export function wrappedLineCount(text: string, fits: (line: string) => boolean):
   return text.split("\n").reduce((sum, segment) => sum + segmentLines(segment, fits), 0);
 }
 
+/** A font file as opentype.js reads it. Throws when opentype.js cannot read it. */
+export const readFont = (fontFile: Uint8Array): Font => parse(fontFile.buffer.slice(fontFile.byteOffset, fontFile.byteOffset + fontFile.byteLength) as ArrayBuffer);
+
 /** A measure of one line of text in a font file, in points, as the prediction measures it (#45: the native chart's label room). */
 export function textWidthMeasure(fontFile: Uint8Array): (text: string, sizePt: number) => number {
-  const shaper = new FontShaper(parse(fontFile.buffer.slice(fontFile.byteOffset, fontFile.byteOffset + fontFile.byteLength) as ArrayBuffer));
+  const shaper = new FontShaper(readFont(fontFile));
   return (text, sizePt) => shaper.widthPt(text, sizePt, 0);
 }
 
@@ -133,7 +136,7 @@ export async function predictLines(boxes: readonly TextBox[]): Promise<TextBoxLi
     if (shaper === undefined) {
       const bytes = box.fontFile;
       try {
-        shaper = new FontShaper(parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer));
+        shaper = new FontShaper(readFont(bytes));
       } catch {
         throw new FolioError(`slide ${box.slide}: region "${box.region}": its line count cannot be measured with the font file of "${box.family}"`);
       }
