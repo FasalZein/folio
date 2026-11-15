@@ -1,7 +1,7 @@
 // T1: the command is the test seam. Each test runs `folio build` as a
 // subprocess on a fixture source and inspects only the outputs.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractText, getDocumentProxy, getResolvedPDFJS } from "unpdf";
@@ -311,3 +311,48 @@ describe("folio build", () => {
     expect(existsSync(join(workDir, "no-such-source"))).toBe(false);
   });
 });
+
+// #77 (batch review D, P1): the output folder is named after the source (D59).
+// A source named ..md or ...md gives the name "." or "..", which is the
+// source's own folder or its parent; the build must refuse it before it
+// renders or writes anything, or the output swap of #50 deletes that folder.
+// Each case runs in its own fresh temporary folder that holds only proj/, so a
+// build that ignores the guard can delete nothing outside that folder.
+describe("a source whose name gives no output folder beside it", () => {
+  const cases = [
+    { file: "..md", name: ".", where: ["proj"] },
+    // The source sits one folder down, so its parent folder is proj/.
+    { file: "...md", name: "..", where: ["proj", "child"] },
+  ];
+  for (const { file, name, where } of cases) {
+    test(
+      `${file}: the build exits 1 with a located error, and the source, a sibling file and the parent folder stay`,
+      () => {
+        const outer = mkdtempSync(join(tmpdir(), "folio-dot-name-"));
+        try {
+          const proj = join(outer, "proj");
+          const sourceDir = join(outer, ...where);
+          mkdirSync(sourceDir, { recursive: true });
+          writeFileSync(join(proj, "user-notes.txt"), "my notes");
+          const source = join(sourceDir, file);
+          copyFileSync(join(fixtures, "plain.md"), source);
+          const text = readFileSync(source, "utf8");
+          const before = readdirSync(proj, { recursive: true }).sort();
+
+          const run = folio("build", source);
+
+          expect(run.stderr).toBe(`folio: ${source}: the file name gives no output folder beside the source (D59): without its extension it is "${name}"; rename the source\n`);
+          expect(run.exitCode).toBe(1);
+          expect(readFileSync(source, "utf8")).toBe(text);
+          expect(readFileSync(join(proj, "user-notes.txt"), "utf8")).toBe("my notes");
+          expect(readdirSync(proj, { recursive: true }).sort()).toEqual(before);
+          expect(readdirSync(outer)).toEqual(["proj"]);
+        } finally {
+          rmSync(outer, { recursive: true, force: true });
+        }
+      },
+      BUILD_TIMEOUT_MS,
+    );
+  }
+});
+

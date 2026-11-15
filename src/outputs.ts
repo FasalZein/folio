@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { checkPdf, type PowerPointOutput } from "./build-checks";
 import type { DocumentType } from "./document-types";
 import { FolioError } from "./errors";
@@ -8,6 +8,33 @@ import { measureLayout } from "./fixed-pages";
 import { writePageImages } from "./page-images";
 import { printPdf } from "./print";
 import type { Style } from "./style";
+
+declare const checkedPlace: unique symbol;
+
+/**
+ * The output folder of a source and the name its output files share (D59).
+ * Only outputPlace makes one, so every output folder that writeOutputs
+ * replaces has passed its check (#77).
+ */
+export type OutputPlace = { readonly dir: string; readonly name: string; readonly [checkedPlace]: true };
+
+/**
+ * The output folder of a source: a folder beside it, named after the source
+ * without its extension (D59). A name that is not a plain folder name (..md
+ * gives ".", ...md gives "..") would make the output folder the source's own
+ * folder or its parent, which replaceOutputFolder would replace whole and so
+ * delete; such a source fails here, before anything is rendered or written.
+ * source is the absolute path; sourcePath, as given, locates the error.
+ */
+export function outputPlace(source: string, sourcePath: string): OutputPlace {
+  const name = basename(source, extname(source));
+  const dir = join(dirname(source), name);
+  // join resolves "." and "..", so a name that is not a plain folder name moves dir out of the source folder.
+  if (dirname(dir) !== dirname(source) || basename(dir) !== name) {
+    throw new FolioError(`${sourcePath}: the file name gives no output folder beside the source (D59): without its extension it is "${name}"; rename the source`);
+  }
+  return { dir, name } as OutputPlace;
+}
 
 /**
  * Prints the page, runs the build checks (T3) and writes the page images, all
@@ -20,7 +47,8 @@ import type { Style } from "./style";
  * A deck also has its PowerPoint file (pptx), written beside the PDF.
  * Returns the PDF path in the output folder. file is the source path, for build check problems.
  */
-export async function writeOutputs(html: string, outputDir: string, name: string, type: DocumentType, style: Style, pptx: PowerPointOutput | undefined, file: string): Promise<string> {
+export async function writeOutputs(html: string, place: OutputPlace, type: DocumentType, style: Style, pptx: PowerPointOutput | undefined, file: string): Promise<string> {
+  const { dir: outputDir, name } = place;
   const stage = mkdtempSync(join(tmpdir(), "folio-build-"));
   try {
     const stagedPdf = join(stage, `${name}.pdf`);
