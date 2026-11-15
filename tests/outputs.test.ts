@@ -129,6 +129,59 @@ test("an old folder that cannot be removed after the swap leaves the new outputs
   expect(readdirSync(sourceDir).sort()).toEqual(["report", "report.md"]);
 });
 
+test("an old folder left aside that cannot be removed fails the build with a folio error and leaves the outputs as they were", () => {
+  // A stopped build left the old folder aside, and the user made a folder in it read-only.
+  const aside = join(sourceDir, ".report.folio-old");
+  const locked = join(aside, "locked");
+  mkdirSync(locked, { recursive: true });
+  writeFileSync(join(locked, "kept.txt"), "kept");
+  chmodSync(locked, 0o555);
+  let error: unknown;
+  try {
+    replaceOutputFolder(outputDir, [{ name: "report.pdf", from: join(stage, "report.pdf") }]);
+  } catch (caught) {
+    error = caught;
+  } finally {
+    chmodSync(locked, 0o755);
+  }
+  expect(error).toBeInstanceOf(FolioError);
+  expect((error as Error).message).toEndWith("; the outputs of the earlier build are unchanged");
+  expect(contents(outputDir)).toEqual(OLD);
+});
+
+test("a first build, with no output folder yet, makes the output folder with only the new files", () => {
+  rmSync(outputDir, { recursive: true });
+  replaceOutputFolder(outputDir, [{ name: "report.pdf", from: join(stage, "report.pdf") }]);
+  expect(contents(outputDir)).toEqual({ "report.pdf": "new report.pdf" });
+  expect(readdirSync(sourceDir).sort()).toEqual(["report", "report.md"]);
+});
+
+test("a file at the output folder name is refused and left as it was, with no work folder made", () => {
+  rmSync(outputDir, { recursive: true });
+  writeFileSync(outputDir, "a file the user made");
+  let error: unknown;
+  try {
+    replaceOutputFolder(outputDir, [{ name: "report.pdf", from: join(stage, "report.pdf") }]);
+  } catch (caught) {
+    error = caught;
+  }
+  expect(error).toBeInstanceOf(FolioError);
+  expect((error as Error).message).toBe(`could not write the output folder ${outputDir}: it is a file or a link, not a folder; move it or rename the source`);
+  expect(readFileSync(outputDir, "utf8")).toBe("a file the user made");
+  expect(readdirSync(sourceDir).sort()).toEqual(["report", "report.md"]);
+});
+
+test("a failed build after one that stopped during the swap puts the old outputs back in the output folder", () => {
+  // Stopped after the old output folder was moved aside, before the new one moved in.
+  const aside = join(sourceDir, ".report.folio-old");
+  rmSync(outputDir, { recursive: true });
+  mkdirSync(aside);
+  writeFileSync(join(aside, "report.pdf"), "old pdf");
+  expect(() => replaceOutputFolder(outputDir, [{ name: "report.pdf", from: join(stage, "missing.pdf") }])).toThrow(FolioError);
+  expect(contents(outputDir)).toEqual({ "report.pdf": "old pdf" });
+  expect(readdirSync(sourceDir).sort()).toEqual(["report", "report.md"]);
+});
+
 test("a build after one that stopped during the swap holds only its own files and leaves no work folder of the stopped build", () => {
   // A build stopped after it moved the old output folder aside and before it
   // moved the new one in: no output folder, and both work folders are left.

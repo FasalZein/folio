@@ -1,5 +1,6 @@
 import type { Nodes } from "mdast";
 import type { LocatedProblem } from "./check";
+import { card } from "./card";
 import { defineComponent, type ComponentNode } from "./definition";
 
 // Ticket #28: the bento grid of the Gulf design note. Cards (and later
@@ -78,12 +79,12 @@ function checkCards(gridNode: ComponentNode, file: string): LocatedProblem[] {
   const problems: LocatedProblem[] = [];
   let panels = 0;
   for (const child of gridNode.content.body) {
-    if (child.type !== "folioComponent" || child.name !== "card") continue;
+    if (child.type !== "folioComponent" || child.name !== card.name) continue;
     const line = child.position?.start.line ?? 1;
     const span = Number(child.content.fields.span ?? "1");
-    if (span > columns) problems.push({ file, line, component: "card", field: "span", reason: `span ${span} is wider than the grid (columns: ${columns})` });
+    if (span > columns) problems.push({ file, line, component: card.name, field: "span", reason: `span ${span} is wider than the grid (columns: ${columns})` });
     if (child.content.fields.fill === "panel" && ++panels > 1) {
-      problems.push({ file, line, component: "card", field: "fill", reason: "a second panel card in one grid (the style allows one panel card per page)" });
+      problems.push({ file, line, component: card.name, field: "fill", reason: "a second panel card in one grid (the style allows one panel card per page)" });
     }
   }
   return problems;

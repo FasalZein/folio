@@ -1,3 +1,4 @@
+import { CONTRAST_MARK_ATTRIBUTE } from "../contrast";
 import { defineComponent } from "./definition";
 
 // Ticket #11 proves the named block form, not the look: a small fixed set of
@@ -20,7 +21,7 @@ export const callout = defineComponent({
         type: "element",
         tagName: "aside",
         // The border colour alone tells a note from a warning: a mark that carries meaning (T3, src/contrast.ts).
-        properties: { className: ["callout", `callout-${content.fields.type}`], dataContrastMark: "border-left-color" },
+        properties: { className: ["callout", `callout-${content.fields.type}`], [CONTRAST_MARK_ATTRIBUTE]: "border-left-color" },
         children: markdown(content.body),
       }),
       css: {

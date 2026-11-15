@@ -1,6 +1,5 @@
 import type { Element, ElementContent } from "hast";
-import type { RoleName } from "./roles";
-import type { TypeRoleName } from "./slide-layouts";
+import type { RoleName, TypeRoleName } from "./roles";
 
 // D66: folio draws every diagram from diagram data: nodes and labels on a
 // grid, each naming the roles it is drawn with. Each renderer (HTML now,
@@ -75,9 +74,11 @@ const REGION_PILL_HEIGHT = `((var(--region-height) - 2 * var(--space-6) - var(--
  * The floor of a pill's text size in a region that is too short, as a share
  * of the label role. Chrome ignores a negative font size, and text at 0 px
  * leaves the PDF, so the text keeps a size that the diagram text check
- * reports, and the text parity check still finds it.
+ * reports, and the text parity check still finds it. The nested arcs' rows
+ * (src/components/nested-arcs.ts) and the PowerPoint pills
+ * (src/diagram-boxes.ts) keep the same floor.
  */
-const TOO_SMALL_TEXT_SHARE = 0.5;
+export const TOO_SMALL_TEXT_SHARE = 0.5;
 
 /**
  * The one card of every drawn diagram (DESIGN.md "Diagram rules"; the

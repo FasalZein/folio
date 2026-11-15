@@ -1,4 +1,4 @@
-import type { RoleName } from "./roles";
+import type { TypeRoleName } from "./roles";
 
 // D13: a slide is a 1920 by 1080 stage with named regions per layout. D11,
 // D12: this module is plain data, apart from any renderer, so that the HTML
@@ -17,9 +17,6 @@ export const STAGE = { width: 1920, height: 1080 } as const;
 
 /** A box on the slide grid, in grid units from the top left corner. */
 export type GridBox = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-
-/** The roles whose value is a type (src/roles.ts). On a slide each is scaled by the slide type scale (D73). */
-export type TypeRoleName = Extract<RoleName, "display" | "title" | "heading" | "body" | "label" | "number">;
 
 /**
  * One region of a layout: its type role, its box on the grid, and whether a

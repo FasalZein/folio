@@ -1,7 +1,8 @@
 import type { Element, ElementContent } from "hast";
-import { MARK, takeawayParts, takeawayText, withUnit } from "../chart";
-import { DIAGRAM_CSS } from "../diagram";
+import { marksOutsideTakeaway, takeawayElement, takeawayText, withUnit } from "../chart-text";
+import { DIAGRAM_CSS, TOO_SMALL_TEXT_SHARE } from "../diagram";
 import { defineComponent, type FieldProblem, type FieldValues, type WrittenNumber } from "./definition";
+import { mark } from "./mark";
 
 // Ticket #33: nested arcs, a grid diagram (D36, D66). A fenced data block
 // gives the arcs, outermost first, each a label and a value by number or data
@@ -80,15 +81,10 @@ const SCHEMA = {
 
 type NestedArcsFields = FieldValues<typeof SCHEMA>;
 
-// The layer rule check reads every string as CSS, and "mark" is a CSS colour name: the reason writes it through this constant (AGENTS.md).
-const MARK_NAME = "mark";
-
 /** D17, D74, D77, D83: marks only in the takeaway; at most four arcs; each value 0 to 100; an inner value not over the one around it; exactly one takeaway arc. */
 function checkArcs(fields: NestedArcsFields): FieldProblem[] {
   const texts: { path: FieldProblem["path"]; text: string | undefined }[] = [{ path: ["unit"], text: fields.unit }, ...fields.arcs.map((arc, i) => ({ path: ["arcs", i, "label"] as FieldProblem["path"], text: arc.label }))];
-  const problems: FieldProblem[] = texts
-    .filter(({ text }) => text !== undefined && new RegExp(MARK.source).test(text))
-    .map(({ path }) => ({ path, reason: `a :${MARK_NAME} is allowed only in the takeaway, where it draws its second part in the muted colour; write these words without it` }));
+  const problems: FieldProblem[] = marksOutsideTakeaway(texts, "draws its second part in the muted colour");
   if (fields.arcs.length > MAX_ARCS) problems.push({ path: ["arcs", MAX_ARCS], reason: `the nested arcs hold at most ${MAX_ARCS} arcs, and this one has ${fields.arcs.length}` });
   let takeaway: number | undefined;
   fields.arcs.forEach((arc, i) => {
@@ -104,7 +100,7 @@ function checkArcs(fields: NestedArcsFields): FieldProblem[] {
   return problems;
 }
 
-/** A value as it prints: as written, then the unit, spaced as the bar chart's (D84, src/chart.ts withUnit). */
+/** A value as it prints: as written, then the unit, spaced as the bar chart's (D84, src/chart-text.ts withUnit). */
 const valueText = (value: WrittenNumber, unit: string | undefined) => withUnit(value.written, unit);
 
 /** The text in the order the HTML prints it: each arc's label and value, outermost first, then the takeaway. The PowerPoint plain-text copy prints it. */
@@ -144,12 +140,8 @@ function renderNestedArcs(fields: NestedArcsFields): Element {
     "nested-arcs-names",
     fields.arcs.map((arc) => element("p", "nested-arcs-name", [text(`${arc.label} `), element("span", "nested-arcs-value", [text(valueText(arc.value, fields.unit))])])),
   );
-  // D77: the takeaway's marked words are its grey part, as in the bar chart and the ranked bar list (src/chart.ts takeawayParts; the mark component styles .mark).
-  const takeaway = element(
-    "p",
-    "nested-arcs-takeaway",
-    takeawayParts(fields.takeaway).map(({ text: words, marked }) => (marked ? element("span", "mark", [text(words)]) : text(words))),
-  );
+  // D77: the takeaway's marked words are its grey part, as in the bar chart and the ranked bar list (src/chart-text.ts; the mark component styles .mark).
+  const takeaway = takeawayElement("nested-arcs-takeaway", fields.takeaway);
   const root = element("figure", "diagram nested-arcs", [element("div", "nested-arcs-shape", [names, rings]), takeaway]);
   // The rows follow the rings (D84): each row is one ring step high and centred on the top of its ring.
   const rowStyle = `--ring-row: ${step / BOX}; --ring-top: ${(CENTRE - radii[0]! - step / 2) / BOX};`;
@@ -157,12 +149,9 @@ function renderNestedArcs(fields: NestedArcsFields): Element {
   return { ...root, properties: { ...root.properties, style: rowStyle, dataDiagram: "" } };
 }
 
-/**
- * The floor of the row text in a region that is too short, as a share of the
- * label role (as the timeline's, src/diagram.ts): text at 0 px would leave
- * the PDF, so it keeps a size that the diagram text check reports.
- */
-const TOO_SMALL_TEXT_SHARE = 0.5;
+// The row text in a region that is too short keeps the floor of the timeline's
+// pill text (src/diagram.ts TOO_SMALL_TEXT_SHARE): text at 0 px would leave
+// the PDF, so it keeps a size that the diagram text check reports.
 
 /**
  * The line height of a name row. A row is one line of text in a box of a
@@ -204,7 +193,7 @@ const NESTED_ARCS_CSS = `
 
 export const nestedArcs = defineComponent({
   name: "nested-arcs",
-  purpose: `Shows up to four percents as arcs one inside the other, each with its label and value, and a takeaway sentence under them (its second part may be marked with :${MARK_NAME}[words]).`,
+  purpose: `Shows up to four percents as arcs one inside the other, each with its label and value, and a takeaway sentence under them (its second part may be marked with :${mark.name}[words]).`,
   form: "fenced",
   example: {
     fields: {
@@ -220,7 +209,7 @@ export const nestedArcs = defineComponent({
   schema: SCHEMA,
   variants: ["plain"],
   variantHelp: {
-    plain: `at most ${MAX_ARCS} arcs, outermost first; each value is a percent of a full ring (0 to 100) and no greater than the value of the arc around it; each arc starts at 12 o'clock and runs clockwise; the unit prints after each value, after a space when it starts with a letter ("21 min"), tight when it starts with a symbol ("86%"); four arcs take a thinner stroke so they fit the circle of three; the arc with takeaway true (exactly one) takes the panel colour, the others the tile colour; labels and values sit in rows to the left of the rings, the takeaway sentence under them, its :${MARK_NAME}[words] drawn as its second part in the muted colour`,
+    plain: `at most ${MAX_ARCS} arcs, outermost first; each value is a percent of a full ring (0 to 100) and no greater than the value of the arc around it; each arc starts at 12 o'clock and runs clockwise; the unit prints after each value, after a space when it starts with a letter ("21 min"), tight when it starts with a symbol ("86%"); four arcs take a thinner stroke so they fit the circle of three; the arc with takeaway true (exactly one) takes the panel colour, the others the tile colour; labels and values sit in rows to the left of the rings, the takeaway sentence under them, its :${mark.name}[words] drawn as its second part in the muted colour`,
   },
   check: checkArcs,
   // Until native PowerPoint arcs (DESIGN.md: the "arc" preset shape), plain lines.
