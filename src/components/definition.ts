@@ -1,5 +1,6 @@
 import type { Element, ElementContent } from "hast";
 import type { BlockContent, DefinitionContent, Node } from "mdast";
+import type { SpaceRoleName } from "../roles";
 
 // D10: a component is a definition: a name, a schema for its content, its
 // allowed variants, and one renderer per output. D11 adds a PowerPoint renderer
@@ -174,7 +175,7 @@ export function defineComponent<const S extends Schema, const V extends string>(
  * sizes (the body role size times the slide type scale), so a drawing can be
  * laid out to fill it with its text at the role sizes.
  */
-export type PlaceBox = { readonly width: number; readonly height: number; /** One rem in slide body sizes: spacing steps stay in rem on a deck (D73). */ readonly rem: number; /** The body role's line height, in body sizes. */ readonly lineHeight: number };
+export type PlaceBox = { readonly width: number; readonly height: number; /** Each spacing step in slide body sizes: spacing steps stay in rem on a deck (D73). */ readonly space: Readonly<Record<SpaceRoleName, number>>; /** The body role's line height, in body sizes. */ readonly lineHeight: number };
 
 /**
  * Where a slide places a component (src/deck-render.ts sets it on every slide
