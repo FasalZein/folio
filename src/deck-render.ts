@@ -70,14 +70,13 @@ function slideTypeVariables(style: Style): string {
 
 // The slide fills the page; the regions sit on it, and each clips its content
 // so that the overflow build check names the region that is too full.
-// PowerPoint never breaks a line at a soft hyphen (#61), so Chrome does not either.
 // D73: rem keeps the print body size, so spacing steps, radius and line
 // weight given in rem do not scale with the type.
 const DECK_CSS = `
 html { font-size: calc(var(--body-size) / var(--slide-type-scale)); }
 .slide { position: relative; box-sizing: border-box; overflow: visible; background: var(--paper); }
 .slide + .slide { break-before: page; }
-.region { position: absolute; overflow: hidden; hyphens: none; }
+.region { position: absolute; overflow: hidden; }
 .region > :last-child { margin-bottom: 0; }
 ${REGION_ROLES.map((role) => `.region-${role}, .region-${role} h1, .region-${role} h2, .region-${role} h3 { ${typeRole(role)} }`).join("\n")}
 `;

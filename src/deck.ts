@@ -58,6 +58,8 @@ type SlideOf<L extends SlideLayoutName> = {
 /** One checked slide. */
 export type Slide = { [L in SlideLayoutName]: SlideOf<L> }[SlideLayoutName];
 
+const SOFT_HYPHEN = "\u00ad";
+
 /** A checked deck: plain data that every renderer reads (D12). */
 export type Deck = { slides: Slide[] };
 
@@ -82,6 +84,10 @@ const lineOf = (node: RootContent) => node.position?.start.line ?? 1;
  * SourceCheckError with every problem, each on its source line.
  */
 export function parseDeck(markdown: string, file: string, data: DataFile | undefined): Deck {
+  // D87: PowerPoint breaks a line at a soft hyphen (U+00AD) and draws a hyphen
+  // there, where Chrome may not; so a deck drops every soft hyphen, and neither
+  // the slides nor the PowerPoint file break there. Line numbers stay the same.
+  markdown = markdown.replaceAll(SOFT_HYPHEN, "");
   const tree = parseMarkdown(markdown);
   const rawHtml = findRawHtml(tree, file);
   // Images and link addresses anywhere in the deck, slide regions included.

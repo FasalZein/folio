@@ -16,9 +16,9 @@ import { FolioError } from "./errors";
 // - ligatures: PowerPoint joins the font's standard ligatures (fi, fl, ff, ffi,
 //   ffl), as Chrome does, so the prediction measures the ligature glyphs; with
 //   letter spacing Chrome joins none, so neither does the prediction;
-// - soft hyphen (U+00AD): PowerPoint draws it at zero width and never breaks a
-//   line there; the slide CSS turns soft hyphen breaks off in Chrome
-//   (src/deck-render.ts), so the prediction drops it;
+// - soft hyphen (U+00AD): PowerPoint breaks a long word there and draws a
+//   hyphen; a deck source drops every soft hyphen (D87, parseDeck in
+//   src/deck.ts), so no slide text the prediction sees holds one;
 // - tracking: PowerPoint adds the letter spacing (spc) after every character.
 
 /** One text box of a slide, as the PowerPoint file holds it. */
@@ -40,7 +40,6 @@ export type TextBox = {
 /** The predicted line count of one text box. */
 export type TextBoxLines = { slide: number; region: string; lines: number };
 
-const SOFT_HYPHEN = /\u00ad/g;
 /** A line breaks only at a space; a no-break space (U+00A0) holds its words together. */
 const BREAKABLE_SPACE = " ";
 /** The OpenType script and language whose standard ligatures (liga) apply to Latin text. */
@@ -126,7 +125,7 @@ export async function predictLines(boxes: readonly TextBox[]): Promise<TextBoxLi
     const width = shaper;
     const fits = (line: string) => width.widthPt(line, box.sizePt, box.charSpacingPt) <= box.widthPt;
     // A hard break ("\n") ends a line inside a paragraph.
-    const lines = box.paragraphs.flatMap((p) => p.replace(SOFT_HYPHEN, "").split("\n")).reduce((sum, segment) => sum + segmentLines(segment, fits), 0);
+    const lines = box.paragraphs.flatMap((p) => p.split("\n")).reduce((sum, segment) => sum + segmentLines(segment, fits), 0);
     return { slide: box.slide, region: box.region, lines };
   });
 }

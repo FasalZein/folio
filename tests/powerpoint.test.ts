@@ -609,10 +609,49 @@ describe("deck inputs the PowerPoint checks must pass", () => {
           return region === "statement" ? y < 670 / 1080 : y > 670 / 1080;
         });
         chromeLines.push({ slide, region, lines: new Set(inRegion.map((item) => Math.round(item.transform[5]!))).size });
-        // Chrome does not break at a soft hyphen, as PowerPoint does not: no printed hyphen.
+        // D87: the deck drops the soft hyphens, so neither Chrome nor PowerPoint breaks there: no printed hyphen.
         if (slide === 4) expect(inRegion.map((item) => item.str).join("")).not.toMatch(/[-\u2010]/);
       }
       expect(chromeLines).toEqual(powerpointLines);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "D87: a soft hyphen in a long word at a slide line end is dropped: no U+00AD in the PowerPoint text, Chrome moves the whole word, and the text fit check passes",
+    async () => {
+      // Line 2 is nearly full: a break at a soft hyphen (as PowerPoint 16.115 makes
+      // one) would give 2 lines, the whole word moved gives 3 (#61 review).
+      const shy = "\u00ad";
+      const body = `the north lantern burned every night of the quarter while the keeper kept watch over the harbour and the harbour${shy}master${shy}ship${shy}wright${shy}ings at dawn and at dusk in every season of the year when the boats came home late with the catch of the.`;
+      const run = buildDeck("shy-line-end", statementSlide("A soft hyphen at a line end.", body));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const pkg = readPackage(join(run.out, "source.pptx"));
+      expect(pkg["ppt/slides/slide1.xml"]!).not.toContain(shy);
+      expect(regionText(pkg, 1, "body")).toEqual([body.replaceAll(shy, "")]);
+      const page = await (await getDocumentProxy(new Uint8Array(readFileSync(join(run.out, "source.pdf"))))).getPage(1);
+      const text = (await page.getTextContent()).items.map((item) => ("str" in item ? item.str : "")).join("");
+      expect(text).toContain("harbourmastershipwrightings");
+      expect(text).not.toMatch(/[-\u2010\u00ad]/);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "D87: a report page keeps its soft hyphens: a word longer than the line breaks at one, with a printed hyphen",
+    async () => {
+      const dir = join(workDir, "report-shy");
+      mkdirSync(dir, { recursive: true });
+      const source = join(dir, "source.md");
+      // One word of 30 parts, each joined by a soft hyphen: wider than the text column.
+      const word = Array.from({ length: 30 }, () => "harbour").join("\u00ad");
+      writeFileSync(source, readFileSync(reportSource, "utf8").replace("This invented review follows", `${word} This invented review follows`));
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(0);
+      const page = await (await getDocumentProxy(new Uint8Array(readFileSync(join(dir, "source", "source.pdf"))))).getPage(1);
+      const text = (await page.getTextContent()).items.map((item) => ("str" in item ? item.str : "")).join("");
+      expect(text).toMatch(/harbour[-\u2010]/);
     },
     BUILD_TIMEOUT_MS,
   );

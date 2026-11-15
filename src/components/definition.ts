@@ -105,8 +105,10 @@ export type HtmlRenderer<S extends Schema, V extends string> = {
    * it names roles only (the CSS variables made from src/roles.ts), never a
    * raw colour, font family or size. NoInfer: the variants list alone sets
    * the variant names, so every variant needs an entry and no other is allowed.
+   * An entry may be a list of CSS blocks: a block shared by components (the
+   * diagram card, src/diagram.ts DIAGRAM_CSS) is written once per page.
    */
-  css: { readonly [K in NoInfer<V>]: string };
+  css: { readonly [K in NoInfer<V>]: string | readonly string[] };
 };
 
 /**
@@ -141,6 +143,13 @@ export type ComponentDefinition<S extends Schema, V extends string = string> = F
    * the field at fault by its path, so the source form can give its line.
    */
   check?: (fields: NoInfer<FieldValues<S>>) => readonly FieldProblem[];
+  /**
+   * The PowerPoint plain-text copy of a fenced component (src/deck-pptx.ts),
+   * until it is drawn natively: its text in the order its HTML drawing
+   * prints it, so the text parity check (T4) holds. Without it, the copy is
+   * the field values.
+   */
+  plainText?: (fields: NoInfer<FieldValues<S>>) => string[];
 };
 
 /** A problem that a component's own check finds in checked fields. */

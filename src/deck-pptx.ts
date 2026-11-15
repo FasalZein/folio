@@ -4,11 +4,7 @@ import { readFileSync } from "node:fs";
 import { FIXED_COLOUR_ROLES, type DeckTheme, type DeckWriter, type EmbeddedFont, type LayoutSpec, type SlideParagraph, type TextPlaceholder, type TextRun, type ThemeFont } from "./deck-writer";
 import { FolioError } from "./errors";
 import { embeddingForbidden } from "./font-file";
-import { barChartData } from "./components/bar-chart";
-import { rankedBarListTexts } from "./components/ranked-bar-list";
-import { timelineDiagram } from "./components/timeline";
-import { barChartTexts } from "./chart";
-import { diagramTexts } from "./diagram";
+import { COMPONENTS } from "./components";
 import { createPptxTsWriter } from "./pptx-ts-writer";
 import { predictLines, type TextBox, type TextBoxLines } from "./text-fit";
 import { regionsOf, STAGE, type GridBox, type Region, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
@@ -266,13 +262,8 @@ function blockParagraphs(node: Nodes, variants: ComponentVariants): string[] {
     case "folioComponent":
       if (node.content.body.length > 0) return node.content.body.flatMap(inner);
       if (node.name === "stat-row") return statRowLines((node.content.fields as { items: StatItem[] }).items, variants.get(node.name));
-      // A diagram's text in the reading order that its HTML drawing prints (D66): until native diagrams, plain lines.
-      if (node.name === "timeline") return diagramTexts(timelineDiagram(node.content.fields as Parameters<typeof timelineDiagram>[0])).map((text) => text.text);
-      // A chart's text in the order its HTML drawing prints (src/chart.ts): until native charts (#45), plain lines.
-      if (node.name === "bar-chart") return barChartTexts(barChartData(node.content.fields as Parameters<typeof barChartData>[0]));
-      // A ranked bar list's text in the order its HTML drawing prints (src/components/ranked-bar-list.ts): until native charts (#45), plain lines.
-      if (node.name === "ranked-bar-list") return rankedBarListTexts(node.content.fields as Parameters<typeof rankedBarListTexts>[0]);
-      return fieldLines(node.content.fields);
+      // A diagram or chart has its own plain-text copy in its component file (the plainText hook, src/components/definition.ts).
+      return COMPONENTS.get(node.name)?.plainText?.(node.content.fields) ?? fieldLines(node.content.fields);
     case "table":
       return node.children.map((row) => row.children.map(inlineText).join(" "));
     // The HTML prints an ordered list's item numbers, so the plain text keeps them.

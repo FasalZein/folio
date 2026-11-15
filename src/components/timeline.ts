@@ -1,4 +1,4 @@
-import { DIAGRAM_CSS, renderDiagramHtml, type DiagramLabel, type DiagramNode, type GridDiagram } from "../diagram";
+import { DIAGRAM_CSS, diagramTexts, GRID_DIAGRAM_CSS, renderDiagramHtml, type DiagramLabel, type DiagramNode, type GridDiagram } from "../diagram";
 import { defineComponent, type FieldProblem, type FieldValues } from "./definition";
 
 // Ticket #32: the timeline, the first grid diagram (D36, D67). Phases sit as
@@ -46,7 +46,7 @@ function checkPhases(fields: TimelineFields): FieldProblem[] {
  * of the quarter of the first start to the end of the quarter of the last end,
  * a quarter label at each quarter, and one pill per phase in its own row. The
  * labels add the year when the phases cross a year. The approved timeline
- * slide (D74) draws no grid lines, so the timeline has none.
+ * slide (D74) draws no grid lines.
  */
 export function timelineDiagram(fields: TimelineFields): GridDiagram {
   const starts = fields.phases.map((phase) => monthIndex(phase.start));
@@ -72,7 +72,7 @@ export function timelineDiagram(fields: TimelineFields): GridDiagram {
     text: { text: phase.name, role: "body", colour: phase.current === true ? "panel-ink" : "ink" },
     notes: (phase.items ?? []).map((item) => ({ text: item, role: "label", colour: "muted" })),
   }));
-  return { columns, rows, headRows: 1, lines: [], labels, nodes };
+  return { columns, rows, headRows: 1, labels, nodes };
 }
 
 export const timeline = defineComponent({
@@ -94,10 +94,12 @@ export const timeline = defineComponent({
     plain: "one pill per phase in its own row on month columns; start and end are months written YYYY-MM, the end month included; current true draws that phase in the panel colour (at most one); items are text lines under the phase",
   },
   check: checkPhases,
+  // A diagram's text in the reading order that its HTML drawing prints (D66): until native diagrams, plain lines.
+  plainText: (fields) => diagramTexts(timelineDiagram(fields)).map((text) => text.text),
   renderers: {
     html: {
       render: (content) => renderDiagramHtml(timelineDiagram(content.fields), "timeline"),
-      css: { plain: DIAGRAM_CSS },
+      css: { plain: [DIAGRAM_CSS, GRID_DIAGRAM_CSS] },
     },
   },
 });

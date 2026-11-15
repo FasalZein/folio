@@ -2,8 +2,8 @@ import type { Element, ElementContent } from "hast";
 import type { RoleName } from "./roles";
 import type { TypeRoleName } from "./slide-layouts";
 
-// D66: folio draws every diagram from diagram data: nodes, lines and labels
-// on a grid, each naming the roles it is drawn with. Each renderer (HTML now,
+// D66: folio draws every diagram from diagram data: nodes and labels on a
+// grid, each naming the roles it is drawn with. Each renderer (HTML now,
 // PowerPoint later, D11) draws from this data and from nothing else, so the
 // renderers cannot disagree on what a diagram holds. Ticket #32 (the
 // timeline) is the first grid diagram (D67); later diagrams (#33, #34) extend
@@ -31,13 +31,6 @@ export type DiagramNode = { readonly shape: "pill"; readonly cell: Cell; readonl
 export type DiagramLabel = { readonly cell: Cell; readonly text: DiagramText };
 
 /**
- * A line along a grid line: the vertical line before column `column` (the
- * last one is columns + 1), from the top of row `fromRow` to the bottom of
- * row `toRow`. Every line is drawn at the line weight role (D66).
- */
-export type DiagramLine = { readonly column: number; readonly fromRow: number; readonly toRow: number; readonly colour: ColourRole };
-
-/**
  * A grid diagram (D67). Rows 1 to headRows take the height of their content;
  * the other rows share the rest of the region's height equally (DESIGN.md:
  * "Rows share the height equally").
@@ -46,7 +39,6 @@ export type GridDiagram = {
   readonly columns: number;
   readonly rows: number;
   readonly headRows: number;
-  readonly lines: readonly DiagramLine[];
   readonly labels: readonly DiagramLabel[];
   readonly nodes: readonly DiagramNode[];
 };
@@ -88,7 +80,20 @@ const REGION_PILL_HEIGHT = `((var(--region-height) - 2 * var(--space-6) - var(--
 const TOO_SMALL_TEXT_SHARE = 0.5;
 
 /**
- * The HTML drawing of a grid diagram, in roles only (D14), after DESIGN.md
+ * The one card of every drawn diagram (DESIGN.md "Diagram rules"; the
+ * approved timeline and nested arcs): white (card), radius-card, padded by
+ * space-6. In a deck region it takes the region's whole height. Each diagram
+ * component lists it first in its CSS, and the page writes it once
+ * (src/render.ts componentCss).
+ */
+export const DIAGRAM_CSS = `
+.diagram { position: relative; box-sizing: border-box; margin: 0 0 var(--space-5); padding: var(--space-6); background: var(--card); border-radius: var(--radius-card); break-inside: avoid; }
+[data-region] > .diagram { height: 100%; margin: 0; }
+`;
+
+/**
+ * The HTML drawing of a grid diagram, in roles only (D14), inside the
+ * diagram card (DIAGRAM_CSS), after DESIGN.md
  * "Diagram rules", the approved timeline slide (D74) and D80: the diagram is
  * one white card (card, radius-card); head-row labels sit at the start of
  * their column; each node is a full pill (radius-chip) on its own row, with
@@ -118,21 +123,19 @@ const TOO_SMALL_TEXT_SHARE = 0.5;
  * under the smallest type role (D66). On a page the card takes the column
  * width and the height of its rows.
  */
-export const DIAGRAM_CSS = `
-.diagram { position: relative; box-sizing: border-box; display: grid; grid-template-columns: repeat(var(--diagram-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--diagram-head-rows), min-content); grid-auto-rows: auto; row-gap: var(--space-3); align-items: center; margin: 0 0 var(--space-5); padding: var(--space-6); background: var(--card); border-radius: var(--radius-card); break-inside: avoid; }
-[data-region] > .diagram { height: 100%; margin: 0; grid-auto-rows: minmax(0, auto); }
-.diagram-line { align-self: stretch; width: 0; border-left: var(--line-weight) solid var(--diagram-line-colour); }
-.diagram-line-end { justify-self: end; }
-.diagram p { font-size: var(--diagram-text-size); }
+export const GRID_DIAGRAM_CSS = `
+.diagram-grid { display: grid; grid-template-columns: repeat(var(--diagram-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--diagram-head-rows), min-content); grid-auto-rows: auto; row-gap: var(--space-3); align-items: center; }
+[data-region] > .diagram-grid { grid-auto-rows: minmax(0, auto); }
+.diagram-grid p { font-size: var(--diagram-text-size); }
 .diagram-label { align-self: end; margin: 0; white-space: nowrap; }
 .diagram-node { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-width: 0; }
-.diagram .diagram-pill { --pill-text-size: var(--diagram-text-size); position: relative; box-sizing: border-box; display: flex; align-items: center; width: calc(100% * var(--pill-share)); min-height: calc(var(--pill-text-size) * var(--diagram-line-height) + 2 * var(--space-4)); border-radius: var(--radius-chip); }
-[data-region] > .diagram .diagram-pill { --pill-text-size: max(calc(var(--label-size) * ${TOO_SMALL_TEXT_SHARE}), min(var(--diagram-text-size), calc((${REGION_PILL_HEIGHT} - 2 * var(--space-4)) / var(--diagram-line-height)))); }
-.diagram .diagram-name { margin: 0; padding: var(--space-4) var(--space-6); font-size: var(--pill-text-size); white-space: nowrap; }
-.diagram:not([data-names-placed]) .diagram-name { box-sizing: border-box; flex: none; width: max-content; min-width: 100%; border-radius: var(--radius-chip); background: var(--diagram-pill-fill); }
-.diagram [data-name-place] > .diagram-name { position: absolute; top: 0; color: var(--ink); }
-.diagram [data-name-place="after"] > .diagram-name { left: 100%; padding-inline: var(--space-3) 0; }
-.diagram [data-name-place="before"] > .diagram-name { right: 100%; padding-inline: 0 var(--space-3); }
+.diagram-grid .diagram-pill { --pill-text-size: var(--diagram-text-size); position: relative; box-sizing: border-box; display: flex; align-items: center; width: calc(100% * var(--pill-share)); min-height: calc(var(--pill-text-size) * var(--diagram-line-height) + 2 * var(--space-4)); border-radius: var(--radius-chip); }
+[data-region] > .diagram-grid .diagram-pill { --pill-text-size: max(calc(var(--label-size) * ${TOO_SMALL_TEXT_SHARE}), min(var(--diagram-text-size), calc((${REGION_PILL_HEIGHT} - 2 * var(--space-4)) / var(--diagram-line-height)))); }
+.diagram-grid .diagram-name { margin: 0; padding: var(--space-4) var(--space-6); font-size: var(--pill-text-size); white-space: nowrap; }
+.diagram-grid:not([data-names-placed]) .diagram-name { box-sizing: border-box; flex: none; width: max-content; min-width: 100%; border-radius: var(--radius-chip); background: var(--diagram-pill-fill); }
+.diagram-grid [data-name-place] > .diagram-name { position: absolute; top: 0; color: var(--ink); }
+.diagram-grid [data-name-place="after"] > .diagram-name { left: 100%; padding-inline: var(--space-3) 0; }
+.diagram-grid [data-name-place="before"] > .diagram-name { right: 100%; padding-inline: 0 var(--space-3); }
 .diagram-note { position: relative; margin: var(--space-1) 0 0; padding: 0 var(--space-6); }
 `;
 
@@ -186,17 +189,9 @@ function nodeElement(node: DiagramNode, columns: number): Element {
   ]);
 }
 
-function lineElement(line: DiagramLine, columns: number): Element {
-  // The line after the last column sits on the right edge of that column.
-  const end = line.column > columns;
-  const column = end ? columns : line.column;
-  return element(end ? "diagram-line diagram-line-end" : "diagram-line", `grid-column: ${column} / span 1; grid-row: ${line.fromRow} / ${line.toRow + 1}; --diagram-line-colour: var(--${line.colour});`, []);
-}
-
-/** Draws a grid diagram as one HTML element: lines first (behind), then labels and nodes in reading order, then the script that places node texts. */
+/** Draws a grid diagram as one HTML element: labels and nodes in reading order, then the script that places node texts. */
 export function renderDiagramHtml(diagram: GridDiagram, className: string): Element {
-  const root = element(`diagram ${className}`, `--diagram-columns: ${diagram.columns}; --diagram-head-rows: ${diagram.headRows}; --diagram-rows: ${diagram.rows}; --diagram-note-lines: ${diagram.nodes.reduce((lines, node) => lines + node.notes.length, 0)};`, [
-    ...diagram.lines.map((line) => lineElement(line, diagram.columns)),
+  const root = element(`diagram diagram-grid ${className}`, `--diagram-columns: ${diagram.columns}; --diagram-head-rows: ${diagram.headRows}; --diagram-rows: ${diagram.rows}; --diagram-note-lines: ${diagram.nodes.reduce((lines, node) => lines + node.notes.length, 0)};`, [
     ...diagram.labels.map((label) => paragraph(DIAGRAM_LABEL_CLASS, `${place(label.cell)} ${textStyle(label.text)}`, label.text.text)),
     ...diagram.nodes.map((node) => nodeElement(node, diagram.columns)),
     { type: "element", tagName: "script", properties: {}, children: [{ type: "text", value: PLACE_NAMES }] },
