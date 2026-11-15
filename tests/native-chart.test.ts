@@ -149,6 +149,8 @@ describe("native bar chart on the chart slide (#45)", () => {
       expect(faces.length).toBeGreaterThan(0);
       expect(faces.filter((face) => !face.startsWith("+"))).toEqual([]);
       expect(xml).toMatch(/<a:schemeClr val="[a-z0-9]+"\/>/);
+      // The chart's own text style names the theme body font: without it PowerPoint draws the category axis in Calibri.
+      expect(xml.match(/<\/c:chart>\s*(?:<c:spPr>[\s\S]*?<\/c:spPr>)?\s*<c:txPr>[\s\S]*?<\/c:txPr>/)?.[0]).toContain('<a:latin typeface="+mn-lt"/>');
     });
 
     test(`${name}: the takeaway is the slide title, the chart is written with no plain-text notice, and the text parity check passes`, async () => {

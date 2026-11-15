@@ -155,14 +155,25 @@ function removeDefaultLayout(pkg: Record<string, Uint8Array>): void {
   }
 }
 
-/** chartFormats: the value formats of each chart, in the order the charts were added (pptx-ts numbers chart parts in that order). */
-function patchPackage(bytes: Uint8Array, chartFormats: readonly (readonly string[])[]): Uint8Array {
+/**
+ * #45: the chart's own text style names the theme font. pptx-ts writes a
+ * text style per axis and per label set only, and PowerPoint 16.115 draws the
+ * category axis in Calibri without this one, even with the font installed.
+ * With it, an installed font draws the axis; an embedded-only font still
+ * gives Calibri there (spike/pptx/NOTE.md finding 33).
+ */
+const withChartTextStyle = (chartXml: string, font: ThemeFont) =>
+  chartXml.replace("<c:externalData", `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr><a:latin typeface="${THEME_FONT_REF[font]}"/><a:ea typeface="${THEME_FONT_REF[font]}"/><a:cs typeface="${THEME_FONT_REF[font]}"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr><c:externalData`);
+
+/** charts: each chart, in the order the charts were added (pptx-ts numbers chart parts in that order). */
+function patchPackage(bytes: Uint8Array, chartSpecs: readonly BarChartSpec[]): Uint8Array {
   const pkg = unzipSync(bytes);
   removeDefaultLayout(pkg);
   const charts = Object.keys(pkg).filter((part) => CHART_PART.test(part)).sort((a, b) => Number(CHART_PART.exec(a)![1]) - Number(CHART_PART.exec(b)![1]));
-  if (charts.length !== chartFormats.length) throw new FolioError(`the deck writer added ${chartFormats.length} charts, but pptx-ts wrote ${charts.length} chart parts`);
+  if (charts.length !== chartSpecs.length) throw new FolioError(`the deck writer added ${chartSpecs.length} charts, but pptx-ts wrote ${charts.length} chart parts`);
   charts.forEach((part, i) => {
-    pkg[part] = strToU8(withPointFormats(strFromU8(pkg[part]!), chartFormats[i]!));
+    const spec = chartSpecs[i]!;
+    pkg[part] = strToU8(withChartTextStyle(withPointFormats(strFromU8(pkg[part]!), spec.series.values.map((v) => v.format)), spec.font));
   });
   for (const part of Object.keys(pkg)) {
     if (SLIDE_OR_LAYOUT_PART.test(part)) pkg[part] = strToU8(strFromU8(pkg[part]!).replace(EMPTY_BODY_PR, "$1<a:noAutofit/>$2"));
@@ -182,7 +193,7 @@ export function createPptxTsWriter(): DeckWriter {
   const fonts: Promise<void>[] = [];
   // The letter spacing of each placeholder, by layout and placeholder name: every run of a slide carries it.
   const charSpacing = new Map<string, number>();
-  const chartFormats: (readonly string[])[] = [];
+  const chartSpecs: BarChartSpec[] = [];
   // The card of each placeholder that has one, by layout and placeholder name: a slide's shape repeats its geometry, or it would be a plain rectangle.
   const cards = new Map<string, NonNullable<TextPlaceholder["card"]>>();
   return {
@@ -218,7 +229,7 @@ export function createPptxTsWriter(): DeckWriter {
         const values = chart.series.values;
         const data = { name: chart.series.name, labels: [...chart.categories], values: values.map((v) => v.value), ...(chart.highlight === undefined ? {} : { pointStyles: values.map((_, i) => (i === chart.highlight ? { fill: chart.colours.highlight } : {})) }) };
         slide.addChart([data], barChartOptions(chart));
-        chartFormats.push(values.map((v) => v.format));
+        chartSpecs.push(chart);
       }
     },
     embedFont(font: EmbeddedFont) {
@@ -227,7 +238,7 @@ export function createPptxTsWriter(): DeckWriter {
     // pptx-ts writeFile() throws on Bun by design; toBytes() is the Bun path.
     async toBytes() {
       await Promise.all(fonts);
-      return patchPackage(await pptx.toBytes(), chartFormats);
+      return patchPackage(await pptx.toBytes(), chartSpecs);
     },
   };
 }

@@ -99,7 +99,7 @@ export const barChart = defineComponent({
       `horizontal bars ranked largest first by the first series; one value per category in each series, printed after the bar's end with the unit after it; a single series' name is the line above the plot, several series are each named on their first bar; highlight draws that category's bar in the panel colour, the other bars take the tile colour; the takeaway is the title of the chart block, its :${MARK_NAME}[words] drawn as the title's second part; the highlight (labelled by highlight-label, else the category name) and the total are tiles beside the chart`,
   },
   check: checkChart,
-  // A chart's text in the order its HTML drawing prints (src/chart.ts): until native charts (#45), plain lines.
+  // A chart's text in the order its HTML drawing prints (src/chart.ts), as plain lines: the PowerPoint copy of a chart that is not native (#45 draws a single-series chart on a chart slide natively).
   plainText: (fields) => barChartTexts(barChartData(fields)),
   renderers: {
     html: {
