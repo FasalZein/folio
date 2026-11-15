@@ -88,6 +88,14 @@ export type BarChartSpec = {
   readonly boldValues: boolean;
   /** The gap between bars as a percentage of a bar's thickness. */
   readonly gapWidthPct: number;
+  /**
+   * The plot area inside the chart box, as shares of the box's width (the
+   * category names sit left of it), and the value axis maximum, which leaves
+   * room right of the longest bar for its label. Without them PowerPoint picks
+   * both and can draw the top label over its bar. No maximum when no value is above zero.
+   */
+  readonly plot: { readonly x: number; readonly w: number };
+  readonly valueMax: number | undefined;
 };
 
 /**

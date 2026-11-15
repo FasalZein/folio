@@ -8,7 +8,7 @@ import { FolioError } from "./errors";
 import { embeddingForbidden } from "./font-file";
 import { COMPONENTS } from "./components";
 import { createPptxTsWriter } from "./pptx-ts-writer";
-import { predictLines, type TextBox, type TextBoxLines } from "./text-fit";
+import { predictLines, textWidthMeasure, type TextBox, type TextBoxLines } from "./text-fit";
 import { regionsOf, STAGE, type GridBox, type Region, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
 import { bodySizePt, lengthPt, type ComponentVariants, type Style } from "./style";
 
@@ -360,8 +360,8 @@ function regionParagraphs(region: FilledRegion<SlideLayoutName>, variants: Compo
  */
 function valueFormat(written: string, unit: string | undefined): string {
   const [, whole = "", decimals = ""] = /^-?([\d,]+)(?:\.(\d+))?$/.exec(written) ?? [];
-  // A value written with leading zeros ("07") keeps them.
-  const digits = whole.includes(",") ? "#,##0" : whole.length > 1 && whole.startsWith("0") ? "0".repeat(whole.length) : "0";
+  // A value written with leading zeros ("07", "0,000", D82) keeps them: each digit is a zero placeholder.
+  const digits = whole.length > 1 && whole.startsWith("0") ? whole.replace(/\d/g, "0") : whole.includes(",") ? "#,##0" : "0";
   const number = decimals === "" ? digits : `${digits}.${"0".repeat(decimals.length)}`;
   const suffix = withUnit("", unit);
   // A quote in a quoted literal ends it, is escaped, and opens it again.
@@ -369,10 +369,56 @@ function valueFormat(written: string, unit: string | undefined): string {
 }
 
 /** D74, Gulf "Chart rules": the native chart of a single-series bar chart: the highlight bar in panel, the others in tile, values in ink outside the bar ends, the axis line in muted. */
-function barChartSpec(parts: BarChartParts, box: Box, style: Style, theme: DeckTheme): BarChartSpec {
+/** A rough width per character, in text sizes, for a style with no upright body font file. */
+const FALLBACK_CHARACTER_WIDTH = 0.6;
+
+/** The chart text measure: the upright body font file, parsed on first use (only a chart slide needs it). */
+function chartTextMeasure(fonts: readonly EmbeddedFont[], theme: DeckTheme): Measure {
+  let measure: Measure | undefined;
+  return (text, sizePt) => {
+    if (measure === undefined) {
+      const file = fonts.find((font) => font.family === theme.bodyFont && font.slot === "regular");
+      measure = file === undefined ? (t, size) => [...t].length * FALLBACK_CHARACTER_WIDTH * size : textWidthMeasure(file.data);
+    }
+    return measure(text, sizePt);
+  };
+}
+
+/** Bold value labels are measured with the regular font file; this allows for the wider bold letters. */
+const BOLD_ALLOWANCE = 1.1;
+/** Room between a bar end and its label, and between the names and the axis, in body sizes. */
+const LABEL_GAP_EM = 0.75;
+/** The category names never take more than this share of the chart box. */
+const MAX_NAMES_SHARE = 0.45;
+
+/** Measures a text in the body font, in points. */
+type Measure = (text: string, sizePt: number) => number;
+
+/**
+ * The plot area and the value axis maximum, as the HTML chart lays them out
+ * (src/chart.ts): the names column as wide as the longest name, and the
+ * largest bar ending where its label (the longest label, to be safe) still fits.
+ */
+function plotLayout(parts: BarChartParts, box: Box, sizePt: number, measure: Measure): Pick<BarChartSpec, "plot" | "valueMax"> {
+  const series = parts.series[0]!;
+  const boxPt = box.w * POINTS_PER_INCH;
+  const gap = LABEL_GAP_EM * sizePt;
+  const names = Math.min(MAX_NAMES_SHARE * boxPt, Math.max(...parts.categories.map((name) => measure(name, sizePt))) + gap);
+  const plotPt = boxPt - names;
+  const label = Math.max(...series.values.map((v) => measure(withUnit(v.written, series.unit), sizePt))) * BOLD_ALLOWANCE + gap;
+  const largest = Math.max(...series.values.map((v) => v.value));
+  return {
+    plot: { x: names / boxPt, w: plotPt / boxPt },
+    valueMax: largest > 0 ? largest / Math.max(0.1, 1 - label / plotPt) : undefined,
+  };
+}
+
+function barChartSpec(parts: BarChartParts, box: Box, style: Style, theme: DeckTheme, measure: Measure): BarChartSpec {
   const series = parts.series[0]!;
   const remPt = bodySizePt(style);
+  const sizePt = lengthPt(style.roles.body.size, remPt) * style.roles["slide-type-scale"];
   return {
+    ...plotLayout(parts, box, sizePt, measure),
     box,
     categories: parts.categories,
     series: { name: series.name, values: series.values.map((v) => ({ value: v.value, format: valueFormat(v.written, series.unit) })) },
@@ -382,7 +428,7 @@ function barChartSpec(parts: BarChartParts, box: Box, style: Style, theme: DeckT
     // D73: line weight does not scale on a slide.
     axisLinePt: lengthPt(style.roles["line-weight"], remPt),
     font: themeFontOf("body", style, theme),
-    sizePt: lengthPt(style.roles.body.size, remPt) * style.roles["slide-type-scale"],
+    sizePt,
     // The values are weight 650 in the HTML; a chart label is bold or not.
     boldValues: true,
     // A whole percentage, as the chart part takes it.
@@ -399,7 +445,7 @@ type SlideContent = { text: Record<string, SlideParagraph[]>; charts: BarChartSp
  * yet (each series would need its name on its first bar): it is plain text,
  * with a notice.
  */
-function chartSlide(slide: Slide, style: Style, theme: DeckTheme, chartBox: Box, notice: Notice): SlideContent {
+function chartSlide(slide: Slide, style: Style, theme: DeckTheme, chartBox: Box, measure: Measure, notice: Notice): SlideContent {
   const text: Record<string, SlideParagraph[]> = {};
   const charts: BarChartSpec[] = [];
   const add = (name: string, ...paragraphs: SlideParagraph[]) => (text[name] ??= []).push(...paragraphs);
@@ -423,7 +469,7 @@ function chartSlide(slide: Slide, style: Style, theme: DeckTheme, chartBox: Box,
           add("total-value", parts.total.value);
         }
         if (parts.unit !== undefined) add("unit", parts.unit);
-        charts.push(barChartSpec(parts, chartBox, style, theme));
+        charts.push(barChartSpec(parts, chartBox, style, theme, measure));
         continue;
       }
       notice(block.position?.start.line ?? region.line, `region "${region.name}": the PowerPoint file holds this ${blockName(block)} as plain text`);
@@ -441,8 +487,8 @@ function chartSlide(slide: Slide, style: Style, theme: DeckTheme, chartBox: Box,
   return { text, charts };
 }
 
-function slideContent(slide: Slide, style: Style, theme: DeckTheme, notice: Notice): SlideContent {
-  if (slide.layout === "chart") return chartSlide(slide, style, theme, chartLayout(style).chart, notice);
+function slideContent(slide: Slide, style: Style, theme: DeckTheme, measure: Measure, notice: Notice): SlideContent {
+  if (slide.layout === "chart") return chartSlide(slide, style, theme, chartLayout(style).chart, measure, notice);
   const text: Record<string, SlideParagraph[]> = {};
   for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
     const paragraphs = regionParagraphs(region, style.variants, notice);
@@ -489,6 +535,7 @@ export async function renderDeckPptx(deck: Deck, style: Style, file: string, wri
   writer.setTheme(theme);
   const fonts = embeddedFonts(style, theme);
   for (const font of fonts) writer.embedFont(font);
+  const measure = chartTextMeasure(fonts, theme);
   const layouts = new Map<string, LayoutSpec & { placeholders: readonly (TextPlaceholder & { family: string })[] }>();
   for (const layout of new Set(deck.slides.map((slide) => slide.layout))) {
     const spec = layoutSpec(layout, style, theme);
@@ -497,7 +544,7 @@ export async function renderDeckPptx(deck: Deck, style: Style, file: string, wri
   }
   const notices: string[] = [];
   for (const slide of deck.slides) {
-    const { text, charts } = slideContent(slide, style, theme, (line, reason) => notices.push(`${file}:${line}: slide ${slide.number}: ${reason}`));
+    const { text, charts } = slideContent(slide, style, theme, measure, (line, reason) => notices.push(`${file}:${line}: slide ${slide.number}: ${reason}`));
     writer.addSlide(slide.layout, text, charts);
   }
   return { bytes: await writer.toBytes(), notices, lineCounts: await predictLines(textBoxes(deck, layouts, fonts)) };

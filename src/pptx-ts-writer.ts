@@ -93,6 +93,8 @@ function barChartOptions(c: BarChartSpec) {
     catAxisLabelColor: text.color, catAxisLabelFontFace: text.fontFace, catAxisLabelFontSize: text.fontSize,
     catAxisLineColor: c.colours.axis, catAxisLineSize: c.axisLinePt, catAxisMajorTickMark: "none" as const,
     catGridLine: { style: "none" as const },
+    layout: { x: c.plot.x, y: 0, w: c.plot.w, h: 1 },
+    ...(c.valueMax === undefined ? {} : { valAxisMaxVal: c.valueMax }),
     valAxisHidden: true, valGridLine: { style: "none" as const },
     valAxisLabelColor: text.color, valAxisLabelFontFace: text.fontFace, valAxisLabelFontSize: text.fontSize, valAxisLineColor: c.colours.axis,
     showLegend: false, showTitle: false,
@@ -160,7 +162,9 @@ function removeDefaultLayout(pkg: Record<string, Uint8Array>): void {
  * text style per axis and per label set only, and PowerPoint 16.115 draws the
  * category axis in Calibri without this one, even with the font installed.
  * With it, an installed font draws the axis; an embedded-only font still
- * gives Calibri there (spike/pptx/NOTE.md finding 33).
+ * gives Calibri there (spike/pptx/NOTE.md finding 33). D91: the owner accepts
+ * Calibri axis names when the style font is only embedded; the value labels
+ * and all slide text use the embedded font.
  */
 const withChartTextStyle = (chartXml: string, font: ThemeFont) =>
   chartXml.replace("<c:externalData", `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr><a:latin typeface="${THEME_FONT_REF[font]}"/><a:ea typeface="${THEME_FONT_REF[font]}"/><a:cs typeface="${THEME_FONT_REF[font]}"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr><c:externalData`);

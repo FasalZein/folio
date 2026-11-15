@@ -7,6 +7,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { parse } from "opentype.js";
 import { checkTextParity } from "../src/build-checks";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
@@ -20,7 +21,7 @@ let workDir: string;
 const built: Record<string, Built> = {};
 
 /** The decks under test: the worst-case chart slide (a grouped value, names outside ASCII) and one with mixed number forms and a symbol unit. */
-const DECKS = { worst: "slide-layouts/worst-case-chart.md", formats: "bar-chart/chart-slide-formats.md" } as const;
+const DECKS = { worst: "slide-layouts/worst-case-chart.md", formats: "bar-chart/chart-slide-formats.md", grouped: "bar-chart/chart-slide-grouped-zero.md" } as const;
 
 beforeAll(() => {
   workDir = mkdtempSync(join(tmpdir(), "folio-native-chart-"));
@@ -33,7 +34,7 @@ beforeAll(() => {
     const pptx = join(dir, "source", "source.pptx");
     built[name] = { parts: unzipSync(new Uint8Array(readFileSync(pptx))), stderr: run.stderr.toString(), pdf: join(dir, "source", "source.pdf"), pptx };
   }
-}, BUILD_TIMEOUT_MS * 2);
+}, BUILD_TIMEOUT_MS * 3);
 
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
@@ -97,7 +98,20 @@ const SOURCES = {
     rows: [["Old Town", 1500], ["Riverside", 1200], ["Kōbe", 3], ["Harbour", 2.5], ["North Bay", 0.75]],
     name: "Share of visits after 6 pm, 2026",
   },
+  // D82: "0,000" is a grouped value; it prints as written.
+  grouped: {
+    takeaway: "Harbour added the most visits",
+    rows: [["Harbour", 14900], ["Riverside", 1], ["Old Town", 0]],
+    name: "Visits added, 2026",
+    labels: ["14,900 visits", "1 visits", "0,000 visits"],
+  },
 } as const;
+
+/** The Gulf body font file, for an independent width of the longest value label. */
+const bodyFont = parse(readFileSync(join(import.meta.dir, "..", "styles", "gulf", "fonts", "HankenGrotesk[wght].ttf")).buffer as ArrayBuffer);
+/** Gulf body size on a slide: 9.5 pt times the slide type scale 1.5. */
+const LABEL_SIZE_PT = 9.5 * 1.5;
+const EMU_PER_PT = 12700;
 
 describe("native bar chart on the chart slide (#45)", () => {
   for (const name of Object.keys(DECKS) as (keyof typeof DECKS)[]) {
@@ -163,6 +177,30 @@ describe("native bar chart on the chart slide (#45)", () => {
       expect(await checkTextParity(new Uint8Array(readFileSync(deck.pdf)), new Uint8Array(readFileSync(deck.pptx)))).toEqual([]);
     });
   }
+
+  for (const name of ["worst", "grouped"] as const) {
+    test(`${name}: the value axis maximum and a pinned plot area leave room for the longest value label right of the top bar (PowerPoint draws it over the bar otherwise)`, () => {
+      const deck = built[name]!;
+      const xml = text(deck.parts, chartPart(deck));
+      const max = Number(xml.match(/<c:valAx>[\s\S]*?<c:max val="([^"]+)"\/>/)?.[1]);
+      const plotShare = Number(xml.match(/<c:plotArea><c:layout><c:manualLayout>[\s\S]*?<c:w val="([^"]+)" ?\/>/)?.[1]);
+      const frame = text(deck.parts, "ppt/slides/slide1.xml").match(/<p:graphicFrame>[\s\S]*?<a:ext cx="(\d+)"/)![1]!;
+      const plotPt = (Number(frame) / EMU_PER_PT) * plotShare;
+      const rows = SOURCES[name].rows;
+      const largest = Math.max(...rows.map(([, value]) => value));
+      // The longest label as the HTML prints it, measured from the font file at the regular weight.
+      const labels = name === "worst" ? rows.map(([, value]) => `${value.toLocaleString("en-US")} min`) : SOURCES.grouped.labels;
+      const width = (label: string) => ([...label].reduce((sum, ch) => sum + (bodyFont.charToGlyph(ch).advanceWidth ?? 0), 0) * LABEL_SIZE_PT) / bodyFont.unitsPerEm;
+      const longest = Math.max(...labels.map(width));
+      expect(max).toBeGreaterThan(largest);
+      expect((1 - largest / max) * plotPt).toBeGreaterThan(longest);
+    });
+  }
+
+  test("D82: a grouped value with a leading zero (\"0,000\") prints as written in its value label", () => {
+    const ser = text(built.grouped!.parts, chartPart(built.grouped!)).match(/<c:ser>[\s\S]*?<\/c:ser>/)![0];
+    expect(ser).toMatch(/<c:dLbl><c:idx val="2"\/><c:numFmt formatCode="0,000&quot; visits&quot;"/);
+  });
 
   test("the text parity check reads the chart: a changed value in the chart cache names the slide", async () => {
     const deck = built.worst!;
