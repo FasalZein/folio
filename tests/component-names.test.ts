@@ -23,6 +23,12 @@ const RENAMED = [
   { file: "bar-chart.ts", name: "bar-chart" },
   { file: "label.ts", name: "label" },
   { file: "cover.ts", name: "cover" },
+  // #79: the deck PowerPoint writer and the contents list take these names from their definitions too.
+  { file: "stat-row.ts", name: "stat-row" },
+  { file: "grid.ts", name: "grid" },
+  { file: "timeline.ts", name: "timeline" },
+  { file: "decision-tree.ts", name: "decision-tree" },
+  { file: "contents.ts", name: "contents" },
 ] as const;
 
 let workDir: string;
@@ -122,6 +128,28 @@ describe("a renamed component", () => {
       const original = build(root, `${folder}-original`, markdown);
       expect(original.stderr).toContain(expected);
       expect(original.exitCode).toBe(1);
+      const renamed = build(renamedRoot, `${folder}-renamed`, renamedSource(markdown));
+      expect({ exitCode: renamed.exitCode, stderr: renamed.stderr.replaceAll(SUFFIX, "") }).toEqual(original);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  // #79: the PowerPoint writer of a deck writes a label, a stat row, a card grid,
+  // a bar chart, a timeline and a decision tree natively; one it no longer
+  // knows by name becomes plain text with a notice on stderr, or fails the
+  // text parity check. The contents list is filled from the headings.
+  test.each([
+    { name: "sample deck", markdown: readFileSync(join(root, "samples", "deck.md"), "utf8") },
+    { name: "card grid deck", markdown: fixture("deck/tile-grid-cards.md") },
+    { name: "timeline deck", markdown: fixture("timeline/deck.md") },
+    { name: "decision tree deck", markdown: fixture("decision-tree/deck.md") },
+    { name: "contents list", markdown: fixture("contents/survey.md") },
+  ])(
+    "$name: the build writes the same way under the new names",
+    ({ name, markdown }) => {
+      const folder = name.replaceAll(" ", "-");
+      const original = build(root, `${folder}-original`, markdown);
+      expect(original.exitCode).toBe(0);
       const renamed = build(renamedRoot, `${folder}-renamed`, renamedSource(markdown));
       expect({ exitCode: renamed.exitCode, stderr: renamed.stderr.replaceAll(SUFFIX, "") }).toEqual(original);
     },

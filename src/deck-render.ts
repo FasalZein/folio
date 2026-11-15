@@ -3,7 +3,7 @@ import type { MarkdownBody, Place, PlaceBox } from "./components/definition";
 import type { Deck, Slide } from "./deck";
 import type { FrontMatter } from "./front-matter";
 import { BASE_CSS, componentCss, fontFaces, roleVariables, treeToHtml, typeRole } from "./render";
-import { regionsOf, STAGE, type GridBox, type Region } from "./slide-layouts";
+import { CHART_COLUMNS, regionsOf, STAGE, type GridBox, type Region } from "./slide-layouts";
 import { ROLE_NAMES, type TypeRoleName } from "./roles";
 import { bodySizePt, type Style } from "./style";
 
@@ -25,11 +25,6 @@ function boxStyle(box: GridBox, slideHeightMm: number): string {
   return `left: ${share(box.x, STAGE.width)}; top: ${share(box.y, STAGE.height)}; width: ${share(box.width, STAGE.width)}; height: ${share(box.height, STAGE.height)}; --region-height: ${((box.height / STAGE.height) * slideHeightMm).toFixed(4)}mm;`;
 }
 
-// D81: the chart layout's two columns, in grid units of its region's width:
-// the takeaway and tiles on the left, a gap, and the chart card on the right
-// (the approved chart slide: 430 and 44 of 1168 px).
-const CHART_LEFT = 645;
-const CHART_GAP = 66;
 
 /** Points per millimetre: a slide's size is in mm, a type size in pt. */
 const PT_PER_MM = 72 / 25.4;
@@ -43,7 +38,7 @@ function boxOf(slide: Slide, box: GridBox, style: Style, slideHeightMm: number):
   const scale = style.roles["slide-type-scale"];
   // A slide body size in grid units: the print body size times the slide type scale.
   const bodyUnits = ((bodySizePt(style) * scale) / PT_PER_MM) * (STAGE.height / slideHeightMm);
-  return { width: (box.width - CHART_LEFT - CHART_GAP) / bodyUnits, height: box.height / bodyUnits, rem: 1 / scale, lineHeight: style.roles.body["line-height"] };
+  return { width: (box.width - CHART_COLUMNS.left - CHART_COLUMNS.gap) / bodyUnits, height: box.height / bodyUnits, rem: 1 / scale, lineHeight: style.roles.body["line-height"] };
 }
 
 /** A region's blocks, each component given its place: in a slide region, with the box of its region's drawing where the layout gives one. */
@@ -98,8 +93,8 @@ function slideTypeVariables(style: Style): string {
 
 const share = (part: number, of: number) => `${((part / of) * 100).toFixed(4)}%`;
 
-/** The grid units of the content box's width, the width of each designed layout's full-width regions. */
-const CONTENT_WIDTH = 1752;
+/** The chart region's width in grid units: the CSS grid of the chart layout splits it as CHART_COLUMNS does. */
+const CHART_REGION_WIDTH = regionsOf("chart")[0]![1].box.width;
 /** The approved slides' title measure: a title next to a label stops at 1040 of 1168 px. */
 const TITLE_MEASURE = 0.89;
 /** A tile grid stat row drawn as the approved bento: its fifth tile is its last. */
@@ -131,7 +126,7 @@ ${BENTO} > .stat > .stat-value { margin-top: auto; }
 ${BENTO} > .stat:nth-child(1) { grid-column: span 5; grid-row: span 2; }
 ${BENTO} > .stat:is(:nth-child(2), :nth-child(5)) { grid-column: span 4; }
 ${BENTO} > .stat:is(:nth-child(3), :nth-child(4)) { grid-column: span 3; }
-.slide-chart [data-region="chart"] { display: grid; grid-template-columns: minmax(0, ${CHART_LEFT}fr) minmax(0, ${CONTENT_WIDTH - CHART_LEFT - CHART_GAP}fr); grid-template-rows: auto auto 1fr auto; column-gap: ${share(CHART_GAP, CONTENT_WIDTH)}; }
+.slide-chart [data-region="chart"] { display: grid; grid-template-columns: minmax(0, ${CHART_COLUMNS.left}fr) minmax(0, ${CHART_REGION_WIDTH - CHART_COLUMNS.left - CHART_COLUMNS.gap}fr); grid-template-rows: auto auto 1fr auto; column-gap: ${share(CHART_COLUMNS.gap, CHART_REGION_WIDTH)}; }
 .slide-chart [data-region="chart"] > .label { grid-column: 1; grid-row: 1; }
 .slide-chart [data-region="chart"] > .bar-chart { grid-column: 1 / -1; grid-row: 1 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; grid-template-areas: none; gap: normal; }
 .slide-chart [data-region="chart"] .bar-chart-takeaway { grid-column: 1; grid-row: 2; }
