@@ -24,8 +24,10 @@ export function asLabel(nodes: ElementContent[]): Element {
 const LABEL_TYPE = "font-family: var(--label-family); font-size: var(--label-size); font-weight: var(--label-weight); line-height: var(--label-line-height); letter-spacing: var(--label-tracking);";
 
 // A label sits close above its title, so the title takes no top margin; the
-// label takes the top margin of a section heading instead.
-const PLACE = `* + .${LABEL_CLASS} { margin-top: var(--space-6); }
+// label takes the top margin of a section heading instead. A label stays on
+// the page of its title (#38: the sample sheet left one alone at a page foot).
+const PLACE = `.${LABEL_CLASS} { break-after: avoid; }
+* + .${LABEL_CLASS} { margin-top: var(--space-6); }
 .${LABEL_CLASS} + :is(h1, h2, h3, h4, h5, h6, p) { margin-top: 0; }`;
 
 export const label = defineComponent({
