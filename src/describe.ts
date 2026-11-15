@@ -21,9 +21,12 @@ const FORM_TEXT: Record<ComponentForm, string> = {
   inline: "inline: :name[words], placed as the purpose says; no {attributes}",
 };
 
-/** One line per component: "name (form): purpose"; then, after a blank line, one line per slide layout with its regions. */
+/** D97: names the install check, so an agent that reads only describe finds it. */
+const DOCTOR_LINE = "install check: run folio doctor before the first build; it checks the folio command, Chrome and each style's font files, and prints the fix for what is missing";
+
+/** One line per component: "name (form): purpose"; then, after a blank line, one line per slide layout with its regions; then the install check line. */
 export function describeAll(): string {
-  return [...[...COMPONENTS.values()].map((d) => `${d.name} (${d.form}): ${d.purpose}`), "", ...layoutLines()].join("\n");
+  return [...[...COMPONENTS.values()].map((d) => `${d.name} (${d.form}): ${d.purpose}`), "", ...layoutLines(), "", DOCTOR_LINE].join("\n");
 }
 
 /** D13, D19: the slide layouts of a deck and their regions, made from the layout data (src/slide-layouts.ts). */
