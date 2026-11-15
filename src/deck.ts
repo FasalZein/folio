@@ -1,6 +1,6 @@
 import type { RootContent } from "mdast";
 import { checkGrids } from "./components/grid";
-import { checkComponents, closingFence, isLeftOpen, parseMarkdown, SourceCheckError, type ReferenceProblem } from "./components/named-block";
+import { checkComponents, closingFence, cutCodeBlock, isLeftOpen, parseMarkdown, SourceCheckError, type ReferenceProblem } from "./components/named-block";
 import type { MarkdownBody } from "./components/definition";
 import { DataFileError, type DataFile } from "./data-file";
 import { rejectNotes } from "./notes";
@@ -105,7 +105,12 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
   const reportOnSlide = (slide: Draft, line: number, reason: string) => report(line, `slide ${slide.number}: ${reason}`);
   const read: DeckRead = { markdown, file, data, structure, components, drafts, report, reportOnSlide };
 
-  for (const node of tree.children) readNode(node, read);
+  tree.children.forEach((node, i) => {
+    // #81: a block that a colon line ended inside its last code block leaves
+    // that code block's closing fence, which opens a code block of its own; the
+    // cut (reportBlockEnd) is the one reason.
+    if (!isLeftoverFence(node, tree.children[i - 1], markdown)) readNode(node, read);
+  });
 
   if (drafts.length + structure.length === 0) report(1, `a deck has no slides: start each slide with a ::${SLIDE}{${LAYOUT_ATTRIBUTE}="..."} line (layouts: ${SLIDE_LAYOUT_NAMES.join(", ")})`);
   const slides = drafts.flatMap((draft) => finishSlide(draft, reportOnSlide));
@@ -174,11 +179,13 @@ function readOnSlide(node: RootContent, slide: Draft, read: DeckRead): void {
   if (slide.layout !== undefined) readRegionNode(node, slide, slide.layout, read);
 }
 
-function readNotes(node: ContainerDirective, slide: Draft, { markdown, reportOnSlide }: DeckRead): void {
+function readNotes(node: ContainerDirective, slide: Draft, read: DeckRead): void {
+  const { markdown, reportOnSlide } = read;
   if (slide.hasNotes) reportOnSlide(slide, lineOf(node), `a second :::${NOTES} block: a slide has one`);
   checkNoAttributes(node, `:::${NOTES}`, (reason) => reportOnSlide(slide, lineOf(node), reason));
   // #57: the parser takes every later line, the next slide included, into an open notes block.
   if (isOpenOnDeck(node, markdown)) reportOnSlide(slide, lineOf(node), `the :::${NOTES} block is not closed: a notes block ends with its own ${closingFence(node, markdown)} line`);
+  else reportBlockEnd(node, `the :::${NOTES} block`, slide, read);
   slide.hasNotes = true;
   slide.notes = notesText(node, markdown);
 }
@@ -205,6 +212,9 @@ function readRegion(node: ContainerDirective, name: RegionName<SlideLayoutName>,
     // Its body holds the lines after the missing closing line, so it is not checked.
     reportOnSlide(slide, lineOf(node), `region "${name}" is not closed: a region ends with its own ${closingFence(node, markdown)} line`);
     slide.openRegions.add(name);
+  } else if (reportBlockEnd(node, `region "${name}"`, slide, read)) {
+    // Its body is cut short or holds the next slide; that is the one reason.
+    slide.openRegions.add(name);
   } else {
     checkRegionBody(node, name, slide, layout, read);
   }
@@ -216,10 +226,15 @@ function checkRegionBody(node: ContainerDirective, name: RegionName<SlideLayoutN
   const { markdown, file, data, structure, components } = read;
   // D63: notes print at the end of a flow document; a slide region takes none.
   structure.push(...rejectNotes(node, markdown, file, "deck"));
-  // D22, D24: a cover is a page of a flow document; a slide takes none.
-  structure.push(...rejectCovers(node, file, "deck"));
   // D19: slides are not derived from a document, so a deck has no sections to list.
   structure.push(...rejectContents(node, file));
+  // D22, D24: a cover is a page of a flow document; a slide takes none. As in
+  // parseSource, that is the one reason: the region's components are not checked (#81).
+  const covers = rejectCovers(node, file, "deck");
+  if (covers.length > 0) {
+    structure.push(...covers);
+    return;
+  }
   const titleRegion = TITLE_ROLES.has(regionsOf(layout).find(([region]) => region === name)?.[1].role ?? "body");
   // D81: on the chart layout the bar chart's takeaway is the slide title, so a label may stand above the chart block.
   const checked = checkComponents(node, markdown, file, data, { titleRegion, chartRegion: layout === CHART_LAYOUT });
@@ -238,6 +253,44 @@ type ReportOnSlide = (slide: Draft, line: number, reason: string) => void;
  */
 function isOpenOnDeck(node: ContainerDirective, markdown: string): boolean {
   return isLeftOpen(node, markdown) || node.children.some((child) => child.type === "leafDirective" && child.name === SLIDE);
+}
+
+/**
+ * #81: a closed region or notes block that still ended in the wrong place.
+ * A ::slide line inside an open block within it (the next slide is dropped),
+ * or a line of colons inside its last code block, which ended it there, as it
+ * ends a named block (#57). Reports the one reason and returns true, or
+ * returns false.
+ */
+function reportBlockEnd(node: ContainerDirective, what: string, slide: Draft, read: DeckRead): boolean {
+  const { markdown, reportOnSlide } = read;
+  const nested = nestedSlide(node);
+  if (nested !== undefined) {
+    reportOnSlide(slide, lineOf(nested.slide), `the ::${SLIDE} line is inside the ${nested.holder.name} block on line ${lineOf(nested.holder)}: close that block with its own ${closingFence(nested.holder, markdown)} line before the next slide`);
+    return true;
+  }
+  const cut = cutCodeBlock(node, markdown);
+  if (cut === undefined) return false;
+  reportOnSlide(slide, cut.line, `the code block has no closing line before the line of colons on line ${cut.colonsLine}, which ends ${what}: a line of colons ends a block inside a code block too, so close the code block first, or open ${what} with more colons than that line`);
+  return true;
+}
+
+/** Whether node is a code block on the line after the colon line that ended the block before it inside its last code block. */
+function isLeftoverFence(node: RootContent, before: RootContent | undefined, markdown: string): boolean {
+  if (node.type !== "code" || before?.type !== "containerDirective") return false;
+  const cut = cutCodeBlock(before, markdown);
+  return cut !== undefined && lineOf(node) === cut.colonsLine + 1;
+}
+
+/** The first ::slide line inside a block below node, with the block that holds it. */
+function nestedSlide(node: ContainerDirective): { slide: LeafDirective; holder: ContainerDirective } | undefined {
+  for (const child of node.children) {
+    if (child.type !== "containerDirective") continue;
+    const slide = child.children.find((inner): inner is LeafDirective => inner.type === "leafDirective" && inner.name === SLIDE);
+    const found = slide === undefined ? nestedSlide(child) : { slide, holder: child };
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }
 
 /** Reads a ::slide line: its layout and nothing else. */
@@ -289,11 +342,14 @@ function reportRequired(draft: Draft, layout: SlideLayoutName, name: string, fil
  * optional label above it; any other block has no place there and would be
  * drawn over the chart. Runs after checkComponents, so blocks are components.
  * The bar chart and the label are the only blocks a chart region takes.
+ * A fenced block that failed its own check is still a code block; it counts
+ * by its fence tag, so a bar chart with a field problem is the chart and that
+ * problem is the one reason (#81).
  */
 function checkChartRegion(node: ContainerDirective, report: (line: number, reason: string) => void): void {
   let charts = 0;
   for (const child of node.children) {
-    const name = child.type === "folioComponent" ? child.name : child.type;
+    const name = child.type === "folioComponent" ? child.name : child.type === "code" ? (child.lang ?? "code block") : child.type;
     if (name === barChart.name && ++charts > 1) report(lineOf(child), `region "${node.name}" holds a second bar chart: a chart slide holds one; put the next chart on its own chart slide`);
     else if (name !== barChart.name && name !== label.name) report(lineOf(child), `region "${node.name}" takes one bar chart and an optional label above it, not a ${name}`);
   }

@@ -28,7 +28,8 @@
 // c8 through `bun x` (the Bun install age gate applies) turns the V8 coverage
 // into istanbul JSON; lizard through `uvx` counts the complexity.
 //
-// Functions passed to the Chrome page (page.evaluate, $eval, $$eval, ...) run
+// Functions passed to the Chrome page (page.evaluate, $eval, $$eval, ...,
+// and measureInChrome of src/chrome-measure.ts) run
 // in Chrome, where Node coverage cannot see them: they print as not measured
 // and have no score. Limits: the coverage is per statement, not per branch (a
 // one-line `if (...) throw` counts as covered when the line runs), and
@@ -185,8 +186,8 @@ async function lizardRows(files: string[]): Promise<LizardRow[]> {
     .map((r) => ({ file: r[6]!, name: r[7]!, ccn: Number(r[1]), start: Number(r[9]), end: Number(r[10]) }));
 }
 
-/** Methods whose function argument Playwright runs inside the Chrome page. */
-const CHROME_CALL = /\.(?:\$\$?eval|evaluate|evaluateHandle|evaluateAll|waitForFunction|addInitScript)\s*\(/g;
+/** Methods whose function argument Playwright runs inside the Chrome page, and the measuring helper that passes its function on. */
+const CHROME_CALL = /\.(?:\$\$?eval|evaluate|evaluateHandle|evaluateAll|waitForFunction|addInitScript)\s*\(|\bmeasureInChrome\s*\(/g;
 
 /** Index of the parenthesis that closes the one at `open`, skipping strings, templates and comments. */
 function closingParen(text: string, open: number): number {

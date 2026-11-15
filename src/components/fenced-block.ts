@@ -3,6 +3,7 @@ import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Node as YamlNo
 import { DATA_REF_TAG, DataRef, type DataFile } from "../data-file";
 import { checkFields, fieldName, NUMBER, type FieldPath, type LocatedProblem, type SourceLocation } from "./check";
 import type { ComponentDefinition, ComponentNode, Field, Schema } from "./definition";
+import { yamlValues } from "../yaml-values";
 
 // D16: components that hold data are fenced blocks: a code fence tagged with
 // the component name and a short YAML data body. The research recommendation
@@ -31,11 +32,12 @@ export function fencedComponent(node: Code, definition: ComponentDefinition<Sche
     return node;
   }
 
-  const body = bodyFields(doc);
-  if (body === undefined) {
-    problems.push({ ...at, component, reason: `the body must be fields, one "name: value" per line (fields: ${Object.keys(definition.schema).join(", ")})` });
+  const read = bodyFields(doc, node.value, definition);
+  if ("reason" in read) {
+    problems.push({ file, line: read.offset === undefined ? start : sourceLine(lineCounter.linePos(read.offset).line), component, reason: read.reason });
     return node;
   }
+  const body = read.fields;
 
   const splits = splitNumbers(doc.contents, node.value, []);
   problems.push(
@@ -69,10 +71,19 @@ function yamlMessage(message: string): string {
   return (message.split("\n")[0] ?? "").replace(/ at line \d+, column \d+:$/, "");
 }
 
-/** The body as fields, or undefined when it is not a map. An empty body holds no fields, so the check reports each missing one. */
-function bodyFields(doc: ReturnType<typeof parseDocument>): Record<string, unknown> | undefined {
-  const body: unknown = doc.contents === null ? {} : doc.toJS();
-  return typeof body !== "object" || body === null || Array.isArray(body) || body instanceof DataRef ? undefined : (body as Record<string, unknown>);
+/**
+ * The body as fields, or the reason it is not fields, with the body offset of
+ * the alias at fault (yamlValues). An empty body holds no fields, so the check
+ * reports each missing one.
+ */
+function bodyFields(doc: ReturnType<typeof parseDocument>, source: string, definition: ComponentDefinition<Schema>): { fields: Record<string, unknown> } | { reason: string; offset?: number } {
+  const read = doc.contents === null ? { value: {} } : yamlValues(doc, source);
+  if ("reason" in read) return { reason: `body is not valid YAML: ${read.reason}`, offset: read.offset };
+  const body = read.value;
+  if (typeof body !== "object" || body === null || Array.isArray(body) || body instanceof DataRef) {
+    return { reason: `the body must be fields, one "name: value" per line (fields: ${Object.keys(definition.schema).join(", ")})` };
+  }
+  return { fields: body as Record<string, unknown> };
 }
 
 /**

@@ -1,6 +1,7 @@
 import { isMap, isScalar, LineCounter, parseDocument } from "yaml";
 import { builtDocumentType, builtTypeNames, DOCUMENT_TYPE_NAMES, isDocumentTypeName, type DocumentType } from "./document-types";
 import { FolioError } from "./errors";
+import { yamlValues } from "./yaml-values";
 
 // D18: a source starts with front matter: YAML between two "---" lines.
 const REQUIRED_KEYS = ["type", "style", "title", "date", "status", "confidentiality"] as const;
@@ -47,7 +48,8 @@ export function splitSource(markdown: string, file: string): SplitSource {
   // Line 1 of the YAML text is line 2 of the source.
   const sourceLine = (yamlLine: number) => yamlLine + 1;
   const lineCounter = new LineCounter();
-  const doc = parseDocument(lines.slice(1, close).join("\n"), { lineCounter });
+  const yaml = lines.slice(1, close).join("\n");
+  const doc = parseDocument(yaml, { lineCounter });
   const [error] = doc.errors;
   if (error !== undefined) {
     const message = (error.message.split("\n")[0] ?? "").replace(/ at line \d+, column \d+:$/, "");
@@ -64,7 +66,9 @@ export function splitSource(markdown: string, file: string): SplitSource {
       keyLines.set(String(pair.key.value), sourceLine(lineCounter.linePos(pair.key.range[0]).line));
     }
   }
-  const data = (doc.toJS() ?? {}) as Record<string, unknown>;
+  const read = yamlValues(doc, yaml);
+  if ("reason" in read) throw new FrontMatterError(file, [{ line: sourceLine(lineCounter.linePos(read.offset).line), reason: `not valid YAML: ${read.reason}` }]);
+  const data = (read.value ?? {}) as Record<string, unknown>;
   const problems: FrontMatterProblem[] = [];
   const report = (key: string, reason: string) => problems.push({ line: keyLines.get(key) ?? 1, key, reason });
 
