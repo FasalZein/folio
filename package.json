@@ -17,6 +17,7 @@
     "fflate": "0.8.3",
     "mdast-util-gfm-footnote": "2.1.0",
     "micromark-extension-gfm-footnote": "2.1.0",
+    "opentype.js": "2.0.0",
     "pele": "1.13.0",
     "playwright": "1.65.0",
     "pptx-ts": "5.0.0",

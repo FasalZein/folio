@@ -11,6 +11,15 @@ import { FolioError } from "./errors";
 // The theme font references in DrawingML: +mj-lt is the major (heading) font, +mn-lt the minor (body) font.
 const THEME_FONT_REF: Record<ThemeFont, string> = { heading: "+mj-lt", body: "+mn-lt" };
 
+/**
+ * D42, #61: PowerPoint pair-kerns a run only at or above its kern size; the
+ * pptx-ts master says 12 pt, and pptx-ts writes kern="0" (no kerning) on a run
+ * with letter spacing. Chrome kerns text of every size, tracked or not, and
+ * the text fit prediction (src/text-fit.ts) kerns every run. So every run says
+ * it is kerned from 1 pt up, which no slide text is below.
+ */
+const KERN_FROM_PT = 1;
+
 /** pptx-ts names the stage size it is given; this is that name. */
 const SLIDE_SIZE_NAME = "STAGE";
 
@@ -26,6 +35,7 @@ function placeholderOptions(p: TextPlaceholder) {
     fontSize: p.sizePt,
     lineSpacing: p.lineSpacingPt,
     charSpacing: p.charSpacingPt,
+    kerning: KERN_FROM_PT,
     // pptx-ts writes no autofit element for "none"; noAutofit below makes it explicit.
     fit: "none" as const,
     color: p.colour,
@@ -55,11 +65,11 @@ function fixedColour(theme: DeckTheme | undefined, role: string): string {
 const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme | undefined, charSpacing: number) =>
   paragraphs.flatMap((p, i) => {
     const breakLine = i < paragraphs.length - 1;
-    if (typeof p === "string") return [{ text: p, options: { breakLine, charSpacing } }];
-    if ("colour" in p) return [{ text: p.text, options: { breakLine, charSpacing, color: fixedColour(theme, p.colour) } }];
+    if (typeof p === "string") return [{ text: p, options: { breakLine, charSpacing, kerning: KERN_FROM_PT } }];
+    if ("colour" in p) return [{ text: p.text, options: { breakLine, charSpacing, kerning: KERN_FROM_PT, color: fixedColour(theme, p.colour) } }];
     return p.runs.map((run, j) => ({
       text: run.text,
-      options: { breakLine: breakLine && j === p.runs.length - 1, softBreakBefore: run.lineBreakBefore, charSpacing, bold: run.bold, italic: run.italic, ...(run.link === undefined ? {} : { hyperlink: { url: run.link } }) },
+      options: { breakLine: breakLine && j === p.runs.length - 1, softBreakBefore: run.lineBreakBefore, charSpacing, kerning: KERN_FROM_PT, bold: run.bold, italic: run.italic, ...(run.link === undefined ? {} : { hyperlink: { url: run.link } }) },
     }));
   });
 
