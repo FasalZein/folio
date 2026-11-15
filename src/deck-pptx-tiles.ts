@@ -10,8 +10,9 @@ import { card } from "./components/card";
 import { grid as gridComponent } from "./components/grid";
 import { regionsOf, type GridBox, type Region, type SlideLayoutName } from "./slide-layouts";
 import { bodySizePt, lengthPt, type Style } from "./style";
-import { isComponent, paragraphRuns, plainLines, plainRuns, regionParagraphs, type Notice, type StatItem } from "./deck-pptx-text";
-import { cardOf, GRID_PER_PT, inches, paragraph, ROLE_COLOUR, roleType, titleLabelShapes, wrappedLines, type Fill, type Measure, type SlideContent, type TileContext } from "./deck-pptx-type";
+import { isComponent, paragraphRuns, plainLines, plainRuns, regionParagraphs, type StatItem } from "./deck-pptx-text";
+import { titleLabelShapes } from "./deck-pptx-label";
+import { cardOf, GRID_PER_PT, inches, paragraph, ROLE_COLOUR, roleType, wrappedLines, type Fill, type Measure, type Notice, type SlideContent, type TileContext } from "./deck-pptx-type";
 
 type StatTile = StatItem & { fill?: Fill | undefined; lead?: boolean | undefined };
 

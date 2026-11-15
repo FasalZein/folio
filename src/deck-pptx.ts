@@ -6,8 +6,8 @@ import { createPptxTsWriter } from "./pptx-ts-writer";
 import { predictLines, type TextBox, type TextBoxLines } from "./text-fit";
 import { regionsOf, STAGE, type RegionName, type SlideLayoutName } from "./slide-layouts";
 import { bodySizePt, lengthPt, type Style } from "./style";
-import { paragraphRuns, type Notice } from "./deck-pptx-text";
-import { GRID_PER_INCH, inches, POINTS_PER_INCH, PowerPointError, SLIDE_WIDTH_IN, themeFontOf, themeFromStyle, trackingPt, type Measure, type SlideContent, type TextBoxSpec } from "./deck-pptx-type";
+import { paragraphRuns } from "./deck-pptx-text";
+import { GRID_PER_INCH, inches, POINTS_PER_INCH, PowerPointError, ROLE_COLOUR, SLIDE_WIDTH_IN, themeFontOf, themeFromStyle, trackingPt, type Measure, type Notice, type SlideContent, type TextBoxSpec } from "./deck-pptx-type";
 import { chartLayout, chartSlide, chartTextMeasure } from "./deck-pptx-chart";
 import { tileGridSlide } from "./deck-pptx-tiles";
 import { regionSlide } from "./deck-pptx-diagrams";
@@ -26,8 +26,8 @@ export { PowerPointError, themeFromStyle } from "./deck-pptx-type";
 // src/deck-pptx-diagrams.ts (every other layout, with the timeline and the
 // decision tree), over src/deck-pptx-text.ts (runs, plain text and its
 // notice) and src/deck-pptx-type.ts (geometry, theme colour slots, type
-// roles, line width and wrap, shared shapes). This module defines the
-// layouts and writes the deck.
+// roles, line width and wrap, shared shapes); src/deck-pptx-label.ts writes
+// the title's label. This module defines the layouts and writes the deck.
 //
 // A region's paragraphs become placeholder paragraphs, with bold, italic and
 // links as formatted runs. The bar chart of a chart slide is a native chart
@@ -84,7 +84,7 @@ function layoutSpec(layout: SlideLayoutName, style: Style, theme: DeckTheme): La
   // Body placeholders count up from idx 1; the title is idx 0.
   let nextBodyIdx = 1;
   // The HTML renderer draws all region text in the ink role.
-  const boxes: [string, TextBoxSpec][] = layout === "chart" ? chartLayout(style).boxes : regionsOf(layout).map(([name, region]): [string, TextBoxSpec] => [name, { ...region, colour: "tx1" }]);
+  const boxes: [string, TextBoxSpec][] = layout === "chart" ? chartLayout(style).boxes : regionsOf(layout).map(([name, region]): [string, TextBoxSpec] => [name, { ...region, colour: ROLE_COLOUR.ink }]);
   const placeholders = boxes.map(([name, region]): TextPlaceholder => {
     const isTitle = name === TITLE_REGION[layout];
     const role = style.roles[region.role];
@@ -103,7 +103,7 @@ function layoutSpec(layout: SlideLayoutName, style: Style, theme: DeckTheme): La
       card: region.card,
     };
   });
-  return { name: layout, background: "bg1", placeholders };
+  return { name: layout, background: ROLE_COLOUR.paper, placeholders };
 }
 
 

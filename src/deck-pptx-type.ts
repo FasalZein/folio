@@ -1,21 +1,16 @@
 // The shared steps of the PowerPoint deck writer (D41, D43, #79): the slide
 // geometry, the theme and its colour slot of each colour role, a type role's
 // settings on a slide, the tracked line width and line wrap, and the shapes
-// every slide kind uses (a filled card, a paragraph, the title's label).
-import type { Box, Card, DeckTheme, ShapeParagraph, TextRun, TextShape, ThemeColour, ThemeFont, BarChartSpec, SlideParagraph, SlideShapes } from "./deck-writer";
+// every slide kind uses (a filled card, a paragraph).
+import type { Box, Card, DeckTheme, ShapeParagraph, TextRun, ThemeColour, ThemeFont, BarChartSpec, SlideParagraph, SlideShapes } from "./deck-writer";
 import { FIXED_COLOUR_ROLES } from "./deck-writer";
 import type { ColourRole } from "./diagram";
 import { FolioError } from "./errors";
 import { wrappedLineCount } from "./text-fit";
-import { STAGE, type GridBox, type Region, type SlideLayoutName } from "./slide-layouts";
+import { STAGE, type GridBox, type Region } from "./slide-layouts";
 import type { RoleName, TypeRoleName } from "./roles";
 import { bodySizePt, lengthPt, type Style } from "./style";
-import type { Notice } from "./deck-pptx-text";
-import { blockParagraphs, isComponent, plainRuns } from "./deck-pptx-text";
-import type { Nodes } from "mdast";
-import type { FilledRegion } from "./deck";
 import { FILLS } from "./components/card";
-import { label } from "./components/label";
 
 /** A style value the PowerPoint file cannot hold. */
 export class PowerPointError extends FolioError {}
@@ -120,6 +115,9 @@ export const wrappedLines = (text: string, type: RoleType, widthPt: number, meas
 /** Bold value labels are measured with the regular font file; this allows for the wider bold letters. */
 export const BOLD_ALLOWANCE = 1.1;
 
+/** Reports, by source line, a block that the PowerPoint file holds only as plain text. */
+export type Notice = (line: number, reason: string) => void;
+
 /** Measures a text in the body font, in points. */
 export type Measure = (text: string, sizePt: number) => number;
 
@@ -145,26 +143,3 @@ export function cardOf(fill: Fill, padding: number, ctx: TileContext): Card {
 
 export const toInches = (grid: number) => grid / GRID_PER_INCH;
 export const NO_INSETS = { left: 0, top: 0, right: 0, bottom: 0 } as const;
-
-/** Room left and right of a label's words for the bracket lines of the bracket variant, in grid units. */
-export const LABEL_SIDE_ROOM = "space-3";
-/** Allows for the label's weight: the words are measured with the regular font file. */
-export const LABEL_WIDTH_ALLOWANCE = 1.15;
-
-/** The label of a title region (D77): one line in the label role, right aligned at the top right of the region, as the HTML floats it. */
-function labelShape(words: string, region: GridBox, ctx: TileContext): TextShape {
-  const type = roleType("label", ctx.style, ctx.theme);
-  const wordsPt = trackedWidthPt(words, type, ctx.measure) * LABEL_WIDTH_ALLOWANCE;
-  const width = Math.min(region.width, wordsPt * GRID_PER_PT + 2 * ctx.grid(ctx.style.roles[LABEL_SIDE_ROOM]));
-  const box: GridBox = { x: region.x + region.width - width, y: region.y, width, height: type.lineSpacingPt * GRID_PER_PT };
-  return { name: "label", box: inches(box), card: undefined, align: "right", paragraphs: [paragraph(plainRuns(words), type, ROLE_COLOUR.ink, 0)] };
-}
-
-/** D77: the layouts whose title region draws its label as a native text shape (#43, #44); on every other layout a label stays plain text, with a notice. */
-const LABEL_LAYOUTS: ReadonlySet<SlideLayoutName> = new Set(["tile-grid", "timeline"]);
-
-/** The labels of a region on a layout, and their native shapes, which are drawn before the title so that they read first, as in the PDF. */
-export function titleLabelShapes(layout: SlideLayoutName, region: FilledRegion<SlideLayoutName>, box: GridBox, ctx: TileContext): { labels: Nodes[]; shapes: TextShape[] } {
-  const labels = LABEL_LAYOUTS.has(layout) && region.name === "title" ? region.body.filter((block) => isComponent(block, label.name)) : [];
-  return { labels, shapes: labels.map((block) => labelShape(blockParagraphs(block, ctx.style.variants).join(" ").trim(), box, ctx)) };
-}

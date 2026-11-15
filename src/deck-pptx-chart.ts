@@ -9,8 +9,8 @@ import { textWidthMeasure } from "./text-fit";
 import { CHART_COLUMNS, regionsOf, type GridBox, type SlideLayoutName } from "./slide-layouts";
 import type { TypeRoleName } from "./roles";
 import { bodySizePt, lengthPt, type Style } from "./style";
-import { paragraphRuns, plainLines, type Notice } from "./deck-pptx-text";
-import { BOLD_ALLOWANCE, GRID_PER_INCH, GRID_PER_PT, inches, POINTS_PER_INCH, ROLE_COLOUR, themeFontOf, type Measure, type SlideContent, type TextBoxSpec } from "./deck-pptx-type";
+import { paragraphRuns, plainLines } from "./deck-pptx-text";
+import { BOLD_ALLOWANCE, GRID_PER_INCH, GRID_PER_PT, inches, POINTS_PER_INCH, ROLE_COLOUR, themeFontOf, type Measure, type Notice, type SlideContent, type TextBoxSpec } from "./deck-pptx-type";
 
 /**
  * D81, D74: the chart layout in PowerPoint. The HTML (src/deck-render.ts)
