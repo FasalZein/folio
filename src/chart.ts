@@ -61,11 +61,18 @@ export function takeawayParts(takeaway: string): { text: string; marked: boolean
 /** The takeaway as it prints: each mark's words in place. */
 export const takeawayText = (takeaway: string): string => takeaway.replace(MARK, "$1");
 
-/** The value label of one bar: the value as written, then the unit. */
-function valueText(series: BarSeries, index: number): string {
-  const value = series.values[index]!.written;
-  return series.unit === undefined ? value : `${value} ${series.unit}`;
+/**
+ * D84: a value as written, then its unit. A unit that starts with a letter
+ * follows a space ("21 min"); one that starts with a symbol follows tight
+ * ("86%"). The nested arcs print their values with it too.
+ */
+export function withUnit(written: string, unit: string | undefined): string {
+  if (unit === undefined) return written;
+  return /^\p{L}/u.test(unit) ? `${written} ${unit}` : `${written}${unit}`;
 }
+
+/** The value label of one bar: the value as written, then the unit. */
+const valueText = (series: BarSeries, index: number): string => withUnit(series.values[index]!.written, series.unit);
 
 /** D68: with more than one series, each series is named in place, on its first bar. */
 function barLabel(chart: BarChart, series: BarSeries, index: number): string {

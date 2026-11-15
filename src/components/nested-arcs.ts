@@ -1,5 +1,6 @@
 import type { Element, ElementContent } from "hast";
-import { DIAGRAM_ATTRIBUTE, DIAGRAM_CSS } from "../diagram";
+import { MARK, takeawayParts, takeawayText, withUnit } from "../chart";
+import { DIAGRAM_CSS } from "../diagram";
 import { defineComponent, type FieldProblem, type FieldValues, type WrittenNumber } from "./definition";
 
 // Ticket #33: nested arcs, a grid diagram (D36, D66). A fenced data block
@@ -19,8 +20,32 @@ const BOX = 168;
 const CENTRE = BOX / 2;
 const STROKE = 18;
 const RING_STEP = 24;
-/** The outermost ring's radius: its stroke touches the box edge less a margin of 1 unit. */
-const OUTER_RADIUS = CENTRE - STROKE / 2 - 1;
+/** The rings' outer edge: the box edge less a margin of 1 unit. */
+const OUTER_EDGE = CENTRE - 1;
+/** The rings' inner edge with three arcs at the DESIGN.md sizes: the hole that four arcs keep too (D84). */
+const INNER_EDGE = OUTER_EDGE - 3 * STROKE - 2 * (RING_STEP - STROKE);
+
+/** The ring geometry for a number of arcs, in box units. */
+type Rings = { readonly stroke: number; readonly step: number; readonly radii: readonly number[] };
+
+/**
+ * D84: one to three arcs keep the DESIGN.md sizes. Four arcs fit the band of
+ * three (OUTER_EDGE to INNER_EDGE): the stroke and the gap shrink in the
+ * DESIGN.md ratio, so the innermost ring keeps the same hole.
+ */
+function ringsFor(count: number): Rings {
+  const gapShare = (RING_STEP - STROKE) / STROKE;
+  const stroke = count <= 3 ? STROKE : (OUTER_EDGE - INNER_EDGE) / (count + (count - 1) * gapShare);
+  const step = count <= 3 ? RING_STEP : stroke * (1 + gapShare);
+  return { stroke, step, radii: Array.from({ length: count }, (_, i) => OUTER_EDGE - stroke / 2 - i * step) };
+}
+
+/**
+ * D84: the shortest arc drawn, as a length of the ring in stroke widths
+ * (before the round ends). A smaller value draws this long, so it reads as an
+ * arc and not as a dot; its value text is exact. A value of 0 draws no arc.
+ */
+const SHORTEST_ARC_STROKES = 1.5;
 
 const SCHEMA = {
   takeaway: { kind: "text", required: true },
@@ -38,9 +63,15 @@ const SCHEMA = {
 
 type NestedArcsFields = FieldValues<typeof SCHEMA>;
 
-/** D17, D74, D83: at most four arcs; each value 0 to 100; an inner value not over the one around it; exactly one takeaway arc. */
+// The layer rule check reads every string as CSS, and "mark" is a CSS colour name: the reason writes it through this constant (AGENTS.md).
+const MARK_NAME = "mark";
+
+/** D17, D74, D77, D83: marks only in the takeaway; at most four arcs; each value 0 to 100; an inner value not over the one around it; exactly one takeaway arc. */
 function checkArcs(fields: NestedArcsFields): FieldProblem[] {
-  const problems: FieldProblem[] = [];
+  const texts: { path: FieldProblem["path"]; text: string | undefined }[] = [{ path: ["unit"], text: fields.unit }, ...fields.arcs.map((arc, i) => ({ path: ["arcs", i, "label"] as FieldProblem["path"], text: arc.label }))];
+  const problems: FieldProblem[] = texts
+    .filter(({ text }) => text !== undefined && new RegExp(MARK.source).test(text))
+    .map(({ path }) => ({ path, reason: `a :${MARK_NAME} is allowed only in the takeaway, where it draws its second part in the muted colour; write these words without it` }));
   if (fields.arcs.length > MAX_ARCS) problems.push({ path: ["arcs", MAX_ARCS], reason: `the nested arcs hold at most ${MAX_ARCS} arcs, and this one has ${fields.arcs.length}` });
   let takeaway: number | undefined;
   fields.arcs.forEach((arc, i) => {
@@ -56,12 +87,12 @@ function checkArcs(fields: NestedArcsFields): FieldProblem[] {
   return problems;
 }
 
-/** A value as it prints: as written, then the unit, as the bar chart prints its unit (src/chart.ts). */
-const valueText = (value: WrittenNumber, unit: string | undefined) => (unit === undefined ? value.written : `${value.written} ${unit}`);
+/** A value as it prints: as written, then the unit, spaced as the bar chart's (D84, src/chart.ts withUnit). */
+const valueText = (value: WrittenNumber, unit: string | undefined) => withUnit(value.written, unit);
 
 /** The text in the order the HTML prints it: each arc's label and value, outermost first, then the takeaway. The PowerPoint plain-text copy prints it. */
 export function nestedArcsTexts(fields: NestedArcsFields): string[] {
-  return [...fields.arcs.flatMap((arc) => [arc.label, valueText(arc.value, fields.unit)]), fields.takeaway];
+  return [...fields.arcs.flatMap((arc) => [arc.label, valueText(arc.value, fields.unit)]), takeawayText(fields.takeaway)];
 }
 
 const element = (tagName: string, className: string, children: ElementContent[]): Element => ({ type: "element", tagName, properties: { className: [className] }, children });
@@ -79,15 +110,16 @@ const circle = (radius: number, colour: string, share?: number): Element => ({
 
 /** The Gulf drawing: one diagram card; the name rows and the rings side by side, then the takeaway sentence. */
 function renderNestedArcs(fields: NestedArcsFields): Element {
-  const radii = fields.arcs.map((_, i) => OUTER_RADIUS - i * RING_STEP);
+  const { stroke, step, radii } = ringsFor(fields.arcs.length);
+  const shortest = (r: number) => (SHORTEST_ARC_STROKES * stroke * FULL_RING) / (2 * Math.PI * r);
   const rings: Element = {
     type: "element",
     tagName: "svg",
     // The names and values are the text of the diagram; the drawing repeats them, so it is hidden from assistive technology.
-    properties: { className: ["nested-arcs-rings"], viewBox: `0 0 ${BOX} ${BOX}`, ariaHidden: "true", fill: "none", strokeLinecap: "round", strokeWidth: String(STROKE) },
+    properties: { className: ["nested-arcs-rings"], viewBox: `0 0 ${BOX} ${BOX}`, ariaHidden: "true", fill: "none", strokeLinecap: "round", strokeWidth: String(stroke) },
     children: [
       ...radii.map((r) => circle(r, "paper")),
-      ...fields.arcs.map((arc, i) => circle(radii[i]!, arc.takeaway === true ? "panel" : "tile", arc.value.value)),
+      ...fields.arcs.flatMap((arc, i) => (arc.value.value === 0 ? [] : [circle(radii[i]!, arc.takeaway === true ? "panel" : "tile", Math.max(arc.value.value, shortest(radii[i]!)))])),
     ],
   };
   const names = element(
@@ -95,17 +127,25 @@ function renderNestedArcs(fields: NestedArcsFields): Element {
     "nested-arcs-names",
     fields.arcs.map((arc) => element("p", "nested-arcs-name", [text(`${arc.label} `), element("span", "nested-arcs-value", [text(valueText(arc.value, fields.unit))])])),
   );
-  const root = element("figure", "diagram nested-arcs", [element("div", "nested-arcs-shape", [names, rings]), element("p", "nested-arcs-takeaway", [text(fields.takeaway)])]);
+  // D77: the takeaway's marked words are its grey part, as in the bar chart and the ranked bar list (src/chart.ts takeawayParts; the mark component styles .mark).
+  const takeaway = element(
+    "p",
+    "nested-arcs-takeaway",
+    takeawayParts(fields.takeaway).map(({ text: words, marked }) => (marked ? element("span", "mark", [text(words)]) : text(words))),
+  );
+  const root = element("figure", "diagram nested-arcs", [element("div", "nested-arcs-shape", [names, rings]), takeaway]);
+  // The rows follow the rings (D84): each row is one ring step high and centred on the top of its ring.
+  const rowStyle = `--ring-row: ${step / BOX}; --ring-top: ${(CENTRE - radii[0]! - step / 2) / BOX};`;
   // The diagram attribute lets the diagram text and fit checks read it (src/fixed-pages.ts DRAWN_ROOTS).
-  return { ...root, properties: { ...root.properties, dataDiagram: "" } };
+  return { ...root, properties: { ...root.properties, style: rowStyle, dataDiagram: "" } };
 }
 
 /**
  * The Gulf look, roles only (D14), inside the diagram card (DIAGRAM_CSS).
  * --arc-size is the rings' width: space-8 times 2.5 (160 px on A4, as on the
- * approved stats page). A name row is RING_STEP of BOX of it high, so each row
- * is centred on the top of its ring; the rows start STROKE / 2 + 1 - RING_STEP
- * / 2 units above the box (the first ring's top less half a row). Names and
+ * approved stats page). A name row is one ring step of it high
+ * (--ring-row), so each row is centred on the top of its ring; the rows
+ * start half a row above the first ring's top (--ring-top). Names and
  * values stay on one line; one that is too long runs past the card, and the
  * diagram fit check fails it. In a deck region the card takes the region's
  * height and the rings take the height that the card's padding, the gap and
@@ -121,6 +161,15 @@ function renderNestedArcs(fields: NestedArcsFields): Element {
  */
 const TOO_SMALL_TEXT_SHARE = 0.5;
 
+/**
+ * The line height of a name row. A row is one line of text in a box of a
+ * fixed height (one ring step), so the body role's line height (1.5, for
+ * running text) would only shrink the text: four arcs (D84) take rows of
+ * about 13 px on A4, which fit text at the body size less a little, above
+ * the label role.
+ */
+const NAME_LINE_HEIGHT = 1.2;
+
 /** The takeaway lines that a deck region keeps free under the rings. */
 const TAKEAWAY_LINES = 1;
 
@@ -128,8 +177,8 @@ const NESTED_ARCS_CSS = `
 .nested-arcs { display: flex; flex-direction: column; gap: var(--space-5); --arc-size: calc(var(--space-8) * 2.5); }
 .nested-arcs-shape { display: grid; grid-template-columns: minmax(0, max-content) var(--arc-size); justify-content: start; column-gap: var(--space-3); align-items: start; }
 .nested-arcs-rings { display: block; width: var(--arc-size); height: var(--arc-size); }
-.nested-arcs-names { display: grid; grid-auto-rows: calc(var(--arc-size) * ${RING_STEP / BOX}); margin-top: calc(var(--arc-size) * ${(STROKE / 2 + 1 - RING_STEP / 2) / BOX}); --arc-text-size: max(calc(var(--label-size) * ${TOO_SMALL_TEXT_SHARE}), min(var(--body-size), calc(var(--arc-size) * ${RING_STEP / BOX} / var(--body-line-height)))); }
-.nested-arcs-name { display: flex; align-items: center; justify-content: flex-end; margin: 0; white-space: nowrap; font-family: var(--body-family); font-size: var(--arc-text-size); font-weight: var(--body-weight); line-height: var(--body-line-height); letter-spacing: var(--body-tracking); color: var(--ink); }
+.nested-arcs-names { display: grid; grid-auto-rows: calc(var(--arc-size) * var(--ring-row)); margin-top: calc(var(--arc-size) * var(--ring-top)); --arc-text-size: max(calc(var(--label-size) * ${TOO_SMALL_TEXT_SHARE}), min(var(--body-size), calc(var(--arc-size) * var(--ring-row) / ${NAME_LINE_HEIGHT}))); }
+.nested-arcs-name { display: flex; align-items: center; justify-content: flex-end; margin: 0; white-space: nowrap; font-family: var(--body-family); font-size: var(--arc-text-size); font-weight: var(--body-weight); line-height: ${NAME_LINE_HEIGHT}; letter-spacing: var(--body-tracking); color: var(--ink); }
 .nested-arcs-value { margin-left: var(--space-1); font-weight: 650; font-variant-numeric: tabular-nums lining-nums; }
 .nested-arcs-takeaway { margin: 0; font-family: var(--heading-family); font-size: var(--heading-size); font-weight: 400; line-height: var(--heading-line-height); letter-spacing: var(--heading-tracking); color: var(--ink); text-wrap: balance; }
 [data-region] > .nested-arcs { --arc-size: calc(var(--region-height) - 2 * var(--space-6) - var(--space-5) - ${TAKEAWAY_LINES} * var(--heading-size) * var(--heading-line-height)); }
@@ -138,7 +187,7 @@ const NESTED_ARCS_CSS = `
 
 export const nestedArcs = defineComponent({
   name: "nested-arcs",
-  purpose: "Shows up to four percents as arcs one inside the other, each with its label and value, and a takeaway sentence under them.",
+  purpose: `Shows up to four percents as arcs one inside the other, each with its label and value, and a takeaway sentence under them (its second part may be marked with :${MARK_NAME}[words]).`,
   form: "fenced",
   example: {
     fields: {
@@ -154,7 +203,7 @@ export const nestedArcs = defineComponent({
   schema: SCHEMA,
   variants: ["plain"],
   variantHelp: {
-    plain: `at most ${MAX_ARCS} arcs, outermost first; each value is a percent of a full ring (0 to 100) and no greater than the value of the arc around it; each arc starts at 12 o'clock and runs clockwise; the unit prints after each value; the arc with takeaway true (exactly one) takes the panel colour, the others the tile colour; labels and values sit in rows to the left of the rings, the takeaway sentence under them`,
+    plain: `at most ${MAX_ARCS} arcs, outermost first; each value is a percent of a full ring (0 to 100) and no greater than the value of the arc around it; each arc starts at 12 o'clock and runs clockwise; the unit prints after each value, after a space when it starts with a letter ("21 min"), tight when it starts with a symbol ("86%"); four arcs take a thinner stroke so they fit the circle of three; the arc with takeaway true (exactly one) takes the panel colour, the others the tile colour; labels and values sit in rows to the left of the rings, the takeaway sentence under them, its :${MARK_NAME}[words] drawn as its second part in the muted colour`,
   },
   check: checkArcs,
   // Until native PowerPoint arcs (DESIGN.md: the "arc" preset shape), plain lines.

@@ -68,8 +68,8 @@ describe("nested arcs", () => {
       expect(run.stderr).toBe("");
       expect(run.exitCode).toBe(0);
       const text = await pdfText(join(workDir, "page", "page.pdf"));
-      // D83: the unit prints after each value, as the bar chart prints its unit.
-      for (const words of ["Vaccination 86 %", "Screening 64 %", "Follow-up calls 41 %", "Follow-up calls are furthest behind, with six weeks left."]) expect(text).toContain(words);
+      // D83, D84: the unit prints right after each value; a unit that starts with a symbol prints with no space.
+      for (const words of ["Vaccination 86%", "Screening 64%", "Follow-up calls 41%", "Follow-up calls are furthest behind, with six weeks left."]) expect(text).toContain(words);
     },
     BUILD_TIMEOUT_MS,
   );
@@ -132,6 +132,8 @@ describe("nested arcs", () => {
     // D83: exactly one arc carries takeaway: true.
     { name: "no-takeaway", marker: "arcs:", field: "arcs", reason: "one arc needs takeaway: true: the arc that the takeaway sentence is about" },
     { name: "two-takeaways", marker: "takeaway: true", field: "arcs[1].takeaway", reason: 'only one arc can be the takeaway\'s, and arcs[0] ("Vaccination") is already', after: "- label: Screening" },
+    // D77: a mark draws the grey part of the takeaway only.
+    { name: "mark-elsewhere", marker: "- label: Vaccination :mark", field: "arcs[0].label", reason: "a :mark is allowed only in the takeaway, where it draws its second part in the muted colour; write these words without it" },
     { name: "missing-key", marker: "value: !data", field: "arcs[0].value", reason: 'data key "targets.nope": the source names no data file (add "data: <path>" to the front matter)' },
   ] as const;
 
@@ -181,7 +183,7 @@ describe("nested arcs", () => {
       expect(run.exitCode).toBe(0);
       expect(existsSync(join(workDir, "deck", "deck.pptx"))).toBe(true);
       const text = await pdfText(join(workDir, "deck", "deck.pdf"));
-      for (const words of ["Vaccination 86 %", "Follow-up calls 41 %", "six weeks left."]) expect(text).toContain(words);
+      for (const words of ["Vaccination 86%", "Follow-up calls 41%", "six weeks left."]) expect(text).toContain(words);
     },
     BUILD_TIMEOUT_MS,
   );
@@ -194,7 +196,28 @@ describe("nested arcs", () => {
       expect(run.stderr).toBe("");
       expect(run.exitCode).toBe(0);
       const text = await pdfText(join(workDir, "worst-case", "worst-case.pdf"));
-      for (const words of ["Childhood vaccination at every clinic 100 % of the yearly target", "Évaluation du dépistage à Ørestad 99.5 %", "Follow-up calls after discharge 3.25 %", "Home visits to patients over 80 0.5 %", "before the board meets in December."]) expect(text).toContain(words);
+      for (const words of ["Childhood vaccination at every clinic 100% of the yearly target", "Évaluation du dépistage à Ørestad 99.5%", "Follow-up calls after discharge 3.25%", "Home visits to patients over 80 0.5%", "before the board meets in December."]) expect(text).toContain(words);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "four arcs build: a marked takeaway prints whole, and each ring is drawn as an arc, the innermost with a small value too (D84)",
+    async () => {
+      const source = fixtureSource("four-arcs");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const text = await pdfText(join(workDir, "four-arcs", "four-arcs.pdf"));
+      for (const words of ["Home visits 2%", "Home visits are furthest behind, at 2% of the target"]) expect(text).toContain(words);
+      // D84: the four rings fit the circle of three; the innermost ring keeps a hole, and its arc is longer than it is wide.
+      const html = readFileSync(join(workDir, "four-arcs", "four-arcs.html"), "utf8");
+      const radii = [...html.matchAll(/<circle[^>]* r="([\d.]+)"[^>]*stroke-dasharray/g)].map((m) => Number(m[1]));
+      expect(radii).toHaveLength(4);
+      const stroke = Number(/stroke-width="([\d.]+)"/.exec(html)![1]);
+      expect(Math.min(...radii) - stroke / 2).toBeGreaterThanOrEqual(17 - 0.01);
+      expect(Math.max(...radii) + stroke / 2).toBeLessThanOrEqual(83 + 0.01);
+      expect(html).toContain('<span class="mark">at 2% of the target</span>');
     },
     BUILD_TIMEOUT_MS,
   );
@@ -202,6 +225,7 @@ describe("nested arcs", () => {
   // T5: the look of styles/gulf/DESIGN.md "Nested arcs" and the approved stats page (D74), on a page, in a slide region and in the worst case.
   test("the nested arcs on an A4 page in Gulf equal their stored reference image", () => expectReferenceImages("nested-arcs/page", "nested-arcs-page-gulf"), BUILD_TIMEOUT_MS);
   test("the deck nested arcs in Gulf equal their stored reference image", () => expectReferenceImages("nested-arcs/deck", "nested-arcs-deck-gulf"), BUILD_TIMEOUT_MS);
+  test("four nested arcs with a marked takeaway in Gulf equal their stored reference image", () => expectReferenceImages("nested-arcs/four-arcs", "nested-arcs-four-arcs-gulf"), BUILD_TIMEOUT_MS);
   test("the worst-case nested arcs in Gulf equal their stored reference image", () => expectReferenceImages("nested-arcs/worst-case", "nested-arcs-worst-case-gulf"), BUILD_TIMEOUT_MS);
 
   test("the page CSS holds the shared diagram card once, though the timeline and the nested arcs both list it", () => {
