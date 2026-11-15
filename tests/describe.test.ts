@@ -61,15 +61,31 @@ function printedExample(stdout: string): string {
   return stdout.slice(at + marker.length).trimEnd();
 }
 
-/** The text values in example fields, which a renderer prints. Choice values only pick a shape. */
+/**
+ * The text values in example fields, which a renderer prints. Choice values only
+ * pick a shape; a flag only picks a colour; a month places a bar and prints as a
+ * quarter label. A number prints as written (D81). A flow source (#34) prints the
+ * words of its nodes and lines, not the source.
+ */
 function textValues(fields: { readonly [field: string]: Field }, values: Readonly<Record<string, unknown>>): string[] {
   return Object.entries(fields).flatMap(([name, field]) => {
     const value = values[name];
     if (value === undefined) return [];
-    if (field.kind === "text") return [String(value)];
+    if (field.kind === "text") return String(value).startsWith("flowchart") ? flowWords(String(value)) : [String(value)];
+    if (field.kind === "number") return [writtenOf(value)];
+    if (field.kind === "text-list") return (value as unknown[]).map(String);
+    if (field.kind === "number-list") return (value as unknown[]).map(writtenOf);
     if (field.kind === "list") return (value as Record<string, unknown>[]).flatMap((item) => textValues(field.item, item));
     return [];
   });
+}
+
+/** A checked number field keeps the text as the source wrote it beside its value. */
+const writtenOf = (value: unknown): string => (value as { written: string }).written;
+
+/** The words of a Mermaid flowchart source: each node's id(text) or id[text], and each line's |label|. */
+function flowWords(source: string): string[] {
+  return [...source.matchAll(/\(([^)]*)\)|\[([^\]]*)\]|\|([^|]*)\|/g)].map((match) => match[1] ?? match[2] ?? match[3] ?? "");
 }
 
 /**
@@ -142,12 +158,14 @@ describe("folio describe", () => {
         const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(workDir, name, `${name}.pdf`))));
         // A long line may wrap; the PDF text then breaks it with a newline.
         const text = (await extractText(pdf, { mergePages: true })).text.replace(/\s+/g, " ");
-        // A component with a plain-text copy (a diagram, a chart) prints those words; its fields may hold a source, such as a flow source (#34).
-        const expected = definition.plainText === undefined ? textValues(definition.schema, definition.example.fields) : definition.plainText(definition.example.fields);
+        // The expected words come from the example's own fields, not from a component's
+        // plain-text hook (code under test, the PowerPoint copy), so a field that both
+        // the drawing and the hook drop still fails here.
+        const expected = textValues(definition.schema, definition.example.fields);
         if (definition.form === "named-block") expected.push(...bodyText(definition.example.body));
         // An inline component prints its words: the text of the example with each :name[words] as its words.
         if (definition.form === "inline") expected.push(...bodyText(definition.example.body.replace(/:[a-z-]+\[([^\]]*)\]/g, "$1")));
-        // The cover has no fields: it prints front matter values (#31), and only the cover prints the date.
+        // The cover also prints front matter values (#31), and only the cover prints the date.
         if (name === "cover") expected.push("2026-11-13");
         expect(expected.length).toBeGreaterThan(0);
         // A field that may mark words (the bar chart takeaway, D77) prints each :mark[words] as its words.

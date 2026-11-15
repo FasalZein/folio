@@ -5,13 +5,15 @@
 // be one group of native shapes written from the diagram data, not a
 // picture. The test reads the HTML renderer's places from the built HTML file
 // in Chrome: an independent reference for the renderer, which never reads Chrome.
+// The build runs the text parity check (T4) on every deck and exits 1 with a
+// `build check "text parity" failed` line when it fails, so build() throws; the
+// tests read the exit code and stderr and call nothing in src/.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
 import { chromium } from "playwright";
-import { checkTextParity } from "../src/build-checks";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const sampleDeck = join(import.meta.dir, "..", "samples", "deck.md");
@@ -169,7 +171,7 @@ describe("timeline in PowerPoint (#44)", () => {
     const html = await htmlBoxes(built.outside!.html, 1, '[data-region="timeline"] .diagram-note');
     expect(notes.map((n) => n.text)).toEqual(html.map((h) => h.text.trim()));
     notes.forEach((note, i) => expect({ note: i + 1, top: Math.abs(note.box.y - html[i]!.y) <= 1 }).toEqual({ note: i + 1, top: true }));
-    expect(await checkTextParity(built.outside!.pdf, built.outside!.pptx)).toEqual([]);
+    // The build ran the text parity check and printed nothing: no problem and no plain-text notice.
     expect(built.outside!.stderr).toBe("");
   }, BUILD_TIMEOUT_MS);
 });
@@ -245,8 +247,9 @@ describe("both diagrams (#44)", () => {
     }
   });
 
-  test("the text parity check passes for both slides, and neither diagram is written as plain text", async () => {
-    for (const deck of ["sample", "tree"]) expect(await checkTextParity(built[deck]!.pdf, built[deck]!.pptx)).toEqual([]);
+  test("the text parity check passes for both slides, and neither diagram is written as plain text", () => {
+    // Both builds exited 0 (build() throws otherwise), so the build's text parity check passed.
+    for (const deck of ["sample", "tree"]) expect(built[deck]!.stderr).not.toContain('build check "text parity"');
     // The sample's chart label (slide 2) is still plain text; the timeline slide (3) has no notice.
     expect(built.sample!.stderr.split("\n").filter((line) => / slide 3: /.test(line))).toEqual([]);
     expect(built.tree!.stderr).toBe("");
