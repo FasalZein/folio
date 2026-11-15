@@ -175,7 +175,12 @@ describe("bar chart", () => {
     { name: "too-many-digits", marker: '- "1000', field: "series[0].values[1]", reason: "is too large to draw; give a value under 1e308" },
     // D98: an unquoted YAML number that would print differently from the source fails and says to quote it.
     { name: "unquoted-decimal", marker: "- 3.50", field: "series[0].values[1]", reason: 'the unquoted number 3.50 would print as 3.5; write it in quotes ("3.50") to print it as written' },
+    // D98: quoted, 1e3 is not a number a number field takes, so the reason gives the digits it would print instead of quotes.
+    { name: "unquoted-exponent", marker: "- 1e3", field: "series[0].values[1]", reason: 'the unquoted number 1e3 would print as 1000; a number field takes digits, so write the number as it should print, such as "1000"' },
+    // D98: a text field takes any quoted text, so there the reason still says to quote it.
+    { name: "unquoted-exponent-text", marker: "total: 1e3", field: "total", reason: 'the unquoted number 1e3 would print as 1000; write it in quotes ("1e3") to print it as written' },
     // D77: a mark in the takeaway needs its closing "]", or its raw text would print.
+    { name: "unclosed-then-closed", marker: "takeaway:", field: "takeaway", reason: '":mark[" has no closing "]"; end the marked words with "]"' },
     { name: "unclosed-mark", marker: "takeaway:", field: "takeaway", reason: '":mark[" has no closing "]"; end the marked words with "]"' },
     // A word is not a number: the reason gives the form a number list takes.
     { name: "not-number", marker: "- many", field: "series[0].values[1]", reason: '"many" is not a number (a list of numbers, such as [21, 9.5, "1,250", !data waits.harbour])' },

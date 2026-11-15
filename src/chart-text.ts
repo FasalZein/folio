@@ -15,9 +15,11 @@ export const CHART_ATTRIBUTE = "data-chart";
  * D77, D78: the takeaway may mark words, `:mark[words]`; a chart draws them
  * as the title's grey part (the mark component's styling). Only the takeaway
  * reads marks: each chart fails one in any other field, and an unclosed one
- * anywhere (takeawayMarkProblems). The words cannot hold a "]", as in a title.
+ * anywhere (takeawayMarkProblems). The words cannot hold a "]", as in a title,
+ * nor another mark's opening: in "a :mark[b :mark[c]" only ":mark[c]" is a
+ * mark, so the first one is unclosed.
  */
-export const MARK = new RegExp(`:${mark.name}\\[([^\\]]*)\\]`, "g");
+export const MARK = new RegExp(`:${mark.name}\\[((?:(?!:${mark.name}\\[)[^\\]])*)\\]`, "g");
 
 /** The opening of a mark, closed or not. */
 const MARK_OPENING = `:${mark.name}[`;
