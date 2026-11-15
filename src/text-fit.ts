@@ -1,17 +1,25 @@
-import { buildFitParagraphs, FontMetricsRegistry, makeRegistryResolver, measureLayout, parseFontMetrics } from "pptx-ts/measure";
+import { parse, type Font, type Glyph } from "opentype.js";
 import { FolioError } from "./errors";
 
 // D42, T4: text fit from font metrics. The line count PowerPoint gives a text
-// box is predicted from the advance widths of the real font file, with the
-// wrap model of pptx-ts/measure, never from Chrome (D11). The text fit build
-// check (src/build-checks.ts) compares it with the line count in the Chrome
-// render. The spike measured both in PowerPoint (spike/pptx/NOTE.md findings
-// 16 and 34): the raw advances gave PowerPoint's count in 27 of 27 boxes, and
-// the 3 percent wider advances that pptx-ts calibrated gave one box a line too
-// many. So the prediction uses the raw advances.
-const RAW_ADVANCES = 1;
-const FULL_SCALE_PCT = 100;
-const NO_SPACING_REDUCTION_PCT = 0;
+// box is predicted from the real font file, never from Chrome (D11). The text
+// fit build check (src/build-checks.ts) compares it with the line count in the
+// Chrome render. The spike measured both in PowerPoint (spike/pptx/NOTE.md
+// findings 16 and 34): the raw advances gave PowerPoint's count, and 3 percent
+// wider advances gave one box a line too many. So the width is not widened.
+//
+// #61 measured Microsoft PowerPoint 16.115 for Mac on text near a line break
+// (report: ~/.pi/artifacts/worker/folio-61-pptx-text-fit/report.md):
+// - kerning: PowerPoint pair-kerns with the font's GPOS kern values, as Chrome
+//   does, on runs at or above their kern size; the writer makes every run kerned
+//   (src/pptx-ts-writer.ts), so the prediction kerns every run, tracked or not;
+// - ligatures: PowerPoint joins the font's standard ligatures (fi, fl, ff, ffi,
+//   ffl), as Chrome does, so the prediction measures the ligature glyphs; with
+//   letter spacing Chrome joins none, so neither does the prediction;
+// - soft hyphen (U+00AD): PowerPoint draws it at zero width and never breaks a
+//   line there; the slide CSS turns soft hyphen breaks off in Chrome
+//   (src/deck-render.ts), so the prediction drops it;
+// - tracking: PowerPoint adds the letter spacing (spc) after every character.
 
 /** One text box of a slide, as the PowerPoint file holds it. */
 export type TextBox = {
@@ -32,19 +40,93 @@ export type TextBox = {
 /** The predicted line count of one text box. */
 export type TextBoxLines = { slide: number; region: string; lines: number };
 
+const SOFT_HYPHEN = /\u00ad/g;
+/** A line breaks only at a space; a no-break space (U+00A0) holds its words together. */
+const BREAKABLE_SPACE = " ";
+/** The OpenType script and language whose standard ligatures (liga) apply to Latin text. */
+const LIGATURE_SCRIPT = "latn";
+const LIGATURE_LANGUAGE = "dflt";
+
+type Ligature = { sub: readonly number[]; by: number };
+
+/** The parts of a font file the prediction reads: glyphs, GPOS pair kerning and the standard ligatures. */
+class FontShaper {
+  private readonly ligatures: readonly Ligature[];
+  constructor(private readonly font: Font) {
+    // Longest first, so "ffi" joins before "ff".
+    this.ligatures = [...font.substitution.getLigatures("liga", LIGATURE_SCRIPT, LIGATURE_LANGUAGE)].sort((a, b) => b.sub.length - a.sub.length);
+  }
+
+  private glyphs(text: string, ligate: boolean): Glyph[] {
+    const glyphs = [...text].map((ch) => this.font.charToGlyph(ch));
+    if (!ligate) return glyphs;
+    const out: Glyph[] = [];
+    for (let i = 0; i < glyphs.length; ) {
+      const ligature = this.ligatures.find(({ sub }) => sub.every((index, k) => glyphs[i + k]?.index === index));
+      if (ligature === undefined) {
+        out.push(glyphs[i++]!);
+      } else {
+        out.push(this.font.glyphs.get(ligature.by));
+        i += ligature.sub.length;
+      }
+    }
+    return out;
+  }
+
+  /** The width of one line of text, in points: advances, pair kerning, and the letter spacing after every character. */
+  widthPt(text: string, sizePt: number, charSpacingPt: number): number {
+    const glyphs = this.glyphs(text, charSpacingPt === 0);
+    let units = 0;
+    glyphs.forEach((glyph, i) => {
+      units += glyph.advanceWidth ?? 0;
+      if (i > 0) units += this.font.getKerningValue(glyphs[i - 1]!, glyph);
+    });
+    return (units * sizePt) / this.font.unitsPerEm + charSpacingPt * [...text].length;
+  }
+}
+
+/** The lines of one paragraph segment (no hard break inside) in a box: greedy, breaking only at spaces. */
+function segmentLines(segment: string, fits: (line: string) => boolean): number {
+  let lines = 1;
+  let line = "";
+  for (const word of segment.split(BREAKABLE_SPACE)) {
+    const candidate = line === "" ? word : line + BREAKABLE_SPACE + word;
+    if (line === "" || fits(candidate)) {
+      line = candidate;
+    } else {
+      lines++;
+      line = word;
+    }
+    // A word wider than the box breaks between characters.
+    while (!fits(line) && [...line].length > 1) {
+      const chars = [...line];
+      let n = 1;
+      while (n < chars.length && fits(chars.slice(0, n + 1).join(""))) n++;
+      lines++;
+      line = chars.slice(n).join("");
+    }
+  }
+  return lines;
+}
+
 /** The line count each text box gets in PowerPoint, predicted from its font file. */
 export async function predictLines(boxes: readonly TextBox[]): Promise<TextBoxLines[]> {
-  const registry = new FontMetricsRegistry();
-  for (const box of boxes) {
-    if (registry.get(box.family) === undefined) registry.set(box.family, await parseFontMetrics(box.fontFile));
-  }
-  const approximated = new Set<string>();
-  const resolve = makeRegistryResolver(registry, (face) => approximated.add(face));
+  const shapers = new Map<string, FontShaper>();
   return boxes.map((box) => {
-    const runs = box.paragraphs.map((text, i) => ({ text, options: { breakLine: i < box.paragraphs.length - 1 } }));
-    const paragraphs = buildFitParagraphs(runs, { fontFace: box.family, fontSize: box.sizePt, lineSpacing: box.lineSpacingPt, charSpacing: box.charSpacingPt });
-    const layout = paragraphs === null ? null : measureLayout(paragraphs, box.widthPt, resolve, FULL_SCALE_PCT, NO_SPACING_REDUCTION_PCT, RAW_ADVANCES);
-    if (layout === null || approximated.size > 0) throw new FolioError(`slide ${box.slide}: region "${box.region}": its line count cannot be measured with the font file of "${box.family}"`);
-    return { slide: box.slide, region: box.region, lines: layout.lineCount };
+    let shaper = shapers.get(box.family);
+    if (shaper === undefined) {
+      const bytes = box.fontFile;
+      try {
+        shaper = new FontShaper(parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer));
+      } catch {
+        throw new FolioError(`slide ${box.slide}: region "${box.region}": its line count cannot be measured with the font file of "${box.family}"`);
+      }
+      shapers.set(box.family, shaper);
+    }
+    const width = shaper;
+    const fits = (line: string) => width.widthPt(line, box.sizePt, box.charSpacingPt) <= box.widthPt;
+    // A hard break ("\n") ends a line inside a paragraph.
+    const lines = box.paragraphs.flatMap((p) => p.replace(SOFT_HYPHEN, "").split("\n")).reduce((sum, segment) => sum + segmentLines(segment, fits), 0);
+    return { slide: box.slide, region: box.region, lines };
   });
 }

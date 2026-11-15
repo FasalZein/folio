@@ -579,6 +579,45 @@ describe("deck inputs the PowerPoint checks must pass", () => {
   );
 
   test(
+    "D42, #61: text boxes near a line break with kerning pairs, ligature pairs, soft hyphens and a tracked Gulf title build; each run is kerned; Chrome has PowerPoint's line counts",
+    async () => {
+      // The line count of each box in Microsoft PowerPoint 16.115, measured for #61
+      // (report: the PowerPoint PDF of this fixture, lines counted per region).
+      const powerpointLines = [
+        { slide: 1, region: "body", lines: 1 },
+        { slide: 2, region: "body", lines: 1 },
+        { slide: 3, region: "body", lines: 1 },
+        { slide: 4, region: "body", lines: 2 },
+        { slide: 5, region: "statement", lines: 1 },
+      ];
+      const { out, stderr } = buildCopy(join(fixtures, "text-fit-near-break.md"), "near-break");
+      expect(stderr).toBe("");
+      const pkg = readPackage(join(out, "source.pptx"));
+      for (const slide of slideParts(pkg)) {
+        // PowerPoint kerns a run only from its kern size up (hundredths of a point); Chrome kerns every size.
+        for (const [, attrs] of pkg[slide]!.matchAll(/<a:rPr\b([^>]*)>/g)) expect({ slide, kern: attrs!.match(/\bkern="(\d+)"/)?.[1] }).toEqual({ slide, kern: "100" });
+      }
+      const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(out, "source.pdf"))));
+      const chromeLines = [];
+      for (const { slide, region } of powerpointLines) {
+        const page = await pdf.getPage(slide);
+        const height = page.getViewport({ scale: 1 }).height;
+        const items = (await page.getTextContent()).items.filter((item) => "str" in item && item.str.trim() !== "") as { transform: number[]; str: string }[];
+        // The statement region spans stage y 200 to 640 and the body region 700 to 960 (of 1080): one distinct baseline per line.
+        const inRegion = items.filter((item) => {
+          const y = (height - item.transform[5]!) / height;
+          return region === "statement" ? y < 670 / 1080 : y > 670 / 1080;
+        });
+        chromeLines.push({ slide, region, lines: new Set(inRegion.map((item) => Math.round(item.transform[5]!))).size });
+        // Chrome does not break at a soft hyphen, as PowerPoint does not: no printed hyphen.
+        if (slide === 4) expect(inRegion.map((item) => item.str).join("")).not.toMatch(/[-\u2010]/);
+      }
+      expect(chromeLines).toEqual(powerpointLines);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "a link to an anchor in the document is written as its text with no link; a web link keeps its target",
     () => {
       const run = buildDeck("anchor", statementSlide("The north lantern.", "Back to [the start](#top), or read [the log](https://example.com/log)."));
