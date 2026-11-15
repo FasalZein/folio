@@ -15,6 +15,7 @@ import type { ComponentNode, MarkdownBody } from "./definition";
 import { fencedComponent } from "./fenced-block";
 import { componentOfForm, namesOfForm } from "./index";
 import { rejectCovers } from "./cover";
+import { barChart } from "./bar-chart";
 import { label } from "./label";
 import { mark } from "./mark";
 
@@ -155,7 +156,7 @@ function isAboveTitle(next: RootContent | undefined, paragraphsAreTitles: boolea
   return (isTitle(next, paragraphsAreTitles) && labelOf(next) === undefined) || (chartRegion && isChartBlock(next));
 }
 
-const isChartBlock = (node: RootContent) => node.type === "code" && node.lang === CHART_BLOCK;
+const isChartBlock = (node: RootContent) => node.type === "code" && node.lang === barChart.name;
 
 /** The label directive of a paragraph that holds a label and nothing else, if it is one. */
 function labelOf(node: RootContent): TextDirective | undefined {
@@ -180,8 +181,6 @@ function placeLabel(paragraph: RootContent, directive: TextDirective, aboveTitle
 
 /** Where a label may stand, as the reason of a misplaced one. */
 const LABEL_PLACE = "write a label on its own line, directly above a heading or a slide title";
-/** The fenced block whose takeaway is the slide title on a chart slide (D81). Named here: the bar chart module imports this one. */
-const CHART_BLOCK = "bar-chart";
 const MARK_PLACE = "a mark is allowed only in a heading or a slide title";
 
 /**

@@ -1,5 +1,7 @@
-import { BAR_CHART_CSS, barChartTexts, MARK, renderBarChartHtml, type BarChart } from "../chart";
+import { BAR_CHART_CSS, barChartTexts, renderBarChartHtml, type BarChart } from "../chart";
+import { marksOutsideTakeaway } from "../chart-text";
 import { defineComponent, type FieldProblem, type FieldValues } from "./definition";
+import { mark } from "./mark";
 
 // Ticket #35: the bar chart (D16, D39, D68, D69). A fenced data block gives
 // the categories, one or more series, the takeaway (required, D69), and
@@ -26,9 +28,6 @@ const SCHEMA = {
 
 type BarChartFields = FieldValues<typeof SCHEMA>;
 
-// The layer rule check reads every string as CSS, and "mark" is a CSS colour name: the help text writes it through this constant (AGENTS.md).
-const MARK_NAME = "mark";
-
 /** D77: a mark is the grey part of the takeaway (the chart block's title); in any other field it fails. */
 function markProblems(fields: BarChartFields): FieldProblem[] {
   const texts: { path: FieldProblem["path"]; text: string | undefined }[] = [
@@ -39,9 +38,7 @@ function markProblems(fields: BarChartFields): FieldProblem[] {
     ]),
     ...(["highlight", "highlight-label", "total", "total-label"] as const).map((key) => ({ path: [key] as FieldProblem["path"], text: fields[key] })),
   ];
-  return texts
-    .filter(({ text }) => text !== undefined && new RegExp(MARK.source).test(text))
-    .map(({ path }) => ({ path, reason: `a :${MARK_NAME} is allowed only in the takeaway, where it draws the second part of the title; write these words without it` }));
+  return marksOutsideTakeaway(texts, "draws the second part of the title");
 }
 
 /** D17: the rules across fields: one value per category, distinct categories, a highlight that is a category, a total with its label, a highlight label with its highlight, marks only in the takeaway. */
@@ -79,11 +76,11 @@ export function barChartData(fields: BarChartFields): BarChart {
 
 export const barChart = defineComponent({
   name: "bar-chart",
-  purpose: `Shows values by category as bars, with a required takeaway sentence (its second part may be marked with :${MARK_NAME}[words]), and optionally one highlighted category and a big total beside the chart.`,
+  purpose: `Shows values by category as bars, with a required takeaway sentence (its second part may be marked with :${mark.name}[words]), and optionally one highlighted category and a big total beside the chart.`,
   form: "fenced",
   example: {
     fields: {
-      takeaway: `North Bay cut its wait the most, :${MARK_NAME}[43 to 22 minutes]`,
+      takeaway: `North Bay cut its wait the most, :${mark.name}[43 to 22 minutes]`,
       categories: ["North Bay", "Harbour", "Old Town"],
       series: [{ name: "Minutes saved, 2025 to 2026", values: [{ written: "21", value: 21 }, { written: "9", value: 9 }, { written: "7", value: 7 }], unit: "min" }],
       highlight: "North Bay",
@@ -96,7 +93,7 @@ export const barChart = defineComponent({
   variants: ["plain"],
   variantHelp: {
     plain:
-      `horizontal bars ranked largest first by the first series; one value per category in each series, printed after the bar's end with the unit after it; a single series' name is the line above the plot, several series are each named on their first bar; highlight draws that category's bar in the panel colour, the other bars take the tile colour; the takeaway is the title of the chart block, its :${MARK_NAME}[words] drawn as the title's second part; the highlight (labelled by highlight-label, else the category name) and the total are tiles beside the chart`,
+      `horizontal bars ranked largest first by the first series; one value per category in each series, printed after the bar's end with the unit after it; a single series' name is the line above the plot, several series are each named on their first bar; highlight draws that category's bar in the panel colour, the other bars take the tile colour; the takeaway is the title of the chart block, its :${mark.name}[words] drawn as the title's second part; the highlight (labelled by highlight-label, else the category name) and the total are tiles beside the chart`,
   },
   check: checkChart,
   // A chart's text in the order its HTML drawing prints (src/chart.ts), as plain lines: the PowerPoint copy of a chart that is not native (#45 draws a single-series chart on a chart slide natively).

@@ -9,6 +9,9 @@ import { defineComponent } from "./definition";
 
 const NAME = "mark";
 
+/** The class of the marked words: the mark component's span, and the takeaway's marked words (src/chart-text.ts). */
+export const MARK_CLASS = "mark";
+
 export const mark = defineComponent({
   name: NAME,
   purpose: "Marks words inside a heading or a slide title. The style draws them as a grey second part or as a highlight.",
@@ -20,7 +23,7 @@ export const mark = defineComponent({
     html: {
       render: (content, markdown) => {
         const paragraph = markdown(content.body).find((node): node is Element => node.type === "element");
-        return { type: "element", tagName: "span", properties: { className: ["mark"] }, children: paragraph?.children ?? [] };
+        return { type: "element", tagName: "span", properties: { className: [MARK_CLASS] }, children: paragraph?.children ?? [] };
       },
       css: {
         // The grey part: muted, or panel-muted on a panel card.

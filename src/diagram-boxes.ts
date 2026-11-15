@@ -1,4 +1,4 @@
-import type { GridDiagram } from "./diagram";
+import { TOO_SMALL_TEXT_SHARE, type GridDiagram } from "./diagram";
 import type { FlowDiagram, FlowPoint } from "./flow-diagram";
 import type { GridBox } from "./slide-layouts";
 
@@ -25,9 +25,6 @@ export type GridDiagramMetrics = {
   readonly textSize: number;
   readonly textLineHeight: number;
 };
-
-/** The floor of a pill's text size, as a share of the label role (src/diagram.ts TOO_SMALL_TEXT_SHARE). */
-const TOO_SMALL_TEXT_SHARE = 0.5;
 
 export type GridDiagramBoxes = {
   readonly card: GridBox;

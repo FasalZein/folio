@@ -10,13 +10,15 @@ import { slideFlowDiagram } from "./components/decision-tree";
 import { BENTO_TILES, blockBoxes, cardGridBoxes, statRowBoxes } from "./tile-grid-boxes";
 import { LEAD_NUMBER_SCALE } from "./components/stat-row";
 import { barChartData } from "./components/bar-chart";
-import { barChartParts, PLACED_BAR_SHARE, PLACED_PADDING_REM, UNIT_MARGIN_REM, withUnit, type BarChartParts } from "./chart";
+import { barChartParts, PLACED_BAR_SHARE, PLACED_PADDING_REM, UNIT_MARGIN_REM, type BarChartParts } from "./chart";
+import { withUnit } from "./chart-text";
 import { FolioError } from "./errors";
 import { embeddingForbidden } from "./font-file";
 import { COMPONENTS } from "./components";
 import { createPptxTsWriter } from "./pptx-ts-writer";
 import { predictLines, textWidthMeasure, type TextBox, type TextBoxLines } from "./text-fit";
-import { regionsOf, STAGE, type GridBox, type Region, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
+import { regionsOf, STAGE, type GridBox, type Region, type RegionName, type SlideLayoutName } from "./slide-layouts";
+import type { TypeRoleName } from "./roles";
 import { bodySizePt, lengthPt, type ComponentVariants, type Style } from "./style";
 
 // The PowerPoint renderer of a deck (D11, D41). It reads the same checked

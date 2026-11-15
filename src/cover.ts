@@ -1,6 +1,6 @@
 import type { Heading, Nodes, Root, RootContent } from "mdast";
 import type { LocatedProblem } from "./components/check";
-import { COVER_TILES_MAX } from "./components/cover";
+import { cover, COVER_TILES_MAX } from "./components/cover";
 import type { ComponentNode } from "./components/definition";
 import { checkComponents, parseMarkdown, SourceCheckError, type ReferenceProblem } from "./components/named-block";
 import { plainText } from "./contents";
@@ -17,7 +17,6 @@ import { findAddressProblems } from "./source-addresses";
 
 /** The separator between the parts of the default meta line. */
 const META_SEPARATOR = " · ";
-const COVER = "cover";
 
 /** The front matter title as a checked heading, and as plain text for the page furniture. */
 export type Title = { heading: Heading; text: string };
@@ -144,7 +143,7 @@ function atLine(node: Nodes, line: number): void {
   if ("children" in node) for (const child of node.children) atLine(child, line);
 }
 
-const isCover = (node: RootContent): node is ComponentNode => node.type === "folioComponent" && node.name === COVER;
+const isCover = (node: RootContent): node is ComponentNode => node.type === "folioComponent" && node.name === cover.name;
 
 /** The fields of a checked cover block. */
 type CoverFields = { label?: string; meta?: string; items?: unknown[] };
@@ -159,10 +158,10 @@ export function checkCovers(tree: Root, file: string, data: DataFile | undefined
   tree.children.forEach((node, i) => {
     if (!isCover(node)) return;
     const line = node.position?.start.line ?? 1;
-    if (i > 0) found.references.push({ file, line, reason: `component "${COVER}": a cover must be the first block of the body` });
+    if (i > 0) found.references.push({ file, line, reason: `component "${cover.name}": a cover must be the first block of the body` });
     const fields = node.content.fields as CoverFields;
     const tiles = fields.items?.length ?? 0;
-    if (tiles > COVER_TILES_MAX) found.problems.push({ file, line, component: COVER, field: "items", reason: `${tiles} items; a cover has a row of at most ${COVER_TILES_MAX} tiles` });
+    if (tiles > COVER_TILES_MAX) found.problems.push({ file, line, component: cover.name, field: "items", reason: `${tiles} items; a cover has a row of at most ${COVER_TILES_MAX} tiles` });
     for (const text of [fields.label, fields.meta]) if (text !== undefined) add(found, checkText(text, false, file, line, data));
   });
   throwIfAny(found);
