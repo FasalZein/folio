@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { COMPONENTS } from "./components/index";
 import { FolioError } from "./errors";
 import { NotAFontError, readFontFile, type FontFileFacts } from "./font-file";
-import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleName, type TypeField } from "./roles";
+import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleKind, type RoleName, type TypeField } from "./roles";
 
 // D26: a style is data only. A style file is JSON with exactly these keys.
 const STYLE_KEYS = ["name", "fonts", "variants", "roles"] as const;
@@ -103,32 +103,20 @@ function typeValue(where: string, role: string, value: unknown): TypeValue {
   };
 }
 
+/** The check and parse of one role value, per role kind. */
+const ROLE_VALUE_CHECKS: Record<RoleKind, (where: string, role: string, value: unknown) => unknown> = {
+  colour: (where, role, value) => str(where, role, value, COLOUR, "a colour like #1a2b3c"),
+  length: (where, role, value) => str(where, role, value, LENGTH, "a length"),
+  "absolute-length": (where, role, value) => str(where, role, value, ABSOLUTE_LENGTH, lengthIn(ABSOLUTE_UNITS)),
+  count: (where, role, value) => num(where, role, value, (n) => Number.isInteger(n) && n > 0, "a positive whole number"),
+  factor: (where, role, value) => num(where, role, value, (n) => Number.isFinite(n) && n > 0, "a positive number"),
+  type: typeValue,
+};
+
 function roleValues(where: string, roles: Json): RoleValues {
   checkKeys(where, roles, ROLE_NAMES, "role");
   const values: Record<string, unknown> = {};
-  for (const role of ROLE_NAMES) {
-    const value = roles[role];
-    switch (ROLES[role]) {
-      case "colour":
-        values[role] = str(where, role, value, COLOUR, "a colour like #1a2b3c");
-        break;
-      case "length":
-        values[role] = str(where, role, value, LENGTH, "a length");
-        break;
-      case "absolute-length":
-        values[role] = str(where, role, value, ABSOLUTE_LENGTH, lengthIn(ABSOLUTE_UNITS));
-        break;
-      case "count":
-        values[role] = num(where, role, value, (n) => Number.isInteger(n) && n > 0, "a positive whole number");
-        break;
-      case "factor":
-        values[role] = num(where, role, value, (n) => Number.isFinite(n) && n > 0, "a positive number");
-        break;
-      case "type":
-        values[role] = typeValue(where, role, value);
-        break;
-    }
-  }
+  for (const role of ROLE_NAMES) values[role] = ROLE_VALUE_CHECKS[ROLES[role]](where, role, roles[role]);
   // Every role was checked against its kind above.
   return values as RoleValues;
 }
@@ -144,19 +132,19 @@ function componentVariants(where: string, value: unknown): ComponentVariants {
     throw new StyleError(`${where}: variants: unknown component${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")} (known: ${[...COMPONENTS.keys()].join(", ")})`);
   }
   const chosen = new Map<string, string>();
-  for (const [name, definition] of COMPONENTS) {
-    const allowed = `allowed: ${definition.variants.join(", ")}`;
-    const variant = value[name];
-    if (variant === undefined) {
-      if (definition.variants.length > 1) throw new StyleError(`${where}: variants: no variant for component "${name}" (${allowed})`);
-      chosen.set(name, definition.variants[0]);
-    } else if (typeof variant === "string" && definition.variants.includes(variant)) {
-      chosen.set(name, variant);
-    } else {
-      throw new StyleError(`${where}: variants: component "${name}": unknown variant ${JSON.stringify(variant)} (${allowed})`);
-    }
-  }
+  for (const [name, { variants }] of COMPONENTS) chosen.set(name, chosenVariant(where, name, variants, value[name]));
   return chosen;
+}
+
+/** The variant the style chooses for one component: its entry, or the only variant when it has no entry. */
+function chosenVariant(where: string, name: string, variants: readonly string[], variant: unknown): string {
+  const allowed = `allowed: ${variants.join(", ")}`;
+  if (variant === undefined) {
+    if (variants.length > 1) throw new StyleError(`${where}: variants: no variant for component "${name}" (${allowed})`);
+    return variants[0]!;
+  }
+  if (typeof variant === "string" && variants.includes(variant)) return variant;
+  throw new StyleError(`${where}: variants: component "${name}": unknown variant ${JSON.stringify(variant)} (${allowed})`);
 }
 
 function fontFiles(where: string, styleDir: string, fonts: unknown): FontFile[] {
