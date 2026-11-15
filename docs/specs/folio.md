@@ -275,6 +275,7 @@ The owner judged the spike slides: the diagram is too small, its lines and text 
 - **D97. Install check command.** The owner decided on 15 Nov 2026: the install check of D60 is a `folio doctor` command. It checks the folio command, Chrome and the fonts, and prints the fix for what is missing. The skill runs it as its first step.
 - **D98. Unquoted chart numbers.** The owner decided on 15 Nov 2026: when an unquoted YAML number in a chart value would print differently from the source text (`3.50` read as 3.5, a number past the precision of a double), the build fails on that field and says to quote the value. Quoted values print as written (D82).
 - **D99. Empty data file.** The owner decided on 15 Nov 2026: a data file that holds only `{}` is accepted, because a source that names a missing key already fails. The comment on `DataFileError` in `src/data-file.ts` is corrected to say so.
+- **D100. Decision tree line types.** The owner decided on 15 Nov 2026 (stage 2 batch review, group B): a decision tree accepts only the line types folio draws. Any other Mermaid line (`<-->`, `--x`, `--o`, dotted `-.->`, thick `==>`) fails the build at its source line, and the error names the line types folio draws. Dotted or thick lines would need a new look and their own design ticket.
 - **D75. Picture sources.** The owner decided in the same round: a picture in a folio document comes from the owner or is made with the imagegen skill (adds to D58). The sample sheet holds none (D70).
 
 ## Testing Decisions
