@@ -159,6 +159,10 @@ describe("bar chart", () => {
     { name: "flow-comma", marker: "values: [14,900, 3]", field: "series[0].values[1]", reason: 'in a list in brackets, "14,900" reads as two values, 14 and 900; write a number with commas in quotes ("14,900") or one entry per line' },
     // A value past the largest number folio can read fails at its field.
     { name: "too-large", marker: "- 1e400", field: "series[0].values[1]", reason: "is too large to draw; give a value under 1e308" },
+    // A number in quotes with 401 digits reads as a number and is still past the largest one.
+    { name: "too-many-digits", marker: '- "1000', field: "series[0].values[1]", reason: "is too large to draw; give a value under 1e308" },
+    // A word is not a number: the reason gives the form a number list takes.
+    { name: "not-number", marker: "- many", field: "series[0].values[1]", reason: '"many" is not a number (a list of numbers, such as [21, 9.5, "1,250", !data waits.harbour])' },
   ];
   for (const { name, marker, field, reason } of fieldErrors) {
     test(

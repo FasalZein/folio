@@ -167,7 +167,8 @@ function checkTextList(rule: TextListField, value: unknown, path: FieldPath, _da
 /** A line is plain text (D79): a data key there gets its own reason, and a YAML number or yes/no value the quotes hint of a text field. */
 function reportBadLine(rule: TextListField, line: unknown, at: FieldPath, report: Report): void {
   if (line instanceof DataRef) report(at, "takes no data key (an item line is plain text; write the words in the line)");
-  else report(at, `${JSON.stringify(line)} is not a line of text${quotesHint(line) ?? ` (${expected(rule)})`}`);
+  // The hint is built apart: lizard 1.24.1 loses its place in a template literal nested inside another.
+  else report(at, `${JSON.stringify(line)} is not a line of text${quotesHint(line) ?? " (" + expected(rule) + ")"}`);
 }
 
 function checkItemList(rule: ListField, value: unknown, path: FieldPath, data: DataFile | undefined, report: Report): unknown[] | undefined {
@@ -221,59 +222,64 @@ function checkNumber(value: unknown, path: FieldPath, data: DataFile | undefined
  * that is not finite (a YAML 1e400, a 400-digit number) fails here, at its field.
  */
 function writtenNumber(entry: unknown, rule: Field, at: FieldPath, data: DataFile | undefined, report: Report): WrittenNumber | undefined {
-  let written: string | undefined;
-  if (entry instanceof DataRef) {
-    const found = lookupKey(data, entry.key);
-    if (!found.ok) {
-      report(at, found.reason);
-      return undefined;
-    }
-    if (!NUMBER.test(found.value)) {
-      report(at, `data key "${entry.key}" holds ${JSON.stringify(found.value)}, which is not a number (${expected(rule)})`);
-      return undefined;
-    }
-    written = found.value;
-  } else {
-    written = typeof entry === "number" ? String(entry) : typeof entry === "string" ? entry : undefined;
-    if (written === undefined || !NUMBER.test(written)) {
-      // A YAML number that is not finite has no JSON text (JSON.stringify gives null); String gives "Infinity".
-      if (typeof entry === "number" && !Number.isFinite(entry)) report(at, TOO_LARGE);
-      else if (written !== undefined && written.includes(",") && LOOSE_NUMBER.test(written)) report(at, `${JSON.stringify(written)} is not a number: commas must group the digits in threes, such as 14,900 or 1,250,000`);
-      else report(at, `${JSON.stringify(entry)} is not a number (${expected(rule)})`);
-      return undefined;
-    }
-  }
+  const written = entry instanceof DataRef ? dataNumberText(entry, rule, at, data, report) : plainNumberText(entry, rule, at, report);
+  if (written === undefined) return undefined;
   const value = Number(written.replaceAll(",", ""));
-  if (!Number.isFinite(value)) {
-    report(at, TOO_LARGE);
+  if (Number.isFinite(value)) return { written, value };
+  report(at, TOO_LARGE);
+  return undefined;
+}
+
+/** The text of a data key's value when it is a number, or undefined after its problem: the key is not found, or its value is not a number. */
+function dataNumberText(entry: DataRef, rule: Field, at: FieldPath, data: DataFile | undefined, report: Report): string | undefined {
+  const found = lookupKey(data, entry.key);
+  if (!found.ok) {
+    report(at, found.reason);
     return undefined;
   }
-  return { written, value };
+  if (NUMBER.test(found.value)) return found.value;
+  report(at, `data key "${entry.key}" holds ${JSON.stringify(found.value)}, which is not a number (${expected(rule)})`);
+  return undefined;
+}
+
+/** The text of a YAML number or a number in quotes, or undefined after its problem. */
+function plainNumberText(entry: unknown, rule: Field, at: FieldPath, report: Report): string | undefined {
+  const written = typeof entry === "number" ? String(entry) : typeof entry === "string" ? entry : undefined;
+  if (written !== undefined && NUMBER.test(written)) return written;
+  report(at, notNumberReason(entry, written, rule));
+  return undefined;
+}
+
+/** Why a value that is not a data key is not a number: not finite, commas out of place (D82), or another value. */
+function notNumberReason(entry: unknown, written: string | undefined, rule: Field): string {
+  // A YAML number that is not finite has no JSON text (JSON.stringify gives null); String gives "Infinity".
+  if (typeof entry === "number" && !Number.isFinite(entry)) return TOO_LARGE;
+  if (isMisgrouped(written)) return `${JSON.stringify(written)} is not a number: commas must group the digits in threes, such as 14,900 or 1,250,000`;
+  return `${JSON.stringify(entry)} is not a number (${expected(rule)})`;
+}
+
+/** Digits and commas that would be a number with its commas in the right places (D82). */
+function isMisgrouped(written: string | undefined): boolean {
+  return written !== undefined && written.includes(",") && LOOSE_NUMBER.test(written);
 }
 
 /** The reason for a number past the largest that JavaScript holds (about 1.8e308). */
 const TOO_LARGE = "is too large to draw; give a value under 1e308";
 
-/** The value a field rule expects, for a reason text. */
+/** The value a field rule expects, for a reason text, by the rule's kind. */
+const EXPECTED: { readonly [K in Field["kind"]]: (rule: Extract<Field, { kind: K }>) => string } = {
+  choice: (rule) => `allowed: ${rule.values.join(", ")}`,
+  text: () => "text",
+  flag: () => "true or false",
+  month: () => 'a month written YYYY-MM, such as "2027-01"',
+  "text-list": () => 'a list of text lines, such as ["Post the roles", "Interview"]',
+  "number-list": () => 'a list of numbers, such as [21, 9.5, "1,250", !data waits.harbour]',
+  number: () => "a number, such as 14,900 or 9.5, or !data visits.minor-injury",
+  list: (rule) => `a list of items with the fields: ${Object.keys(rule.item).join(", ")}`,
+};
+
 function expected(rule: Field | ItemField): string {
-  switch (rule.kind) {
-    case "choice":
-      return `allowed: ${rule.values.join(", ")}`;
-    case "text":
-      return "text";
-    case "flag":
-      return "true or false";
-    case "month":
-      return 'a month written YYYY-MM, such as "2027-01"';
-    case "text-list":
-      return 'a list of text lines, such as ["Post the roles", "Interview"]';
-    case "number-list":
-      return 'a list of numbers, such as [21, 9.5, "1,250", !data waits.harbour]';
-    case "number":
-      return "a number, such as 14,900 or 9.5, or !data visits.minor-injury";
-    case "list":
-      return `a list of items with the fields: ${Object.keys(rule.item).join(", ")}`;
-  }
+  return (EXPECTED[rule.kind] as (rule: Field) => string)(rule);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

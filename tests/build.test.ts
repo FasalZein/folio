@@ -67,7 +67,6 @@ function postScriptPrefix(family: string): string {
   return family.replaceAll(" ", "");
 }
 
-/** Copies the fixture style to the work folder, changes its data, and returns the copy's folder. */
 const NAME_TOO_SHORT = 'a damaged font file: its table "name" is too short';
 
 /** A copy of a font file whose table directory gives the name table the length that length(number of name records) returns. */
@@ -82,6 +81,7 @@ function withNameTableLength(font: Buffer, length: (records: number) => number):
   return copy;
 }
 
+/** Copies the fixture style to the work folder, changes its data, and returns the copy's folder. */
 function brokenStyle(name: string, change: (style: { roles: Record<string, unknown>; fonts: { file: string }[]; variants: Record<string, unknown> }, dir: string) => void): string {
   const dir = join(workDir, "styles", name);
   cpSync(fixtureStyleDir, dir, { recursive: true });
