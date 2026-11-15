@@ -108,6 +108,35 @@ function highlightTexts(chart: BarChart): string[] {
 const totalTexts = (chart: BarChart): string[] => (chart.total === undefined ? [] : [chart.total.label, chart.total.value]);
 
 /**
+ * A bar chart's parts for a renderer that draws them itself (the native
+ * PowerPoint chart, #45): the same texts as barChartTexts, ranked, and the
+ * ranked numbers behind the bars.
+ */
+export type BarChartParts = {
+  readonly takeaway: string;
+  /** The highlight tile, and the highlighted bar's index in the ranked categories. */
+  readonly highlight: { readonly label: string; readonly value: string; readonly index: number } | undefined;
+  readonly total: { readonly label: string; readonly value: string } | undefined;
+  /** The single series' name, printed above the plot; none with several series. */
+  readonly unit: string | undefined;
+  readonly categories: readonly string[];
+  readonly series: readonly BarSeries[];
+};
+
+export function barChartParts(source: BarChart): BarChartParts {
+  const chart = ranked(source);
+  const [label, ...values] = highlightTexts(chart);
+  return {
+    takeaway: takeawayText(chart.takeaway),
+    highlight: label === undefined ? undefined : { label, value: values.join(" "), index: chart.categories.indexOf(chart.highlight!) },
+    total: chart.total,
+    unit: unitLine(chart),
+    categories: chart.categories,
+    series: chart.series,
+  };
+}
+
+/**
  * The text of a bar chart in the order the HTML prints it: the takeaway, the
  * highlight and total tiles, the unit line, the category names (ranked),
  * then each series' bar labels. The PowerPoint plain-text copy
@@ -159,13 +188,13 @@ const nameLines = (name: string): number => Math.max(1, Math.ceil(textWidth(name
 // card's inside at one body size per LAYOUT_TEXT_SIZE user units, so its text
 // stays at the body role size, with the rows sharing the card's height. The
 // card's padding there is the approved slide's, in rem (BAR_CHART_CSS).
-const PLACED_PADDING_REM = { top: 2, side: 2, bottom: 1.5 } as const;
+export const PLACED_PADDING_REM = { top: 2, side: 2, bottom: 1.5 } as const;
 /** The margin under the unit line in a placed card, in rem (BAR_CHART_CSS .bar-chart-unit). */
-const UNIT_MARGIN_REM = 1;
+export const UNIT_MARGIN_REM = 1;
+/** A placed single-series bar is this share of its row, as on the approved slide (40 of 92 px); the PowerPoint chart's gap width follows it. */
+export const PLACED_BAR_SHARE = 0.43;
 /** Room left under a placed plot so that rounding never pushes it past the card, in body sizes. */
 const PLACED_SLACK = 0.25;
-/** A placed single-series bar is this share of its row, as on the approved slide (40 of 92 px). */
-const PLACED_BAR_SHARE = 0.43;
 /** The class of a chart block drawn in a box that a slide layout gives it. */
 const PLACED_CLASS = "bar-chart-placed";
 

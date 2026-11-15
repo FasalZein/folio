@@ -53,6 +53,49 @@ export type TextPlaceholder = {
   /** The role's tracking as letter spacing in points, written on every run of the placeholder. */
   charSpacingPt: number;
   colour: ThemeColour;
+  /** A filled box with round corners behind the text, and the text's insets in it; none: no fill and zero insets (D42). */
+  card?: Card | undefined;
+};
+
+/** A placeholder's fill, corner radius and text insets, in inches. */
+export type Card = { readonly fill: ThemeColour; readonly radius: number; readonly insets: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } };
+
+/**
+ * A value of a native chart: the number behind the bar, and the Excel number
+ * format code that shows it as the source writes it, unit included (D20, D82,
+ * D84). The format, not a literal label, keeps the label tied to the
+ * workbook, so Edit Data changes it.
+ */
+export type ChartValue = { readonly value: number; readonly format: string };
+
+/**
+ * D39, D68, Gulf "Chart rules": a native horizontal bar chart with an
+ * embedded workbook. One series, ranked top to bottom as given; at most one
+ * highlighted bar; each value labelled outside its bar end; the category
+ * names on the axis; no value axis, grid lines, legend or chart title.
+ * Colours and the font are theme references only, as in a layout.
+ */
+export type BarChartSpec = {
+  readonly box: Box;
+  readonly categories: readonly string[];
+  readonly series: { readonly name: string; readonly values: readonly ChartValue[] };
+  /** The index of the highlighted category, or none. */
+  readonly highlight: number | undefined;
+  readonly colours: { readonly bar: ThemeColour; readonly highlight: ThemeColour; readonly text: ThemeColour; readonly axis: ThemeColour };
+  readonly axisLinePt: number;
+  readonly font: ThemeFont;
+  readonly sizePt: number;
+  readonly boldValues: boolean;
+  /** The gap between bars as a percentage of a bar's thickness. */
+  readonly gapWidthPct: number;
+  /**
+   * The plot area inside the chart box, as shares of the box's width (the
+   * category names sit left of it), and the value axis maximum, which leaves
+   * room right of the longest bar for its label. Without them PowerPoint picks
+   * both and can draw the top label over its bar. No maximum when no value is above zero.
+   */
+  readonly plot: { readonly x: number; readonly w: number };
+  readonly valueMax: number | undefined;
 };
 
 /**
@@ -80,7 +123,7 @@ export interface DeckWriter {
   defineLayout(layout: LayoutSpec): void;
   /** Embeds a whole font file, so the file shows the theme fonts on a machine that does not have them. */
   embedFont(font: EmbeddedFont): void;
-  /** Adds a slide on a defined layout. Keys are placeholder names; each value is the placeholder's paragraphs. */
-  addSlide(layout: string, text: Readonly<Record<string, readonly SlideParagraph[]>>): void;
+  /** Adds a slide on a defined layout. Keys are placeholder names; each value is the placeholder's paragraphs. Charts are drawn after the text, in order. */
+  addSlide(layout: string, text: Readonly<Record<string, readonly SlideParagraph[]>>, charts?: readonly BarChartSpec[]): void;
   toBytes(): Promise<Uint8Array>;
 }

@@ -166,12 +166,75 @@ const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot:
  */
 const withoutSpaces = (text: string) => text.replace(/[\s\p{Default_Ignorable_Code_Point}]+/gu, "");
 
-/** The text of each slide of a PowerPoint package, in slide order: the text of every run. Speaker notes are separate parts and are left out. */
+const unescapeXml = (text: string) => text.replace(/&(\w+);/g, (entity, name: string) => XML_ENTITIES[name] ?? entity);
+const CHART_PART = /^ppt\/charts\/chart\d+\.xml$/;
+const SLIDE_RELS_PART = /^ppt\/slides\/_rels\/slide\d+\.xml\.rels$/;
+
+/**
+ * A number as an Excel number format shows it, for the formats the deck
+ * writer writes (src/deck-pptx.ts valueFormat): digit placeholders with an
+ * optional group separator and decimals, and quoted or escaped literals. Any
+ * other character is shown as it is; "General" shows the number as written in the cache.
+ */
+function formatNumber(cached: string, format: string): string {
+  if (format === "General") return cached;
+  const value = Number(cached);
+  return [...format.matchAll(/"([^"]*)"|\\(.)|([#0,]+(?:\.0+)?)|(.)/g)]
+    .map(([, quoted, escaped, digits, other]) => {
+      if (digits === undefined) return quoted ?? escaped ?? other ?? "";
+      const [whole = "", decimals = ""] = digits.split(".");
+      const fixed = Math.abs(value).toFixed(decimals.length);
+      const [integer = "", fraction] = fixed.split(".");
+      const padded = integer.padStart((whole.match(/0/g) ?? []).length, "0");
+      const grouped = whole.includes(",") ? padded.replace(/\B(?=(\d{3})+$)/g, ",") : padded;
+      return (value < 0 ? "-" : "") + grouped + (fraction === undefined ? "" : `.${fraction}`);
+    })
+    .join("");
+}
+
+/**
+ * The text a native chart part shows: per series, the category names, then
+ * each value as its data label shows it (a point's own label format, else
+ * the series' format). The order of the HTML chart's text (src/chart.ts barChartTexts).
+ */
+function chartText(xml: string): string[] {
+  return [...xml.matchAll(/<c:ser>([\s\S]*?)<\/c:ser>/g)].flatMap(([, ser]) => {
+    const points = (block: string | undefined) => [...(block ?? "").matchAll(/<c:pt idx="(\d+)">\s*<c:v>([^<]*)<\/c:v>/g)].map(([, idx, v]) => ({ idx: idx!, v: unescapeXml(v!) }));
+    const labels = ser!.match(/<c:dLbls>([\s\S]*?)<\/c:dLbls>/)?.[1] ?? "";
+    const pointFormats = new Map([...labels.matchAll(/<c:dLbl><c:idx val="(\d+)"\/><c:numFmt formatCode="([^"]*)"/g)].map(([, idx, code]) => [idx!, unescapeXml(code!)]));
+    const seriesFormat = unescapeXml(labels.replace(/<c:dLbl>[\s\S]*?<\/c:dLbl>/g, "").match(/<c:numFmt formatCode="([^"]*)"/)?.[1] ?? "General");
+    const showsValues = /<c:showVal val="1"\/>/.test(labels);
+    return [
+      ...points(ser!.match(/<c:cat>[\s\S]*?<\/c:cat>/)?.[0]).map((p) => p.v),
+      ...(showsValues ? points(ser!.match(/<c:val>[\s\S]*?<\/c:val>/)?.[0]).map((p) => formatNumber(p.v, pointFormats.get(p.idx) ?? seriesFormat)) : []),
+    ];
+  });
+}
+
+/**
+ * The text of each slide of a PowerPoint package, in slide order: the text of
+ * every run, then the text of each native chart on the slide (#45). Speaker
+ * notes are separate parts and are left out.
+ */
 function slideTexts(pptx: Uint8Array): string[] {
-  const parts = unzipSync(pptx, { filter: (file) => SLIDE_PART.test(file.name) });
+  const parts = unzipSync(pptx, { filter: (file) => SLIDE_PART.test(file.name) || SLIDE_RELS_PART.test(file.name) || CHART_PART.test(file.name) });
+  const charts = (slidePart: string, xml: string) => {
+    const rels = parts[slidePart.replace("slides/", "slides/_rels/") + ".rels"];
+    if (rels === undefined) return [];
+    const targets = new Map([...strFromU8(rels).matchAll(/<Relationship\b[^>]*>/g)].map(([rel]) => [rel.match(/Id="([^"]+)"/)?.[1], rel.match(/Target="([^"]+)"/)?.[1]]));
+    return [...xml.matchAll(/<c:chart\b[^>]*r:id="([^"]+)"/g)].flatMap(([, id]) => {
+      const target = targets.get(id)?.replace(/^\.\.\//, "ppt/").replace(/^\//, "");
+      const chart = target === undefined ? undefined : parts[target];
+      return chart === undefined ? [] : chartText(strFromU8(chart));
+    });
+  };
   return Object.keys(parts)
+    .filter((part) => SLIDE_PART.test(part))
     .sort((a, b) => Number(SLIDE_PART.exec(a)![1]) - Number(SLIDE_PART.exec(b)![1]))
-    .map((part) => [...strFromU8(parts[part]!).matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(([, t]) => t!.replace(/&(\w+);/g, (entity, name: string) => XML_ENTITIES[name] ?? entity)).join(" "));
+    .map((part) => {
+      const xml = strFromU8(parts[part]!);
+      return [...[...xml.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(([, t]) => unescapeXml(t!)), ...charts(part, xml)].join(" ");
+    });
 }
 
 const quoted = (text: string) => (text === "" ? "nothing" : `"${text}"`);
