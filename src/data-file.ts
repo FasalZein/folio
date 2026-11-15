@@ -30,7 +30,12 @@ export const DATA_REF_TAG: ScalarTag = {
 export const REFERENCE_HELP =
   'a text field takes a value from the data file (front matter key "data") by key: value: !data season.nights; in running text write :data[season.nights]';
 
-/** A data file that is not valid YAML or holds no keys. Its message names the data file and the line. */
+/**
+ * A data file that is not valid YAML or is not keys (an empty file, a list,
+ * one value). Its message names the data file and the line. D99: a file that
+ * holds only `{}` is keys, none of them, and is accepted, because a source
+ * that names a missing key already fails.
+ */
 export class DataFileError extends FolioError {}
 
 /**

@@ -1,8 +1,8 @@
 import type { Code, RootContent } from "mdast";
 import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Node as YamlNode, type Scalar } from "yaml";
 import { DATA_REF_TAG, DataRef, type DataFile } from "../data-file";
-import { checkFields, fieldName, type FieldPath, type LocatedProblem, type SourceLocation } from "./check";
-import type { ComponentDefinition, ComponentNode, Schema } from "./definition";
+import { checkFields, fieldName, NUMBER, type FieldPath, type LocatedProblem, type SourceLocation } from "./check";
+import type { ComponentDefinition, ComponentNode, Field, Schema } from "./definition";
 
 // D16: components that hold data are fenced blocks: a code fence tagged with
 // the component name and a short YAML data body. The research recommendation
@@ -42,6 +42,12 @@ export function fencedComponent(node: Code, definition: ComponentDefinition<Sche
     ...splits.map(({ path, offset, text }) => ({ file, line: sourceLine(lineCounter.linePos(offset).line), component, field: fieldName(path), path, reason: `in a list in brackets, "${text}" reads as two values, ${text.replace(",", " and ")}; write a number with commas in quotes ("${text}") or one entry per line` })),
   );
   if (splits.length > 0) return node;
+
+  const changed = changedNumbers(doc.contents, node.value, []).filter(({ path }) => ruleAt(definition.schema, path) !== undefined);
+  problems.push(
+    ...changed.map(({ path, offset, text, printed, value }) => ({ file, line: sourceLine(lineCounter.linePos(offset).line), component, field: fieldName(path), path, reason: `the unquoted number ${text} would print as ${printed}; ${quoteAdvice(ruleAt(definition.schema, path)!, text, value)}` })),
+  );
+  if (changed.length > 0) return node;
 
   const checked = checkFields(definition, body, data);
   if (!checked.ok) {
@@ -103,6 +109,53 @@ function splitNumbers(node: unknown, source: string, path: FieldPath): { path: F
     if (source.slice(first[1], next[0]) === "," && /^\d{3}$/.test(second)) found.push({ path: [...path, i + 1], offset: first[0], text: `${source.slice(first[0], first[1])},${second}` });
   });
   return found;
+}
+
+/**
+ * D98: a chart prints a value as written (D20, D82), but YAML reads an
+ * unquoted 3.50 as 3.5 and a 20-digit number past the precision of a double,
+ * so the printed text would differ from the source. Each such number names its
+ * entry, its source offset, the source text and the text it would print. A
+ * number that is not finite (1e400) is left to the number check, which says
+ * it is too large. Only an unquoted YAML number gets here: a quoted value and
+ * a data file value are text and print as written.
+ */
+function changedNumbers(node: unknown, source: string, path: FieldPath): { path: FieldPath; offset: number; text: string; printed: string; value: number }[] {
+  if (isMap(node)) return node.items.flatMap((pair) => (isScalar(pair.key) ? changedNumbers(pair.value, source, [...path, String(pair.key.value)]) : []));
+  if (isSeq(node)) return node.items.flatMap((item, i) => changedNumbers(item, source, [...path, i]));
+  if (!isScalar(node) || typeof node.value !== "number" || !Number.isFinite(node.value) || !node.range) return [];
+  const text = source.slice(node.range[0], node.range[1]);
+  const printed = String(node.value);
+  return text === printed ? [] : [{ path, offset: node.range[0], text, printed, value: node.value }];
+}
+
+/** The field kinds where D98 applies: a value printed as written. Another kind (a choice, a flag) or an unknown field keeps its own reason. */
+const PRINTED_KINDS: readonly Field["kind"][] = ["text", "text-list", "number", "number-list"];
+
+/** The rule of the value at a path in a body (a field, a list item, a field of an item), when D98 applies to it. */
+function ruleAt(schema: Schema, path: FieldPath): Field | undefined {
+  let rules: { readonly [field: string]: Field } | undefined = schema;
+  let rule: Field | undefined;
+  for (const step of path) {
+    if (typeof step === "string") {
+      rule = rules?.[step];
+      rules = undefined;
+    } else if (rule?.kind === "list") rules = rule.item;
+    else if (rule?.kind !== "number-list" && rule?.kind !== "text-list") return undefined;
+  }
+  return rule !== undefined && rules === undefined && PRINTED_KINDS.includes(rule.kind) ? rule : undefined;
+}
+
+/**
+ * D98: how to keep the source text. A text field takes any quoted text, and a
+ * number field a quoted number in the form NUMBER reads ("3.50"). A number
+ * field does not read other forms (1e3, .5, 0x1F) even in quotes, so there
+ * the advice is the digits it would print, when they are a number it reads.
+ */
+function quoteAdvice(rule: Field, text: string, value: number): string {
+  if ((rule.kind !== "number" && rule.kind !== "number-list") || NUMBER.test(text)) return `write it in quotes ("${text}") to print it as written`;
+  const digits = Number.isInteger(value) ? BigInt(value).toString() : String(value);
+  return `a number field takes digits, so write the number as it should print${NUMBER.test(digits) ? `, such as "${digits}"` : ""}`;
 }
 
 /** The source range of a YAML number item, or undefined for any other item. */

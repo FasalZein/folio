@@ -1,5 +1,5 @@
 import type { Element, ElementContent } from "hast";
-import { CHART_ATTRIBUTE, marksOutsideTakeaway, takeawayElement, takeawayText } from "../chart-text";
+import { CHART_ATTRIBUTE, takeawayMarkProblems, takeawayElement, takeawayText } from "../chart-text";
 import { defineComponent, type FieldProblem, type FieldValues, type WrittenNumber } from "./definition";
 import { mark } from "./mark";
 
@@ -37,7 +37,7 @@ function checkList(fields: RankedBarListFields): FieldProblem[] {
     { path: ["total-caption"], text: fields["total-caption"] },
     ...fields.rows.map((row, i) => ({ path: ["rows", i, "label"] as FieldProblem["path"], text: row.label })),
   ];
-  const problems: FieldProblem[] = marksOutsideTakeaway(texts, "draws the second part of the title");
+  const problems: FieldProblem[] = takeawayMarkProblems(fields.takeaway, texts, "draws the second part of the title");
   fields.rows.forEach((row, i) => {
     if (row.value.value < 0) problems.push({ path: ["rows", i, "value"], reason: `${row.value.written} is below 0; a ranked bar list draws only values of 0 and more` });
   });
