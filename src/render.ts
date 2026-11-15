@@ -63,7 +63,7 @@ export const treeToHtml = unified()
   .use(rehypeStringify);
 
 // Component styling lives with each component's HTML renderer (src/components/).
-/** The styling of every component, in the variant the style chooses (D26). Diagrams share one copy of DIAGRAM_CSS (src/diagram.ts): each block appears once. */
+/** The styling of every component, in the variant the style chooses (D26). A CSS block that several components list (the diagram card, src/diagram.ts DIAGRAM_CSS) appears once. */
 export function componentCss(style: Style): string {
   const blocks = [...COMPONENTS.values()]
     .map((definition) => {
@@ -71,8 +71,9 @@ export function componentCss(style: Style): string {
       const css = variant === undefined ? undefined : definition.renderers.html.css[variant];
       // loadStyle chose an allowed variant for every component.
       if (css === undefined) throw new Error(`no styling for variant ${String(variant)} of ${definition.name}`);
-      return css;
-    });
+      return typeof css === "string" ? [css] : css;
+    })
+    .flat();
   return [...new Set(blocks)].join("\n");
 }
 

@@ -1,4 +1,4 @@
-import { DIAGRAM_CSS, diagramTexts, renderDiagramHtml, type DiagramLabel, type DiagramNode, type GridDiagram } from "../diagram";
+import { DIAGRAM_CSS, diagramTexts, GRID_DIAGRAM_CSS, renderDiagramHtml, type DiagramLabel, type DiagramNode, type GridDiagram } from "../diagram";
 import { defineComponent, type FieldProblem, type FieldValues } from "./definition";
 
 // Ticket #32: the timeline, the first grid diagram (D36, D67). Phases sit as
@@ -99,7 +99,7 @@ export const timeline = defineComponent({
   renderers: {
     html: {
       render: (content) => renderDiagramHtml(timelineDiagram(content.fields), "timeline"),
-      css: { plain: DIAGRAM_CSS },
+      css: { plain: [DIAGRAM_CSS, GRID_DIAGRAM_CSS] },
     },
   },
 });

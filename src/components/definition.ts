@@ -105,8 +105,10 @@ export type HtmlRenderer<S extends Schema, V extends string> = {
    * it names roles only (the CSS variables made from src/roles.ts), never a
    * raw colour, font family or size. NoInfer: the variants list alone sets
    * the variant names, so every variant needs an entry and no other is allowed.
+   * An entry may be a list of CSS blocks: a block shared by components (the
+   * diagram card, src/diagram.ts DIAGRAM_CSS) is written once per page.
    */
-  css: { readonly [K in NoInfer<V>]: string };
+  css: { readonly [K in NoInfer<V>]: string | readonly string[] };
 };
 
 /**
