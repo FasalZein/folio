@@ -166,6 +166,49 @@ describe("slide layouts", () => {
     }, BUILD_TIMEOUT_MS);
   }
 
+  // D22: a tile or card whose content is taller than its share of the tiles region is not drawn under the next row: the overflow check names it.
+  const tileOverflows = [
+    { name: "tile-overflow-stat-row", what: "component \"stat-row\"", marker: "```stat-row" },
+    { name: "tile-overflow-cards", what: "component \"card\"", marker: "::::card" },
+  ] as const;
+  for (const { name, what, marker } of tileOverflows) {
+    test(`a tile or card that its content overflows, in the first row of the tiles region, fails the overflow check with the slide, its line and the region (${name}); nothing is written`, () => {
+      const source = fixtureSource(name);
+      const run = folio("build", source);
+      expect(run.exitCode).not.toBe(0);
+      expect(run.stderr).toMatch(
+        new RegExp(`^folio: build check "overflow" failed: slide 1 at line ${lineOf(name, "::slide")}: ${escape(what)} at line ${lineOf(name, marker)} \\(inside (component "grid" at line \\d+, )?region "tiles" at line ${lineOf(name, "tiles")}\\) is clipped by \\d+\\.\\d mm$`, "m"),
+      );
+      expect(existsSync(join(workDir, name))).toBe(false);
+    }, BUILD_TIMEOUT_MS);
+  }
+
+  // D81: the chart region holds one bar chart, with an optional label above it; nothing else has a place in its two columns.
+  test("a second bar chart in a chart region fails on its line; nothing is written", () => {
+    const source = fixtureSource("chart-two-charts");
+    const run = folio("build", source);
+    expect(run.exitCode).not.toBe(0);
+    const second = readFileSync(join(fixtures, "chart-two-charts.md"), "utf8").split("\n").lastIndexOf("```bar-chart") + 1;
+    expect(run.stderr).toBe(`folio: ${source}:${second}: slide 1: region "chart" holds a second bar chart: a chart slide holds one; put the next chart on its own chart slide\n`);
+    expect(existsSync(join(workDir, "chart-two-charts"))).toBe(false);
+  });
+
+  test("a paragraph or another component in a chart region, and a chart region with no bar chart, each fail on their line; nothing is written", () => {
+    const source = fixtureSource("chart-other-blocks");
+    const run = folio("build", source);
+    expect(run.exitCode).not.toBe(0);
+    const at = (marker: string) => `folio: ${source}:${lineOf("chart-other-blocks", marker)}`;
+    expect(run.stderr).toBe(
+      [
+        `${at(":::chart")}: slide 1: region "chart" holds no bar chart: write one bar-chart block in it`,
+        `${at("Waits fell")}: slide 1: region "chart" takes one bar chart and an optional label above it, not a paragraph`,
+        `${at("```timeline")}: slide 1: region "chart" takes one bar chart and an optional label above it, not a timeline`,
+        "",
+      ].join("\n"),
+    );
+    expect(existsSync(join(workDir, "chart-other-blocks"))).toBe(false);
+  });
+
   test("the command's help lists the three layouts with their regions", () => {
     const run = folio("describe");
     expect(run.exitCode).toBe(0);

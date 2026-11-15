@@ -1,12 +1,11 @@
 import type { Element, Root as HastRoot } from "hast";
 import type { MarkdownBody, Place } from "./components/definition";
 import type { Deck, Slide } from "./deck";
-import { bodySizePt } from "./deck-pptx";
 import type { FrontMatter } from "./front-matter";
 import { BASE_CSS, componentCss, fontFaces, roleVariables, treeToHtml, typeRole } from "./render";
 import { regionsOf, STAGE, type GridBox, type Region, type TypeRoleName } from "./slide-layouts";
 import { ROLE_NAMES } from "./roles";
-import type { Style } from "./style";
+import { bodySizePt, type Style } from "./style";
 
 // The HTML renderer of a deck (D13): each slide is one page of the document
 // type's page size, and each filled region is a box placed on the slide grid
@@ -113,7 +112,10 @@ const BENTO = '.slide-tile-grid [data-region="tiles"] > .stat-row:has(> .stat:nt
 // placeholder does, so the text fit check compares the same lines (D42).
 // The tiles region fills its height: a card grid's rows share it, stat rows
 // share it, and a stat row of five tiles is the approved bento (the first
-// two rows high on 5 of 12 columns, the others 4, 3 / 3, 4).
+// two rows high on 5 of 12 columns, the others 4, 3 / 3, 4). The rows keep
+// their equal shares, so each tile and card, and each row, clips its content:
+// content taller than its share fails the overflow check (D22), named by its
+// component and region, and is never drawn under the next row.
 // The chart region is the chart block in two columns (D81).
 const LAYOUT_CSS = `
 :is(.slide-tile-grid, .slide-timeline) [data-region="title"] > .label { float: right; margin: 0 0 0 var(--space-6); }
@@ -122,6 +124,7 @@ const LAYOUT_CSS = `
 .slide-tile-grid [data-region="tiles"] { display: flex; flex-direction: column; gap: var(--grid-gutter); }
 .slide-tile-grid [data-region="tiles"] > * { flex: 1 1 0; min-height: 0; margin: 0; }
 .slide-tile-grid [data-region="tiles"] > .grid { grid-auto-rows: minmax(0, 1fr); }
+.slide-tile-grid [data-region="tiles"] > :is(.grid, .stat-row), .slide-tile-grid [data-region="tiles"] > :is(.grid, .stat-row) > * { overflow: hidden; }
 ${BENTO} { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: var(--grid-gutter); }
 ${BENTO} > .stat { grid-row: auto; display: flex; flex-direction: column; padding: var(--space-6); }
 ${BENTO} > .stat > .stat-value { margin-top: auto; }

@@ -193,6 +193,8 @@ function rowHeight(chart: BarChart): number {
 
 /** The ECharts option of the Gulf drawing: horizontal bars, ranked top to bottom, values outside the bar ends. */
 function chartOption(chart: BarChart, bar: number): echarts.EChartsCoreOption {
+  // The largest bar reaches the end of the plot, as on the approved slide: ECharts would round the axis up to a nice number.
+  const largest = Math.max(...chart.series.flatMap((series) => series.values.map((value) => value.value)));
   return {
     animation: false,
     // The grid leaves room for the names at the left and the value labels at the right (by the estimate, as ECharts' own containLabel does, which misses labels outside the bars).
@@ -205,7 +207,7 @@ function chartOption(chart: BarChart, bar: number): echarts.EChartsCoreOption {
       outerBoundsMode: "none",
     },
     // D68: no value axis, no grid lines, no legend box.
-    xAxis: { type: "value", show: false, splitLine: { show: false } },
+    xAxis: { type: "value", show: false, splitLine: { show: false }, ...(largest > 0 ? { max: largest } : {}) },
     yAxis: {
       type: "category",
       inverse: true,
