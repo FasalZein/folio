@@ -13,6 +13,9 @@ const root = join(import.meta.dir, "..");
 const cli = join(root, "src", "cli.ts");
 const skillDir = join(root, "skill");
 const BUILD_TIMEOUT_MS = 60_000;
+// The setup runs four command subprocesses, one of them a Chrome launch (doctor);
+// bun's 5 s hook default failed under host load.
+const SETUP_TIMEOUT_MS = 60_000;
 
 function folio(...args: string[]) {
   const run = Bun.spawnSync(["bun", cli, ...args], { stdout: "pipe", stderr: "pipe" });
@@ -61,7 +64,7 @@ beforeAll(() => {
   const list = (pattern: RegExp) => new Set((pattern.exec(errors)?.[1] ?? "").split(", ").filter((word) => word !== ""));
   known = { commands, flags, components, layouts, types: list(/known: ([a-z, -]+)\)/), styles, keys: list(/allowed: ([a-z, -]+)\)/) };
   for (const [what, set] of Object.entries(known)) expect(set.size, `no ${what} read from the command`).toBeGreaterThan(0);
-});
+}, SETUP_TIMEOUT_MS);
 
 afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
