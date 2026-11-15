@@ -153,7 +153,12 @@ export type ComponentDefinition<S extends Schema, V extends string = string> = F
 };
 
 /** A problem that a component's own check finds in checked fields. */
-export type FieldProblem = { readonly path: readonly (string | number)[]; readonly reason: string };
+export type FieldProblem = {
+  readonly path: readonly (string | number)[];
+  readonly reason: string;
+  /** The 1-based line inside a multi-line text field's value, when the problem is at one line of it (#34: a flow source). */
+  readonly fieldLine?: number;
+};
 
 /** Keeps the schema's literal values and the variant names so that renderers see exact types. */
 export function defineComponent<const S extends Schema, const V extends string>(definition: ComponentDefinition<S, V>): ComponentDefinition<S, V> {

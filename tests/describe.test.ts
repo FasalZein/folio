@@ -138,7 +138,8 @@ describe("folio describe", () => {
         const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(workDir, name, `${name}.pdf`))));
         // A long line may wrap; the PDF text then breaks it with a newline.
         const text = (await extractText(pdf, { mergePages: true })).text.replace(/\s+/g, " ");
-        const expected = textValues(definition.schema, definition.example.fields);
+        // A component with a plain-text copy (a diagram, a chart) prints those words; its fields may hold a source, such as a flow source (#34).
+        const expected = definition.plainText === undefined ? textValues(definition.schema, definition.example.fields) : definition.plainText(definition.example.fields);
         if (definition.form === "named-block") expected.push(...bodyText(definition.example.body));
         // An inline component prints its words: the text of the example with each :name[words] as its words.
         if (definition.form === "inline") expected.push(...bodyText(definition.example.body.replace(/:[a-z-]+\[([^\]]*)\]/g, "$1")));

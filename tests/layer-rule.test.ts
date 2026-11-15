@@ -94,7 +94,7 @@ describe("layer rule check", () => {
     expect(run.stderr).toContain(`${file}:${lineOf(file, "#a1b2c3")}: raw colour "#a1b2c3"`);
   });
 
-  test("passes on roles, zero, keywords, percentages, unitless numbers, comments, role interpolations and media types", () => {
+  test("passes on roles, zero, keywords, percentages, a container's whole size (100cqw), unitless numbers, comments, role interpolations and media types", () => {
     const run = checkLayerRule(join(fixtures, "allowed.ts"));
     expect(run.stderr).toBe("");
     expect(run.exitCode).toBe(0);
