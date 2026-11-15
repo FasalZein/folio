@@ -7,7 +7,7 @@ import type { SlideParagraph, TextRun, ThemeColour } from "./deck-writer";
 import { COMPONENTS } from "./components";
 import { mark } from "./components/mark";
 import { statRow } from "./components/stat-row";
-import { ROLE_COLOUR } from "./deck-pptx-type";
+import { ROLE_COLOUR, type Notice } from "./deck-pptx-type";
 import type { SlideLayoutName } from "./slide-layouts";
 import type { ComponentVariants } from "./style";
 
@@ -137,8 +137,6 @@ export function blockName(node: Nodes): string {
   if (node.type === "thematicBreak") return "rule";
   return node.type;
 }
-
-export type Notice = (line: number, reason: string) => void;
 
 /**
  * #43: the colour of a marked title part (src/components/mark.ts): the grey
