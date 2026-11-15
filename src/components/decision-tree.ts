@@ -33,6 +33,9 @@ function diagramOf(flow: string, inSlideRegion = false): FlowDiagram {
   return inSlideRegion ? placed.diagram : placed.pageDiagram;
 }
 
+/** #44: the diagram data of a checked source in a slide region (D90: Pele's places), for the PowerPoint renderer. */
+export const slideFlowDiagram = (flow: string): FlowDiagram => diagramOf(flow, true);
+
 /** D17, D37: the source must be one that Pele reads and places; a fault names its line in the flow source. */
 function checkFlow(fields: { flow: string }): FieldProblem[] {
   const placed = placement(fields.flow);
