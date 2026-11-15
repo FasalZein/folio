@@ -3,6 +3,7 @@ import type { ComponentDefinition, ComponentForm, Field, Schema, WrittenNumber }
 import { COMPONENTS } from "./components/index";
 import { REFERENCE_HELP } from "./data-file";
 import { FolioError } from "./errors";
+import { regionsOf, SLIDE_LAYOUT_NAMES, SLIDE_LAYOUTS } from "./slide-layouts";
 
 // D21, D50: `folio describe` prints help that is made from the component
 // definitions only, so the help cannot drift from the code.
@@ -20,9 +21,20 @@ const FORM_TEXT: Record<ComponentForm, string> = {
   inline: "inline: :name[words], placed as the purpose says; no {attributes}",
 };
 
-/** One line per component: "name (form): purpose". */
+/** One line per component: "name (form): purpose"; then, after a blank line, one line per slide layout with its regions. */
 export function describeAll(): string {
-  return [...COMPONENTS.values()].map((d) => `${d.name} (${d.form}): ${d.purpose}`).join("\n");
+  return [...[...COMPONENTS.values()].map((d) => `${d.name} (${d.form}): ${d.purpose}`), "", ...layoutLines()].join("\n");
+}
+
+/** D13, D19: the slide layouts of a deck and their regions, made from the layout data (src/slide-layouts.ts). */
+function layoutLines(): string[] {
+  return [
+    'slide layouts: a deck slide starts with ::slide{layout="<layout>"}, and each region is a :::<region> block',
+    ...SLIDE_LAYOUT_NAMES.map((name) => {
+      const regions = regionsOf(name).map(([region, { required }]) => `${region} (${required ? "required" : "optional"})`);
+      return `${name}: ${SLIDE_LAYOUTS[name].purpose}; regions: ${regions.join(", ")}`;
+    }),
+  ];
 }
 
 /** The purpose, form, fields, variants and one valid example of one component. */

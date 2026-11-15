@@ -220,3 +220,21 @@ export function loadStyle(ref: string, baseDir = process.cwd()): Style {
   }
   return { name: data.name, fonts, variants, roles };
 }
+
+const POINTS_PER = { pt: 1, px: 0.75, in: 72, mm: 72 / 25.4, cm: 72 / 2.54 } as const;
+/** CSS's initial font size, 16px: what rem means when the body size itself is in rem. */
+const CSS_INITIAL_FONT_PT = 12;
+
+/** A style length (LENGTH above) in points. rem and em are the print body size: the root font size of both deck renderers. */
+export function lengthPt(value: string, remPt: number): number {
+  const match = /^(-?[\d.]+)([a-z]*)$/.exec(value);
+  if (match === null) throw new StyleError(`not a length: ${value}`);
+  const amount = Number(match[1]);
+  const unit = match[2] ?? "";
+  if (unit === "rem" || unit === "em") return amount * remPt;
+  if (unit === "") return amount;
+  return amount * POINTS_PER[unit as keyof typeof POINTS_PER];
+}
+
+/** The print body size in points: what rem means on a deck (D73), for the PowerPoint text sizes and the HTML renderer's placed drawings. */
+export const bodySizePt = (style: Style): number => lengthPt(style.roles.body.size, CSS_INITIAL_FONT_PT);

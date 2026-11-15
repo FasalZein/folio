@@ -39,11 +39,12 @@ function exampleDocument(example: string, name: string): string {
   return `---\n${frontMatter.join("\n")}\n---\n\n# Example\n\n${example}\n`;
 }
 
-/** The component names that `folio describe` lists, one per line. */
+/** The component names that `folio describe` lists, one per line, before the blank line that starts the slide layouts. */
 function listedNames(): string[] {
   const run = folio("describe");
   expect(run.exitCode).toBe(0);
   return run.stdout
+    .split("\n\n")[0]!
     .trim()
     .split("\n")
     .map((line) => line.split(" ")[0] ?? "");

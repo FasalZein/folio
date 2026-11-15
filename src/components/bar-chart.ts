@@ -103,7 +103,7 @@ export const barChart = defineComponent({
   plainText: (fields) => barChartTexts(barChartData(fields)),
   renderers: {
     html: {
-      render: (content) => renderBarChartHtml(barChartData(content.fields)),
+      render: (content, _markdown, place) => renderBarChartHtml(barChartData(content.fields), place),
       css: { plain: BAR_CHART_CSS },
     },
   },
