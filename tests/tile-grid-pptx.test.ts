@@ -140,6 +140,20 @@ describe("tile grid slide in PowerPoint (#43)", () => {
     });
   }
 
+  // #63: an empty region placeholder written after native shapes lies over
+  // them in PowerPoint and takes the click meant for them (the tree in #63).
+  test("nothing lies over the tiles in PowerPoint: every other shape that overlaps a tile is drawn before the tiles, and none is an empty placeholder", () => {
+    for (const c of CASES) {
+      const sp = shapes(slidePart(built[c.deck]!.pptx, c.slide));
+      const tiles = filledShapes(slidePart(built[c.deck]!.pptx, c.slide));
+      const first = sp.findIndex((s) => s.xml === tiles[0]!.xml);
+      const overTiles = (s: Shape) => !tiles.some((t) => t.xml === s.xml) && tiles.some((t) => s.box.x < t.box.x + t.box.width && t.box.x < s.box.x + s.box.width && s.box.y < t.box.y + t.box.height && t.box.y < s.box.y + s.box.height);
+      const name = (s: Shape) => s.xml.match(/<p:cNvPr id="\d+" name="([^"]*)"/)![1];
+      expect({ case: c.name, after: sp.slice(first).filter(overTiles).map(name) }).toEqual({ case: c.name, after: [] });
+      expect({ case: c.name, empty: sp.filter((s) => overTiles(s) && s.placeholder && s.text.length === 0).map(name) }).toEqual({ case: c.name, empty: [] });
+    }
+  });
+
   test("the label of a tile grid title is native text in its own shape, before the title, with no plain-text notice", () => {
     const sp = shapes(slidePart(built.sample!.pptx, 1));
     const label = sp.findIndex((s) => !s.placeholder && s.text.join(" ") === "2026 in numbers");
