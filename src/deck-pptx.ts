@@ -33,7 +33,7 @@ const SLIDE_WIDTH_IN = 40 / 3;
 const GRID_PER_INCH = STAGE.width / SLIDE_WIDTH_IN;
 
 /** The region that is the slide title of each layout: PowerPoint's title placeholder. */
-const TITLE_REGION = { cover: "title", statement: "statement" } as const satisfies { [L in SlideLayoutName]: RegionName<L> };
+const TITLE_REGION = { cover: "title", statement: "statement", "tile-grid": "title", chart: "chart", timeline: "title" } as const satisfies { [L in SlideLayoutName]: RegionName<L> };
 
 /** Type roles drawn in the theme heading font; every other type role uses the body font. */
 const HEADING_ROLES: ReadonlySet<TypeRoleName> = new Set(["display", "title", "heading"]);
@@ -43,6 +43,9 @@ const POINTS_PER = { pt: 1, px: 0.75, in: 72, mm: 72 / 25.4, cm: 72 / 2.54 } as 
 const CSS_INITIAL_FONT_PT = 12;
 
 /** A style length (src/style.ts LENGTH) in points. rem and em are the print body size: the root font size of both renderers. */
+/** The print body size in points: what rem means on a deck (D73). The HTML renderer sizes placed drawings with it (src/deck-render.ts). */
+export const bodySizePt = (style: Style): number => lengthPt(style.roles.body.size, CSS_INITIAL_FONT_PT);
+
 function lengthPt(value: string, remPt: number): number {
   const match = /^(-?[\d.]+)([a-z]*)$/.exec(value);
   if (match === null) throw new PowerPointError(`not a length: ${value}`);
@@ -136,7 +139,7 @@ function trackingPt(tracking: string, sizePt: number, remPt: number, scale: numb
 }
 
 function layoutSpec(layout: SlideLayoutName, style: Style, theme: DeckTheme): LayoutSpec {
-  const remPt = lengthPt(style.roles.body.size, CSS_INITIAL_FONT_PT);
+  const remPt = bodySizePt(style);
   // Body placeholders count up from idx 1; the title is idx 0.
   let nextBodyIdx = 1;
   const placeholders = regionsOf(layout).map(([name, region]: [string, Region]): TextPlaceholder => {

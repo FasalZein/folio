@@ -97,8 +97,12 @@ export type MarkdownBody = Array<BlockContent | DefinitionContent>;
 export type Content<S extends Schema> = { fields: FieldValues<S>; body: MarkdownBody };
 
 export type HtmlRenderer<S extends Schema, V extends string> = {
-  /** Maps content to one HTML element. `markdown` renders the Markdown body. */
-  render(content: Content<S>, markdown: (body: MarkdownBody) => ElementContent[]): Element;
+  /**
+   * Maps content to one HTML element. `markdown` renders the Markdown body.
+   * `place` is set only where a slide layout gives the component's drawing a
+   * box of its own (src/deck-render.ts); elsewhere it is undefined.
+   */
+  render(content: Content<S>, markdown: (body: MarkdownBody) => ElementContent[], place?: Place): Element;
   /**
    * All styling of the component, in one place: one entry per variant, and a
    * page carries only the entry of the variant its style chooses (D26). D14:
@@ -160,11 +164,20 @@ export function defineComponent<const S extends Schema, const V extends string>(
   return definition;
 }
 
+/**
+ * D81: the box that a slide layout gives a component's drawing, in slide body
+ * sizes (the body role size times the slide type scale), so a drawing can be
+ * laid out to fill it with its text at the role sizes.
+ */
+export type Place = { readonly width: number; readonly height: number; /** One rem in slide body sizes: spacing steps stay in rem on a deck (D73). */ readonly rem: number; /** The body role's line height, in body sizes. */ readonly lineHeight: number };
+
 /** A checked component in the Markdown tree, ready for a renderer. */
 export interface ComponentNode extends Node {
   type: "folioComponent";
   name: string;
   content: Content<Schema>;
+  /** Set by the deck renderer only (see Place). */
+  place?: Place;
 }
 
 declare module "mdast" {

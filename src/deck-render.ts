@@ -1,5 +1,7 @@
 import type { Element, Root as HastRoot } from "hast";
+import type { MarkdownBody, Place } from "./components/definition";
 import type { Deck, Slide } from "./deck";
+import { bodySizePt } from "./deck-pptx";
 import type { FrontMatter } from "./front-matter";
 import { BASE_CSS, componentCss, fontFaces, roleVariables, treeToHtml, typeRole } from "./render";
 import { regionsOf, STAGE, type GridBox, type Region, type TypeRoleName } from "./slide-layouts";
@@ -24,14 +26,41 @@ function boxStyle(box: GridBox, slideHeightMm: number): string {
   return `left: ${share(box.x, STAGE.width)}; top: ${share(box.y, STAGE.height)}; width: ${share(box.width, STAGE.width)}; height: ${share(box.height, STAGE.height)}; --region-height: ${((box.height / STAGE.height) * slideHeightMm).toFixed(4)}mm;`;
 }
 
-async function slideElement(slide: Slide, slideHeightMm: number): Promise<Element> {
+// D81: the chart layout's two columns, in grid units of its region's width:
+// the takeaway and tiles on the left, a gap, and the chart card on the right
+// (the approved chart slide: 430 and 44 of 1168 px).
+const CHART_LEFT = 645;
+const CHART_GAP = 66;
+
+/** Points per millimetre: a slide's size is in mm, a type size in pt. */
+const PT_PER_MM = 72 / 25.4;
+
+/**
+ * The box a layout gives a component's drawing (D81), in slide body sizes:
+ * the chart card of the chart layout. Other regions give none.
+ */
+function placeOf(slide: Slide, box: GridBox, style: Style, slideHeightMm: number): Place | undefined {
+  if (slide.layout !== "chart") return undefined;
+  const scale = style.roles["slide-type-scale"];
+  // A slide body size in grid units: the print body size times the slide type scale.
+  const bodyUnits = ((bodySizePt(style) * scale) / PT_PER_MM) * (STAGE.height / slideHeightMm);
+  return { width: (box.width - CHART_LEFT - CHART_GAP) / bodyUnits, height: box.height / bodyUnits, rem: 1 / scale, lineHeight: style.roles.body["line-height"] };
+}
+
+/** A region's blocks, each component given the place of its region's drawing. */
+function placed(body: MarkdownBody, place: Place | undefined): MarkdownBody {
+  if (place === undefined) return body;
+  return body.map((node) => (node.type === "folioComponent" ? { ...node, place } : node));
+}
+
+async function slideElement(slide: Slide, style: Style, slideHeightMm: number): Promise<Element> {
   const roles = new Map<string, Region>(regionsOf(slide.layout));
   const regions: Element[] = [];
   for (const region of slide.regions) {
     const definition = roles.get(region.name);
     // parseDeck keeps only regions of the slide's layout.
     if (definition === undefined) throw new Error(`layout ${slide.layout} has no region ${region.name}`);
-    const html = (await treeToHtml.run({ type: "root", children: region.body })) as HastRoot;
+    const html = (await treeToHtml.run({ type: "root", children: placed(region.body, placeOf(slide, definition.box, style, slideHeightMm)) })) as HastRoot;
     regions.push({
       type: "element",
       tagName: "div",
@@ -68,6 +97,45 @@ function slideTypeVariables(style: Style): string {
   return `:root {\n${lines.join("\n")}\n}`;
 }
 
+const share = (part: number, of: number) => `${((part / of) * 100).toFixed(4)}%`;
+
+/** The grid units of the content box's width, the width of each designed layout's full-width regions. */
+const CONTENT_WIDTH = 1752;
+/** The approved slides' title measure: a title next to a label stops at 1040 of 1168 px. */
+const TITLE_MEASURE = 0.89;
+/** A tile grid stat row drawn as the approved bento: its fifth tile is its last. */
+const BENTO = '.slide-tile-grid [data-region="tiles"] > .stat-row:has(> .stat:nth-child(5):last-child)';
+
+// Ticket #37: the three designed layouts (styles/gulf/DESIGN.md, the approved
+// slides). In a title region a label stands at the right of the title, top
+// aligned (a float: it paints before the title, so the PDF text keeps the
+// source order of the PowerPoint copy, T4); a title with no label takes the region's width, as the PowerPoint
+// placeholder does, so the text fit check compares the same lines (D42).
+// The tiles region fills its height: a card grid's rows share it, stat rows
+// share it, and a stat row of five tiles is the approved bento (the first
+// two rows high on 5 of 12 columns, the others 4, 3 / 3, 4).
+// The chart region is the chart block in two columns (D81).
+const LAYOUT_CSS = `
+:is(.slide-tile-grid, .slide-timeline) [data-region="title"] > .label { float: right; margin: 0 0 0 var(--space-6); }
+:is(.slide-tile-grid, .slide-timeline) [data-region="title"] > .label + p { max-width: ${TITLE_MEASURE * 100}%; }
+:is(.slide-tile-grid, .slide-timeline) [data-region="title"] > p { margin: 0; text-wrap: balance; }
+.slide-tile-grid [data-region="tiles"] { display: flex; flex-direction: column; gap: var(--grid-gutter); }
+.slide-tile-grid [data-region="tiles"] > * { flex: 1 1 0; min-height: 0; margin: 0; }
+.slide-tile-grid [data-region="tiles"] > .grid { grid-auto-rows: minmax(0, 1fr); }
+${BENTO} { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: var(--grid-gutter); }
+${BENTO} > .stat { grid-row: auto; display: flex; flex-direction: column; padding: var(--space-6); }
+${BENTO} > .stat > .stat-value { margin-top: auto; }
+${BENTO} > .stat:nth-child(1) { grid-column: span 5; grid-row: span 2; }
+${BENTO} > .stat:is(:nth-child(2), :nth-child(5)) { grid-column: span 4; }
+${BENTO} > .stat:is(:nth-child(3), :nth-child(4)) { grid-column: span 3; }
+.slide-chart [data-region="chart"] { display: grid; grid-template-columns: minmax(0, ${CHART_LEFT}fr) minmax(0, ${CONTENT_WIDTH - CHART_LEFT - CHART_GAP}fr); grid-template-rows: auto auto 1fr auto; column-gap: ${share(CHART_GAP, CONTENT_WIDTH)}; }
+.slide-chart [data-region="chart"] > .label { grid-column: 1; grid-row: 1; }
+.slide-chart [data-region="chart"] > .bar-chart { grid-column: 1 / -1; grid-row: 1 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; grid-template-areas: none; gap: normal; }
+.slide-chart [data-region="chart"] .bar-chart-takeaway { grid-column: 1; grid-row: 2; }
+.slide-chart [data-region="chart"] .bar-chart-tiles { grid-column: 1; grid-row: 4; }
+.slide-chart [data-region="chart"] .bar-chart-card { grid-column: 2; grid-row: 1 / -1; align-self: stretch; }
+`;
+
 // The slide fills the page; the regions sit on it, and each clips its content
 // so that the overflow build check names the region that is too full.
 // D73: rem keeps the print body size, so spacing steps, radius and line
@@ -79,6 +147,7 @@ html { font-size: calc(var(--body-size) / var(--slide-type-scale)); }
 .region { position: absolute; overflow: hidden; }
 .region > :last-child { margin-bottom: 0; }
 ${REGION_ROLES.map((role) => `.region-${role}, .region-${role} h1, .region-${role} h2, .region-${role} h3 { ${typeRole(role)} }`).join("\n")}
+${LAYOUT_CSS}
 `;
 
 /** The page rule and the slide size: the deck's page has no margins, so the slide is the whole page. */
@@ -98,7 +167,7 @@ body { padding: var(--space-6) 0; }
 
 /** Turns a checked deck into a complete HTML page in the given style: one page per slide. */
 export async function renderDeck(deck: Deck, style: Style, frontMatter: FrontMatter): Promise<string> {
-  const tree: HastRoot = { type: "root", children: await Promise.all(deck.slides.map((slide) => slideElement(slide, frontMatter.type.pageSize.heightMm))) };
+  const tree: HastRoot = { type: "root", children: await Promise.all(deck.slides.map((slide) => slideElement(slide, style, frontMatter.type.pageSize.heightMm))) };
   return `<!doctype html>
 <html>
 <head>

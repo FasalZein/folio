@@ -34,6 +34,8 @@ const LAYOUT_ATTRIBUTE = "layout";
  * so a label may stand above them and a mark may stand in them.
  */
 const TITLE_ROLES: ReadonlySet<TypeRoleName> = new Set(["display", "title"]);
+/** The layout that a bar chart on a deck takes (D81). */
+const CHART_LAYOUT: SlideLayoutName = "chart";
 /** The named block that holds a slide's speaker notes. */
 const NOTES = "notes";
 
@@ -145,7 +147,8 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
       // D19: slides are not derived from a document, so a deck has no sections to list.
       structure.push(...rejectContents(node, file));
       const titleRegion = TITLE_ROLES.has(regionsOf(slide.layout).find(([region]) => region === name)?.[1].role ?? "body");
-      const checked = checkComponents(node, markdown, file, data, { titleRegion });
+      // D81: on the chart layout the bar chart's takeaway is the slide title, so a label may stand above the chart block.
+      const checked = checkComponents(node, markdown, file, data, { titleRegion, chartRegion: slide.layout === CHART_LAYOUT });
       components.problems.push(...checked.problems, ...checkGrids(node, file));
       components.references.push(...checked.references);
       slide.regions.set(name, { name, line: lineOf(node), body: node.children });

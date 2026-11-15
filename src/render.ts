@@ -55,7 +55,7 @@ export const treeToHtml = unified()
     footnoteLabelProperties: {},
     handlers: {
       folioComponent: (state, node: ComponentNode) =>
-        markComponent(node, definitionOf(node).renderers.html.render(node.content, (body) => state.all({ type: "root", children: body }))),
+        markComponent(node, definitionOf(node).renderers.html.render(node.content, (body) => state.all({ type: "root", children: body }), node.place)),
     },
   })
   .use(dropNoteBackLinks)
