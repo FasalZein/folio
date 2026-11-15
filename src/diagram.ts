@@ -55,6 +55,13 @@ export function diagramTexts(diagram: GridDiagram): DiagramText[] {
 /** Marks the root element of every drawn diagram; the diagram text check (D66, src/fixed-pages.ts) reads it. */
 export const DIAGRAM_ATTRIBUTE = "data-diagram";
 
+/**
+ * Marks a drawing inside a diagram that its text must stay clear of (#86:
+ * the nested arcs' rings); the value names it in the problem. The diagram
+ * fit check (src/fixed-pages.ts) fails a text that runs under it.
+ */
+export const DIAGRAM_DRAWING_ATTRIBUTE = "data-diagram-drawing";
+
 /** The class of a grid label; the diagram fit check (src/fixed-pages.ts) fails a label wider than its cells. */
 export const DIAGRAM_LABEL_CLASS = "diagram-label";
 

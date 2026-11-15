@@ -1,7 +1,7 @@
 import { chromium, type Page } from "playwright";
 import { COVER_CLASS } from "./components/cover";
 import { CHART_ATTRIBUTE } from "./chart-text";
-import { DIAGRAM_ATTRIBUTE, DIAGRAM_LABEL_CLASS } from "./diagram";
+import { DIAGRAM_ATTRIBUTE, DIAGRAM_DRAWING_ATTRIBUTE, DIAGRAM_LABEL_CLASS } from "./diagram";
 import { FIT_BOX_ATTRIBUTE } from "./flow-diagram";
 import { loadDocument } from "./offline-page";
 import { ROLES } from "./roles";
@@ -260,14 +260,16 @@ async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "f
  * the layout that print uses (the page is as wide as its printed column).
  * A text box past the diagram's content box would make Chrome shrink the
  * whole printed page to fit, under every type role, and still cut the text;
- * a grid label wider than its cells runs into the next label. Vertical fit
+ * a grid label wider than its cells runs into the next label; a text that
+ * runs under a drawing the diagram marks (#86: the nested arcs' rings) is
+ * hidden by it. Vertical fit
  * in a deck region is the overflow check's. Call it after measureFixedPages,
  * which waits for the fonts (and so for the diagram's name placement).
  */
 async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file">[]> {
   // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
   return page.evaluate(
-    ({ diagrams, componentAttribute, lineAttribute, labelClass }) => {
+    ({ diagrams, componentAttribute, lineAttribute, labelClass, drawingAttribute }) => {
       type Rect = { left: number; right: number; top: number; bottom: number; width: number };
       type El = { nodeType: number; textContent: string | null; childNodes: Iterable<El>; classList: { contains(name: string): boolean }; getAttribute(name: string): string | null; closest(selector: string): El | null; querySelectorAll(selector: string): Iterable<El>; getBoundingClientRect(): Rect };
       const { document, getComputedStyle } = globalThis as unknown as {
@@ -289,6 +291,16 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
         const end = box.right - parseFloat(style.paddingRight);
         // Labels that are too wide repeat along the grid: one problem names the first and the count.
         const wideLabels: { text: string; width: number; cell: number }[] = [];
+        // Texts under a drawing are often every row beside it: one problem names the first and the count, too.
+        const underTexts: { text: string; width: number; name: string }[] = [];
+        const drawings = [...diagram.querySelectorAll(`[${drawingAttribute}]`)].map((el) => ({ el, name: el.getAttribute(drawingAttribute) ?? "drawing", box: el.getBoundingClientRect() }));
+        /** The widest overlap of a text with a marked drawing that does not hold it, when both its width and its height pass the tolerance. */
+        const under = (el: El, ink: Rect) =>
+          drawings
+            .filter((d) => el.closest(`[${drawingAttribute}]`) !== d.el)
+            .map((d) => ({ name: d.name, width: Math.min(ink.right, d.box.right) - Math.max(ink.left, d.box.left), height: Math.min(ink.bottom, d.box.bottom) - Math.max(ink.top, d.box.top) }))
+            .filter((o) => o.width > TOLERANCE_PX && o.height > TOLERANCE_PX)
+            .sort((a, b) => b.width - a.width)[0];
         // The diagram's script (src/diagram.ts) is not text on the page.
         for (const el of diagram.querySelectorAll("*:not(script)")) {
           for (const node of el.childNodes) {
@@ -300,10 +312,17 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
             const drawing = el.closest("svg")?.getBoundingClientRect();
             const clipped = drawing === undefined ? 0 : Math.max(drawing.left - ink.left, ink.right - drawing.right, drawing.top - ink.top, ink.bottom - drawing.bottom);
             const past = Math.max(start - ink.left, ink.right - end);
+            const overlap = under(el, ink);
             if (clipped > TOLERANCE_PX) found.push({ ...where, text, reason: `runs ${clipped.toFixed(1)} px past the edge of its drawing; give it a shorter text or the chart more room` });
             else if (past > TOLERANCE_PX) found.push({ ...where, text, reason: `runs ${past.toFixed(1)} px past the diagram's edge; give it a shorter text or the diagram more room` });
+            else if (overlap !== undefined) underTexts.push({ text, ...overlap });
             else if (el.classList.contains(labelClass) && ink.width > el.getBoundingClientRect().width + TOLERANCE_PX) wideLabels.push({ text, width: ink.width, cell: el.getBoundingClientRect().width });
           }
+        }
+        const hidden = underTexts[0];
+        if (hidden !== undefined) {
+          const more = underTexts.length > 1 ? ` (and ${underTexts.length - 1} more texts)` : "";
+          found.push({ ...where, text: hidden.text, reason: `runs ${hidden.width.toFixed(1)} px under the ${hidden.name}${more}; give the diagram more room or shorter texts` });
         }
         const first = wideLabels[0];
         if (first !== undefined) {
@@ -313,7 +332,7 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
       }
       return found;
     },
-    { diagrams: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, labelClass: DIAGRAM_LABEL_CLASS },
+    { diagrams: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, labelClass: DIAGRAM_LABEL_CLASS, drawingAttribute: DIAGRAM_DRAWING_ATTRIBUTE },
   );
   // Stryker restore all
 }

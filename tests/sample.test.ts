@@ -73,15 +73,17 @@ test("the Gulf sample sheet: two PDFs of 3 pages and 3 slides, six page images, 
 }, 120_000);
 
 // The Harbour fixture style is a test style, not a designed one: its sample sheet
-// overflows and fails contrast today (close-38). The test pins that outcome, so a
-// build check that stops running, or a failure that is not a build check, turns it red.
-test("the test fixture style fails with exit 1, only on the overflow and contrast build checks", () => {
+// overflows and fails contrast today (close-38), and its nested arcs names run
+// under the rings (#86: its mono names are wider than the column its 56 px
+// space-8 rings leave). The test pins that outcome, so a build check that stops
+// running, or a failure that is not a build check, turns it red.
+test("the test fixture style fails with exit 1, only on the overflow, contrast and diagram fit build checks", () => {
   const run = sample(join(repoRoot, "tests", "fixtures", "styles", "harbour"));
   expect(run.exitCode).toBe(1);
   const problems = run.stderr.split("\n").filter((line) => line !== "" && !line.includes("as plain text"));
   for (const line of problems) expect(line).toMatch(/^folio: build check "[a-z -]+" failed: /);
   const checks = new Set(problems.map((line) => /^folio: build check "([a-z -]+)"/.exec(line)?.[1]));
-  expect([...checks].sort()).toEqual(["contrast", "overflow"]);
+  expect([...checks].sort()).toEqual(["contrast", "diagram fit", "overflow"]);
 }, 120_000);
 
 test("an unknown style fails with a clear error and writes nothing", () => {

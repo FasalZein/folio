@@ -1,6 +1,6 @@
 import type { Element, ElementContent } from "hast";
 import { takeawayMarkProblems, takeawayElement, takeawayText, withUnit } from "../chart-text";
-import { DIAGRAM_CSS, TOO_SMALL_TEXT_SHARE } from "../diagram";
+import { DIAGRAM_CSS, DIAGRAM_DRAWING_ATTRIBUTE, TOO_SMALL_TEXT_SHARE } from "../diagram";
 import { defineComponent, type FieldProblem, type FieldValues, type WrittenNumber } from "./definition";
 import { mark } from "./mark";
 
@@ -129,7 +129,8 @@ function renderNestedArcs(fields: NestedArcsFields): Element {
     type: "element",
     tagName: "svg",
     // The names and values are the text of the diagram; the drawing repeats them, so it is hidden from assistive technology.
-    properties: { className: ["nested-arcs-rings"], viewBox: `0 0 ${BOX} ${BOX}`, ariaHidden: "true", fill: "none", strokeLinecap: "round", strokeWidth: String(stroke) },
+    // #86: the drawing attribute makes the diagram fit check fail a name that runs under the rings.
+    properties: { className: ["nested-arcs-rings"], [DIAGRAM_DRAWING_ATTRIBUTE]: "rings", viewBox: `0 0 ${BOX} ${BOX}`, ariaHidden: "true", fill: "none", strokeLinecap: "round", strokeWidth: String(stroke) },
     children: [
       ...radii.map((r) => circle(r, "paper")),
       ...fields.arcs.flatMap((arc, i) => (arc.value.value === 0 ? [] : [circle(radii[i]!, arc.takeaway === true ? "panel" : "tile", sweeps[i]!)])),
@@ -171,8 +172,9 @@ const TAKEAWAY_LINES = 1;
  * approved stats page). A name row is one ring step of it high
  * (--ring-row), so each row is centred on the top of its ring; the rows
  * start half a row above the first ring's top (--ring-top). Names and
- * values stay on one line; one that is too long runs past the card, and the
- * diagram fit check fails it. In a deck region the card takes the region's
+ * values stay on one line; one that is too long runs past the card, or,
+ * when the card leaves the name column narrower than its text, under the
+ * rings (#86), and the diagram fit check fails it. In a deck region the card takes the region's
  * height and the rings take the height that the card's padding, the gap and
  * a takeaway of TAKEAWAY_LINES lines leave (a longer takeaway fails the
  * overflow check; rings wider than the region fail the diagram fit check
