@@ -5,11 +5,13 @@
     "": {
       "name": "folio",
       "dependencies": {
+        "@xmldom/xmldom": "0.9.12",
         "echarts": "6.1.0",
         "fflate": "0.8.3",
         "mdast-util-gfm-footnote": "2.1.0",
         "micromark-extension-gfm-footnote": "2.1.0",
         "opentype.js": "2.0.0",
+        "pele": "1.13.0",
         "playwright": "1.65.0",
         "pptx-ts": "5.0.0",
         "rehype-stringify": "10.0.1",
@@ -473,6 +475,8 @@
     "parse-ms": ["parse-ms@4.0.0", "", {}, "sha512-TXfryirbmq34y8QBwgqCVLi+8oA3oWx2eAnSn62ITyEhEYaWRlVZ2DvMM9eZbMs/RfxPu/PK/aBLyGj4IrqMHw=="],
 
     "path-key": ["path-key@4.0.0", "", {}, "sha512-haREypq7xkM7ErfgIyA0z+Bj4AGKlMSdlQE2jvJo6huWD1EdkKYV+G/T4nq0YEF2vgTT8kqMFKo1uHn950r4SQ=="],
+
+    "pele": ["pele@1.13.0", "", {}, "sha512-Ie8UKY9x00MsuR3jO6AzUwzK2Z6MIV3Tf4EDdITiuk8Uaz8K7g0R082WqsqNaSU8DdgkrRvZThzhit83mi/uiw=="],
 
     "picocolors": ["picocolors@1.1.1", "", {}, "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA=="],
 

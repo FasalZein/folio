@@ -1,6 +1,6 @@
 import type { Element, ElementContent, Properties } from "hast";
 import * as echarts from "echarts";
-import type { Place, WrittenNumber } from "./components/definition";
+import type { PlaceBox, WrittenNumber } from "./components/definition";
 import type { RoleName } from "./roles";
 
 // D39: an HTML chart is SVG drawn by a chart library, ECharts, themed from
@@ -173,7 +173,7 @@ const PLACED_CLASS = "bar-chart-placed";
 type PlotSize = { width: number; height: number; bar: number };
 
 /** The plot size: fixed rows on a page; rows that share a placed card's height. */
-function plotSize(chart: BarChart, place: Place | undefined): PlotSize {
+function plotSize(chart: BarChart, place: PlaceBox | undefined): PlotSize {
   const natural = rowHeight(chart);
   if (place === undefined) return { width: DRAWING_WIDTH, height: chart.categories.length * natural + 2 * PLOT_PADDING, bar: BAR_THICKNESS };
   const unit = unitLine(chart) === undefined ? 0 : place.lineHeight + UNIT_MARGIN_REM * place.rem;
@@ -308,7 +308,7 @@ const tile = (className: string, label: string, value: string): Element =>
  * takeaway as its title, the highlight (tint) and total (white) tiles beside
  * the chart, and the chart card with its unit line and plot.
  */
-export function renderBarChartHtml(source: BarChart, place?: Place): Element {
+export function renderBarChartHtml(source: BarChart, place?: PlaceBox): Element {
   const chart = ranked(source);
   const unit = unitLine(chart);
   const highlight = highlightTexts(chart);

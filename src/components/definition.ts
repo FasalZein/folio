@@ -99,8 +99,8 @@ export type Content<S extends Schema> = { fields: FieldValues<S>; body: Markdown
 export type HtmlRenderer<S extends Schema, V extends string> = {
   /**
    * Maps content to one HTML element. `markdown` renders the Markdown body.
-   * `place` is set only where a slide layout gives the component's drawing a
-   * box of its own (src/deck-render.ts); elsewhere it is undefined.
+   * `place` is set for a component in a slide region (src/deck-render.ts),
+   * with the box where the slide layout gives one; on a page it is undefined.
    */
   render(content: Content<S>, markdown: (body: MarkdownBody) => ElementContent[], place?: Place): Element;
   /**
@@ -157,7 +157,12 @@ export type ComponentDefinition<S extends Schema, V extends string = string> = F
 };
 
 /** A problem that a component's own check finds in checked fields. */
-export type FieldProblem = { readonly path: readonly (string | number)[]; readonly reason: string };
+export type FieldProblem = {
+  readonly path: readonly (string | number)[];
+  readonly reason: string;
+  /** The 1-based line inside a multi-line text field's value, when the problem is at one line of it (#34: a flow source). */
+  readonly fieldLine?: number;
+};
 
 /** Keeps the schema's literal values and the variant names so that renderers see exact types. */
 export function defineComponent<const S extends Schema, const V extends string>(definition: ComponentDefinition<S, V>): ComponentDefinition<S, V> {
@@ -169,7 +174,15 @@ export function defineComponent<const S extends Schema, const V extends string>(
  * sizes (the body role size times the slide type scale), so a drawing can be
  * laid out to fill it with its text at the role sizes.
  */
-export type Place = { readonly width: number; readonly height: number; /** One rem in slide body sizes: spacing steps stay in rem on a deck (D73). */ readonly rem: number; /** The body role's line height, in body sizes. */ readonly lineHeight: number };
+export type PlaceBox = { readonly width: number; readonly height: number; /** One rem in slide body sizes: spacing steps stay in rem on a deck (D73). */ readonly rem: number; /** The body role's line height, in body sizes. */ readonly lineHeight: number };
+
+/**
+ * Where a slide places a component (src/deck-render.ts sets it on every slide
+ * region; a page sets none): it is in a slide region (D90: a decision tree
+ * keeps Pele's places there), and box is the box the layout gives its drawing,
+ * where it gives one (D81: the chart card of the chart layout).
+ */
+export type Place = { readonly inSlideRegion: true; readonly box?: PlaceBox };
 
 /** A checked component in the Markdown tree, ready for a renderer. */
 export interface ComponentNode extends Node {
