@@ -108,6 +108,12 @@ function segmentLines(segment: string, fits: (line: string) => boolean): number 
   return lines;
 }
 
+/** A measure of one line of text in a font file, in points, as the prediction measures it (#45: the native chart's label room). */
+export function textWidthMeasure(fontFile: Uint8Array): (text: string, sizePt: number) => number {
+  const shaper = new FontShaper(parse(fontFile.buffer.slice(fontFile.byteOffset, fontFile.byteOffset + fontFile.byteLength) as ArrayBuffer));
+  return (text, sizePt) => shaper.widthPt(text, sizePt, 0);
+}
+
 /** The line count each text box gets in PowerPoint, predicted from its font file. */
 export async function predictLines(boxes: readonly TextBox[]): Promise<TextBoxLines[]> {
   const shapers = new Map<string, FontShaper>();

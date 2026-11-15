@@ -1,12 +1,14 @@
 import type { Nodes } from "mdast";
 import type { Deck, FilledRegion, Slide } from "./deck";
 import { readFileSync } from "node:fs";
-import { FIXED_COLOUR_ROLES, type DeckTheme, type DeckWriter, type EmbeddedFont, type LayoutSpec, type SlideParagraph, type TextPlaceholder, type TextRun, type ThemeFont } from "./deck-writer";
+import { FIXED_COLOUR_ROLES, type BarChartSpec, type Box, type Card, type DeckTheme, type DeckWriter, type EmbeddedFont, type LayoutSpec, type SlideParagraph, type TextPlaceholder, type TextRun, type ThemeColour, type ThemeFont } from "./deck-writer";
+import { barChartData } from "./components/bar-chart";
+import { barChartParts, PLACED_BAR_SHARE, PLACED_PADDING_REM, UNIT_MARGIN_REM, withUnit, type BarChartParts } from "./chart";
 import { FolioError } from "./errors";
 import { embeddingForbidden } from "./font-file";
 import { COMPONENTS } from "./components";
 import { createPptxTsWriter } from "./pptx-ts-writer";
-import { predictLines, type TextBox, type TextBoxLines } from "./text-fit";
+import { predictLines, textWidthMeasure, type TextBox, type TextBoxLines } from "./text-fit";
 import { regionsOf, STAGE, type GridBox, type Region, type RegionName, type SlideLayoutName, type TypeRoleName } from "./slide-layouts";
 import { bodySizePt, lengthPt, type ComponentVariants, type Style } from "./style";
 
@@ -17,8 +19,9 @@ import { bodySizePt, lengthPt, type ComponentVariants, type Style } from "./styl
 // style; slides fill the placeholders. It writes through the writer
 // interface (D43).
 //
-// Not written natively yet: a region's paragraphs become placeholder
-// paragraphs, with bold, italic and links as formatted runs; every other block
+// A region's paragraphs become placeholder paragraphs, with bold, italic and
+// links as formatted runs. The bar chart of a chart slide is a native chart
+// (#45). Not written natively yet: every other block
 // (a list, a heading, a callout, a stat row, a code block, a table, a quote)
 // is written as plain text in its placeholder, and the build names each one in
 // a notice. D42: the theme font files are embedded, and the line count of each
@@ -121,25 +124,74 @@ function trackingPt(tracking: string, sizePt: number, remPt: number, scale: numb
   return lengthPt(tracking, remPt) * scale;
 }
 
+/** Points per inch: a placeholder box is in inches. */
+const POINTS_PER_INCH = 72;
+/** Grid units per point: 2. */
+const GRID_PER_PT = GRID_PER_INCH / POINTS_PER_INCH;
+
+/** A placeholder box of a layout: its region's role and box, and the colour and card it is drawn with. */
+type TextBoxSpec = Region & { readonly colour: ThemeColour; readonly card?: Card | undefined };
+
 /**
- * D81: the PowerPoint text boxes of the chart layout, in reading order. Its
- * one region holds a label and a bar chart; until the native chart (#45) the
- * takeaway is the slide title and the chart's other text is plain text beside
- * it, so the outline shows the takeaway as the title. Boxes as in the HTML:
- * the label and the title in the left column, the rest in the card's place.
+ * D81, D74: the chart layout in PowerPoint. The HTML (src/deck-render.ts)
+ * puts the takeaway and the tiles in a left column and the chart card in the
+ * right one; here each is a placeholder, in reading order: the label, the
+ * takeaway as the slide title (so the outline shows it), the highlight tile
+ * (tile fill) and the total tile (card fill), each a label and a number, then
+ * the card with the unit line. The native chart sits on the card under the
+ * unit line. Sizes follow the style as the HTML's CSS does: rem is the print
+ * body size, type sizes are scaled (D73).
  */
-const CHART_TEXT_BOXES: [string, Region][] = [
-  ["label", { role: "label", box: { x: 84, y: 66, width: 645, height: 40 }, required: false }],
-  ["chart", { role: "title", box: { x: 84, y: 120, width: 645, height: 420 }, required: true }],
-  ["chart-text", { role: "body", box: { x: 795, y: 66, width: 1041, height: 954 }, required: true }],
-];
+const CHART_LEFT_WIDTH = 645;
+const CHART_COLUMN_GAP = 66;
+/** The label and the takeaway boxes of the left column, as in the HTML. */
+const CHART_LABEL_HEIGHT = 40;
+const CHART_TITLE_TOP = 120;
+const CHART_TITLE_HEIGHT = 420;
+
+type ChartLayout = { boxes: [string, TextBoxSpec][]; chart: Box };
+
+function chartLayout(style: Style): ChartLayout {
+  const region = regionsOf("chart")[0]![1].box;
+  const remPt = bodySizePt(style);
+  const scale = style.roles["slide-type-scale"];
+  const grid = (length: string) => lengthPt(length, remPt) * GRID_PER_PT;
+  const rem = remPt * GRID_PER_PT;
+  const lineHeight = (role: TypeRoleName) => lengthPt(style.roles[role].size, remPt) * scale * style.roles[role]["line-height"] * GRID_PER_PT;
+  const left = (y: number, height: number): GridBox => ({ x: region.x, y, width: CHART_LEFT_WIDTH, height });
+  const padding = grid(style.roles["space-5"]);
+  const tileHeight = 2 * padding + lineHeight("label") + grid(style.roles["space-3"]) + lineHeight("number");
+  const bottom = region.y + region.height;
+  const totalTop = bottom - tileHeight;
+  const highlightTop = totalTop - grid(style.roles["grid-gutter"]) - tileHeight;
+  const radius = lengthPt(style.roles["radius-card"], remPt) / POINTS_PER_INCH;
+  const inset = (top: number, side: number, bottom: number) => ({ left: side / GRID_PER_INCH, top: top / GRID_PER_INCH, right: side / GRID_PER_INCH, bottom: bottom / GRID_PER_INCH });
+  const tile = (name: string, top: number, fill: ThemeColour): [string, TextBoxSpec][] => [
+    [name, { role: "label", box: left(top, tileHeight), required: false, colour: "tx1", card: { fill, radius, insets: inset(padding, padding, padding) } }],
+    [name + "-value", { role: "number", box: { x: region.x + padding, y: top + padding + lineHeight("label") + grid(style.roles["space-3"]), width: CHART_LEFT_WIDTH - 2 * padding, height: lineHeight("number") }, required: false, colour: "tx1" }],
+  ];
+  const card: GridBox = { x: region.x + CHART_LEFT_WIDTH + CHART_COLUMN_GAP, y: region.y, width: region.width - CHART_LEFT_WIDTH - CHART_COLUMN_GAP, height: region.height };
+  const pad = { top: PLACED_PADDING_REM.top * rem, side: PLACED_PADDING_REM.side * rem, bottom: PLACED_PADDING_REM.bottom * rem };
+  const plotTop = card.y + pad.top + lineHeight("body") + UNIT_MARGIN_REM * rem;
+  return {
+    boxes: [
+      ["label", { role: "label", box: left(region.y, CHART_LABEL_HEIGHT), required: false, colour: "tx1" }],
+      ["chart", { role: "title", box: left(CHART_TITLE_TOP, CHART_TITLE_HEIGHT), required: true, colour: "tx1" }],
+      ...tile("highlight", highlightTop, "accent2"),
+      ...tile("total", totalTop, "bg2"),
+      ["unit", { role: "body", box: card, required: true, colour: "accent3", card: { fill: "bg2", radius, insets: inset(pad.top, pad.side, pad.bottom) } }],
+    ],
+    chart: inches({ x: card.x + pad.side, y: plotTop, width: card.width - 2 * pad.side, height: card.y + card.height - pad.bottom - plotTop }),
+  };
+}
 
 function layoutSpec(layout: SlideLayoutName, style: Style, theme: DeckTheme): LayoutSpec {
   const remPt = bodySizePt(style);
   // Body placeholders count up from idx 1; the title is idx 0.
   let nextBodyIdx = 1;
-  const boxes: [string, Region][] = layout === "chart" ? CHART_TEXT_BOXES : regionsOf(layout);
-  const placeholders = boxes.map(([name, region]: [string, Region]): TextPlaceholder => {
+  // The HTML renderer draws all region text in the ink role.
+  const boxes: [string, TextBoxSpec][] = layout === "chart" ? chartLayout(style).boxes : regionsOf(layout).map(([name, region]): [string, TextBoxSpec] => [name, { ...region, colour: "tx1" }]);
+  const placeholders = boxes.map(([name, region]): TextPlaceholder => {
     const isTitle = name === TITLE_REGION[layout];
     const role = style.roles[region.role];
     // D73: on a slide every type role is its print value times the slide type scale.
@@ -153,8 +205,8 @@ function layoutSpec(layout: SlideLayoutName, style: Style, theme: DeckTheme): La
       sizePt,
       lineSpacingPt: sizePt * role["line-height"],
       charSpacingPt: trackingPt(role.tracking, sizePt, remPt, style.roles["slide-type-scale"]),
-      // The HTML renderer draws all region text in the ink role.
-      colour: "tx1",
+      colour: region.colour,
+      card: region.card,
     };
   });
   return { name: layout, background: "bg1", placeholders };
@@ -301,44 +353,149 @@ function regionParagraphs(region: FilledRegion<SlideLayoutName>, variants: Compo
   });
 }
 
-/** D81: a chart slide's text by CHART_TEXT_BOXES: the label, the takeaway as the title, then the chart's other text in its reading order. */
-function chartSlideText(slide: Slide, variants: ComponentVariants, notice: Notice): Record<string, SlideParagraph[]> {
-  const label: string[] = [];
-  const title: string[] = [];
-  const rest: string[] = [];
+/**
+ * D20, D82, D84: the Excel number format that shows a value as the source
+ * writes it, then its unit: "1,021" with "min" is #,##0" min", "2.50" with
+ * "%" is 0.00"%". The unit is a quoted literal, so a "%" does not multiply.
+ */
+function valueFormat(written: string, unit: string | undefined): string {
+  const [, whole = "", decimals = ""] = /^-?([\d,]+)(?:\.(\d+))?$/.exec(written) ?? [];
+  // A value written with leading zeros ("07", "0,000", D82) keeps them: each digit is a zero placeholder.
+  const digits = whole.length > 1 && whole.startsWith("0") ? whole.replace(/\d/g, "0") : whole.includes(",") ? "#,##0" : "0";
+  const number = decimals === "" ? digits : `${digits}.${"0".repeat(decimals.length)}`;
+  const suffix = withUnit("", unit);
+  // A quote in a quoted literal ends it, is escaped, and opens it again.
+  return suffix === "" ? number : `${number}"${suffix.replaceAll('"', '"\\""')}"`;
+}
+
+/** D74, Gulf "Chart rules": the native chart of a single-series bar chart: the highlight bar in panel, the others in tile, values in ink outside the bar ends, the axis line in muted. */
+/** A rough width per character, in text sizes, for a style with no upright body font file. */
+const FALLBACK_CHARACTER_WIDTH = 0.6;
+
+/** The chart text measure: the upright body font file, parsed on first use (only a chart slide needs it). */
+function chartTextMeasure(fonts: readonly EmbeddedFont[], theme: DeckTheme): Measure {
+  let measure: Measure | undefined;
+  return (text, sizePt) => {
+    if (measure === undefined) {
+      const file = fonts.find((font) => font.family === theme.bodyFont && font.slot === "regular");
+      measure = file === undefined ? (t, size) => [...t].length * FALLBACK_CHARACTER_WIDTH * size : textWidthMeasure(file.data);
+    }
+    return measure(text, sizePt);
+  };
+}
+
+/** Bold value labels are measured with the regular font file; this allows for the wider bold letters. */
+const BOLD_ALLOWANCE = 1.1;
+/** Room between a bar end and its label, and between the names and the axis, in body sizes. */
+const LABEL_GAP_EM = 0.75;
+/** The category names never take more than this share of the chart box. */
+const MAX_NAMES_SHARE = 0.45;
+
+/** Measures a text in the body font, in points. */
+type Measure = (text: string, sizePt: number) => number;
+
+/**
+ * The plot area and the value axis maximum, as the HTML chart lays them out
+ * (src/chart.ts): the names column as wide as the longest name, and the
+ * largest bar ending where its label (the longest label, to be safe) still fits.
+ */
+function plotLayout(parts: BarChartParts, box: Box, sizePt: number, measure: Measure): Pick<BarChartSpec, "plot" | "valueMax"> {
+  const series = parts.series[0]!;
+  const boxPt = box.w * POINTS_PER_INCH;
+  const gap = LABEL_GAP_EM * sizePt;
+  const names = Math.min(MAX_NAMES_SHARE * boxPt, Math.max(...parts.categories.map((name) => measure(name, sizePt))) + gap);
+  const plotPt = boxPt - names;
+  const label = Math.max(...series.values.map((v) => measure(withUnit(v.written, series.unit), sizePt))) * BOLD_ALLOWANCE + gap;
+  const largest = Math.max(...series.values.map((v) => v.value));
+  return {
+    plot: { x: names / boxPt, w: plotPt / boxPt },
+    valueMax: largest > 0 ? largest / Math.max(0.1, 1 - label / plotPt) : undefined,
+  };
+}
+
+function barChartSpec(parts: BarChartParts, box: Box, style: Style, theme: DeckTheme, measure: Measure): BarChartSpec {
+  const series = parts.series[0]!;
+  const remPt = bodySizePt(style);
+  const sizePt = lengthPt(style.roles.body.size, remPt) * style.roles["slide-type-scale"];
+  return {
+    ...plotLayout(parts, box, sizePt, measure),
+    box,
+    categories: parts.categories,
+    series: { name: series.name, values: series.values.map((v) => ({ value: v.value, format: valueFormat(v.written, series.unit) })) },
+    highlight: parts.highlight?.index,
+    // D76 slots: tx2 is dark 2 (panel), accent2 is tile, accent3 is muted.
+    colours: { bar: "accent2", highlight: "tx2", text: "tx1", axis: "accent3" },
+    // D73: line weight does not scale on a slide.
+    axisLinePt: lengthPt(style.roles["line-weight"], remPt),
+    font: themeFontOf("body", style, theme),
+    sizePt,
+    // The values are weight 650 in the HTML; a chart label is bold or not.
+    boldValues: true,
+    // A whole percentage, as the chart part takes it.
+    gapWidthPct: Math.round(((1 - PLACED_BAR_SHARE) / PLACED_BAR_SHARE) * 100),
+  };
+}
+
+type SlideContent = { text: Record<string, SlideParagraph[]>; charts: BarChartSpec[] };
+
+/**
+ * D81: a chart slide by the chart layout's placeholders: the label, the
+ * takeaway as the title, the highlight and total tiles, the unit line, and
+ * the bar chart as a native chart. A chart with several series is not native
+ * yet (each series would need its name on its first bar): it is plain text,
+ * with a notice.
+ */
+function chartSlide(slide: Slide, style: Style, theme: DeckTheme, chartBox: Box, measure: Measure, notice: Notice): SlideContent {
+  const text: Record<string, SlideParagraph[]> = {};
+  const charts: BarChartSpec[] = [];
+  const add = (name: string, ...paragraphs: SlideParagraph[]) => (text[name] ??= []).push(...paragraphs);
   for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
     for (const block of region.body) {
-      notice(block.position?.start.line ?? region.line, `region "${region.name}": the PowerPoint file holds this ${blockName(block)} as plain text`);
-      const lines = blockParagraphs(block, variants).map((p) => p.trim()).filter((p) => p !== "");
-      // parseDeck allows only a label and one bar chart here; a bar chart's plain text starts with its takeaway (src/chart.ts barChartTexts).
-      if (block.type === "folioComponent" && block.name === "bar-chart") {
-        title.push(...lines.slice(0, 1));
-        rest.push(...lines.slice(1));
-      } else {
-        label.push(...lines);
+      // parseDeck allows only a label and one bar chart here.
+      if (block.type === "paragraph") {
+        const runs = paragraphRuns(block);
+        if (runs.length > 0) add("label", { runs });
+        continue;
       }
+      const parts = block.type === "folioComponent" && block.name === "bar-chart" ? barChartParts(barChartData(block.content.fields as Parameters<typeof barChartData>[0])) : undefined;
+      if (parts !== undefined && parts.series.length === 1) {
+        add("chart", parts.takeaway);
+        if (parts.highlight !== undefined) {
+          add("highlight", parts.highlight.label);
+          add("highlight-value", parts.highlight.value);
+        }
+        if (parts.total !== undefined) {
+          add("total", parts.total.label);
+          add("total-value", parts.total.value);
+        }
+        if (parts.unit !== undefined) add("unit", parts.unit);
+        charts.push(barChartSpec(parts, chartBox, style, theme, measure));
+        continue;
+      }
+      notice(block.position?.start.line ?? region.line, `region "${region.name}": the PowerPoint file holds this ${blockName(block)} as plain text`);
+      const lines = blockParagraphs(block, style.variants).map((p) => p.trim()).filter((p) => p !== "");
+      if (parts === undefined) {
+        add("label", ...lines);
+        continue;
+      }
+      // A bar chart's plain text starts with its takeaway (src/chart.ts barChartTexts).
+      const [takeaway, ...rest] = lines;
+      if (takeaway !== undefined) add("chart", takeaway);
+      if (rest.length > 0) add("unit", ...rest);
     }
   }
-  const text: Record<string, SlideParagraph[]> = {};
-  CHART_TEXT_BOXES.forEach(([name], i) => {
-    const lines = [label, title, rest][i]!;
-    if (lines.length > 0) text[name] = lines;
-  });
-  return text;
+  return { text, charts };
 }
 
-function slideText(slide: Slide, variants: ComponentVariants, notice: Notice): Record<string, SlideParagraph[]> {
-  if (slide.layout === "chart") return chartSlideText(slide, variants, notice);
+function slideContent(slide: Slide, style: Style, theme: DeckTheme, measure: Measure, notice: Notice): SlideContent {
+  if (slide.layout === "chart") return chartSlide(slide, style, theme, chartLayout(style).chart, measure, notice);
   const text: Record<string, SlideParagraph[]> = {};
   for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
-    const paragraphs = regionParagraphs(region, variants, notice);
+    const paragraphs = regionParagraphs(region, style.variants, notice);
     if (paragraphs.length > 0) text[region.name] = paragraphs;
   }
-  return text;
+  return { text, charts: [] };
 }
-
-/** Points per inch: a placeholder box is in inches. */
-const POINTS_PER_INCH = 72;
 
 /**
  * D42: the text boxes whose line count the text fit check compares: every
@@ -378,6 +535,7 @@ export async function renderDeckPptx(deck: Deck, style: Style, file: string, wri
   writer.setTheme(theme);
   const fonts = embeddedFonts(style, theme);
   for (const font of fonts) writer.embedFont(font);
+  const measure = chartTextMeasure(fonts, theme);
   const layouts = new Map<string, LayoutSpec & { placeholders: readonly (TextPlaceholder & { family: string })[] }>();
   for (const layout of new Set(deck.slides.map((slide) => slide.layout))) {
     const spec = layoutSpec(layout, style, theme);
@@ -386,7 +544,8 @@ export async function renderDeckPptx(deck: Deck, style: Style, file: string, wri
   }
   const notices: string[] = [];
   for (const slide of deck.slides) {
-    writer.addSlide(slide.layout, slideText(slide, style.variants, (line, reason) => notices.push(`${file}:${line}: slide ${slide.number}: ${reason}`)));
+    const { text, charts } = slideContent(slide, style, theme, measure, (line, reason) => notices.push(`${file}:${line}: slide ${slide.number}: ${reason}`));
+    writer.addSlide(slide.layout, text, charts);
   }
   return { bytes: await writer.toBytes(), notices, lineCounts: await predictLines(textBoxes(deck, layouts, fonts)) };
 }
