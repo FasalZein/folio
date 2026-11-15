@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import type { PowerPointOutput } from "./build-checks";
 import { checkGrids } from "./components/grid";
 import { parseSource, SourceCheckError } from "./components/named-block";
@@ -11,7 +11,7 @@ import { renderDeck } from "./deck-render";
 import { renderDeckPptx } from "./deck-pptx";
 import { FolioError } from "./errors";
 import { splitSource, type FrontMatter } from "./front-matter";
-import { writeOutputs } from "./outputs";
+import { outputPlace, writeOutputs } from "./outputs";
 import { renderDocument } from "./render";
 import { loadStyle, type Style } from "./style";
 
@@ -32,6 +32,9 @@ export async function build(sourcePath: string, styleOverride: string | undefine
   if (!existsSync(source) || !statSync(source).isFile()) {
     throw new SourceNotFoundError(sourcePath);
   }
+  // D59: outputs go in a folder beside the source, named after the source.
+  // Checked first (#77): a name such as ..md fails before anything is rendered or written.
+  const place = outputPlace(source, sourcePath);
 
   // Check the front matter, the style and every component before anything is rendered or written.
   const { frontMatter, body, keyLines } = splitSource(readFileSync(source, "utf8"), sourcePath);
@@ -40,10 +43,7 @@ export async function build(sourcePath: string, styleOverride: string | undefine
   const data = loadFrontMatterData(frontMatter, keyLines, source, sourcePath);
   const { html, pptx, notices } = await renderBody(body, sourcePath, data, style, frontMatter, keyLines);
 
-  // D59: outputs go in a folder beside the source, named after the source.
-  const name = basename(source, extname(source));
-  const outputDir = join(dirname(source), name);
-  const pdfPath = await writeOutputs(html, outputDir, name, frontMatter.type, style, pptx, sourcePath);
+  const pdfPath = await writeOutputs(html, place, frontMatter.type, style, pptx, sourcePath);
   // Content the PowerPoint file holds only as plain text is named, not
   // dropped; only a build that wrote its outputs names it.
   for (const notice of notices) console.error(`folio: ${notice}`);
