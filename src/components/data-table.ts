@@ -16,7 +16,8 @@ const TABLE_CLASS = "data-table";
 
 /**
  * D108: a deck has no table slide layout yet, so a pipe table in a slide
- * region fails at its source line with this reason (src/deck.ts).
+ * region or in a slide's speaker notes fails at its source line with this
+ * reason (src/deck.ts).
  */
 export function rejectTables(tree: Nodes, file: string): ReferenceProblem[] {
   const found: ReferenceProblem[] = [];
@@ -49,7 +50,9 @@ export const dataTable = defineComponent({
       },
       css: {
         // D105: the alignment marker of a column (the align attribute) wins over the left-aligned header row.
+        // D106: a flow page breaks the table between rows; the header row repeats (a thead is a table header group).
         plain: `
+.${TABLE_CLASS} tr { break-inside: avoid; }
 .${TABLE_CLASS} th, .${TABLE_CLASS} td { padding: var(--space-2) var(--space-3); }
 .${TABLE_CLASS} th:first-child, .${TABLE_CLASS} td:first-child { padding-left: 0; }
 .${TABLE_CLASS} th:last-child, .${TABLE_CLASS} td:last-child { padding-right: 0; }

@@ -190,6 +190,8 @@ function readNotes(node: ContainerDirective, slide: Draft, read: DeckRead): void
   if (isOpenOnDeck(node, markdown)) reportOnSlide(slide, lineOf(node), `the :::${NOTES} block is not closed: a notes block ends with its own ${closingFence(node, markdown)} line`);
   // A notes block that ended in the wrong place has that one reason; its text is not read.
   else if (!reportBlockEnd(node, `the :::${NOTES} block`, slide, read)) {
+    // D108: speaker notes read no table (its cells would be dropped), so a table there fails as in a region.
+    read.structure.push(...rejectTables(node, read.file));
     slide.notes = speakerNotesText(node.children, markdown, read.file, read.data, read.components.references);
   }
 }

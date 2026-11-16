@@ -110,6 +110,35 @@ describe("a pipe table on a page", () => {
   );
 
   test(
+    "a report breaks a long table between rows, never inside one, and repeats the header row on each page (D106)",
+    async () => {
+      const source = fixtureSource("long-report");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(workDir, "long-report", "long-report", "long-report.pdf"))));
+      const pagesOfRow = new Map<string, Set<number>>();
+      let tablePages = 0;
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const { items } = await (await pdf.getPage(p)).getTextContent();
+        const text = items.map((item) => ("str" in item ? item.str : "")).join(" ");
+        const rowsHere = [...text.matchAll(/\b(?:ID(\d+)|r(\d+)w\d+)\b/g)].map((m) => m[1] ?? m[2]!);
+        if (rowsHere.length === 0) continue;
+        tablePages += 1;
+        expect(text).toContain("Lamp");
+        expect(text).toContain("Log");
+        for (const row of rowsHere) pagesOfRow.set(row, (pagesOfRow.get(row) ?? new Set()).add(p));
+      }
+      // The fixture needs more than one page, or it proves nothing about breaks.
+      expect(tablePages).toBeGreaterThan(1);
+      expect(pagesOfRow.size).toBe(30);
+      const split = [...pagesOfRow].filter(([, pages]) => pages.size > 1).map(([row]) => row);
+      expect(split).toEqual([]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "a missing data key in a cell fails at its line, as elsewhere (D20)",
     () => {
       const source = fixtureSource("missing-key");
@@ -152,6 +181,20 @@ test(
     expect(run.exitCode).toBe(1);
     expect(run.stderr).toBe(
       `folio: ${source}:${lineOf("deck", "| Pier |")}: component "data-table": a pipe table on a slide needs the table slide layout, which folio does not have yet; put the table in a report, summary, technical spec, one-pager or case study\n`,
+    );
+  },
+  BUILD_TIMEOUT_MS,
+);
+
+test(
+  "a pipe table in a deck's speaker notes fails at its source line with the same reason, not dropped (D108)",
+  () => {
+    const source = fixtureSource("deck-notes");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    // The table's own reason; its cells are not read, so its missing data key adds no line.
+    expect(run.stderr).toBe(
+      `folio: ${source}:${lineOf("deck-notes", "| Pier |")}: component "data-table": a pipe table on a slide needs the table slide layout, which folio does not have yet; put the table in a report, summary, technical spec, one-pager or case study\n`,
     );
   },
   BUILD_TIMEOUT_MS,
