@@ -61,10 +61,12 @@ beforeAll(() => {
   // describe: component lines, a blank line, the slide layout lines, a blank line, the install check line.
   const [componentPart = "", layoutPart = ""] = folio("describe").stdout.split("\n\n");
   const components = new Set(componentPart.split("\n").map((line) => line.split(" ")[0]!));
-  const layoutLines = layoutPart.split("\n").slice(1);
+  const [layoutHeader = "", ...layoutLines] = layoutPart.split("\n");
   const layouts = new Set(layoutLines.map((line) => line.split(":")[0]!));
-  // Each layout line ends "regions: <region> (required|optional), ...".
-  const regions = new Set(layoutLines.flatMap((line) => [...(line.split("regions: ")[1] ?? "").matchAll(/([a-z][a-z0-9-]*) \(/g)].map((m) => m[1]!)));
+  // Each layout line ends "regions: <region> (required|optional), ...". The header line
+  // names the block that every layout takes, the speaker notes: ":::<name> block".
+  const regionNames = layoutLines.flatMap((line) => [...(line.split("regions: ")[1] ?? "").matchAll(/([a-z][a-z0-9-]*) \(/g)].map((m) => m[1]!));
+  const regions = new Set([...regionNames, ...[...layoutHeader.matchAll(/:::([a-z][a-z0-9-]*) block/g)].map((m) => m[1]!)]);
   // doctor prints one line per shipped style, passed or failed: "... style <name>: ...".
   const doctor = folio("doctor");
   const styles = new Set([...(doctor.stdout + doctor.stderr).matchAll(/\bstyle ([a-z0-9-]+):/g)].map((m) => m[1]!));
@@ -134,6 +136,10 @@ describe("the folio skill", () => {
       const source = readFileSync(join(root, "samples", sample), "utf8");
       expect(unknownNames(`\`\`\`\`markdown\n${source}\`\`\`\`\n`), sample).toEqual([]);
     }
+  });
+
+  test("the check passes the speaker notes block that `folio describe` names", () => {
+    expect(unknownNames(["```markdown", ":::notes", "Welcome the board.", ":::", "```"].join("\n"))).toEqual([]);
   });
 
   test("the check finds a made-up type, style and key in a front matter block", () => {

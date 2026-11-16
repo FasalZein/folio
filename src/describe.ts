@@ -2,6 +2,7 @@ import { stringify } from "yaml";
 import type { ComponentDefinition, ComponentForm, Field, Schema, WrittenNumber } from "./components/definition";
 import { COMPONENTS } from "./components/index";
 import { REFERENCE_HELP } from "./data-file";
+import { NOTES } from "./deck";
 import { FolioError } from "./errors";
 import { regionsOf, SLIDE_LAYOUT_NAMES, SLIDE_LAYOUTS } from "./slide-layouts";
 
@@ -29,10 +30,10 @@ export function describeAll(): string {
   return [...[...COMPONENTS.values()].map((d) => `${d.name} (${d.form}): ${d.purpose}`), "", ...layoutLines(), "", DOCTOR_LINE].join("\n");
 }
 
-/** D13, D19: the slide layouts of a deck and their regions, made from the layout data (src/slide-layouts.ts). */
+/** D13, D19: the slide layouts of a deck and their regions, made from the layout data (src/slide-layouts.ts), and the speaker notes block of every layout (#66). */
 function layoutLines(): string[] {
   return [
-    'slide layouts: a deck slide starts with ::slide{layout="<layout>"}, and each region is a :::<region> block',
+    `slide layouts: a deck slide starts with ::slide{layout="<layout>"}, each region is a :::<region> block, and the slide's speaker notes go in a :::${NOTES} block`,
     ...SLIDE_LAYOUT_NAMES.map((name) => {
       const regions = regionsOf(name).map(([region, { required }]) => `${region} (${required ? "required" : "optional"})`);
       return `${name}: ${SLIDE_LAYOUTS[name].purpose}; regions: ${regions.join(", ")}`;
