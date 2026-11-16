@@ -115,6 +115,13 @@ const TEST_LOG = join(root, "reports", "crap", "test-run.log");
 const USAGE = "usage: bun scripts/crap.ts <file>...";
 /** Exit code for each stop signal: 128 plus the signal number, as a shell reports it. */
 const STOP_EXIT = { SIGINT: 130, SIGTERM: 143 } as const;
+/**
+ * Time a stopped step gets to end before the script kills its process group.
+ * Measured (#75 round 3): SIGINT to a `bun test` group with a Chrome page open
+ * ended it in 19 to 31 ms (8 runs, load average 5). The margin covers a
+ * loaded host, where one test start took several seconds.
+ */
+const STOP_GRACE_MS = 5_000;
 
 /** The step that runs now, so a stop signal can stop it. */
 let running: Bun.Subprocess | undefined;
@@ -156,16 +163,29 @@ async function run(command: string[], env?: Record<string, string>, log?: string
   return out;
 }
 
-/** Stops the running step's whole process group; run() then exits with the signal's code, and the exit handler deletes the temp folder. */
+/** Sends a signal to a step's process group; a step that has ended has no group, which is not an error. */
+function signalGroup(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signal);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
+}
+
+/**
+ * Stops the running step's whole process group; run() then exits with the
+ * signal's code, and the exit handler deletes the temp folder. The group gets
+ * SIGINT, not SIGTERM: while a test holds a Chrome browser, Playwright's
+ * SIGTERM handler only closes the browser and the test run goes on, but its
+ * SIGINT handler closes the browser and exits. A group still running after
+ * STOP_GRACE_MS gets SIGKILL.
+ */
 function stop(signal: keyof typeof STOP_EXIT): void {
   stopExit = STOP_EXIT[signal];
   if (running === undefined) process.exit(stopExit);
-  try {
-    process.kill(-running.pid, "SIGTERM");
-  } catch (error) {
-    // The step can end before run() notes it: then its group is gone.
-    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-  }
+  const pid = running.pid;
+  signalGroup(pid, "SIGINT");
+  setTimeout(() => signalGroup(pid, "SIGKILL"), STOP_GRACE_MS).unref();
 }
 
 /** Runs the test set with Node coverage on folio's code and returns istanbul JSON. */

@@ -5,7 +5,7 @@
 // there as a subprocess, and inspect only the exit code, the output and the
 // temp folders. The real tree's test set never runs inside them.
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -64,6 +64,16 @@ async function waitFor(path: string, limitMs: number): Promise<void> {
   }
 }
 
+/** A process that still exists (signal 0 checks without sending). */
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 describe("CRAP script", () => {
   test("a folder argument exits 2 with a usage line", async () => {
     const dir = smallRepository("folio-crap-repo-", { "run.test.ts": RUN_EVERY_SOURCE });
@@ -117,33 +127,57 @@ test("the named failure", () => expect(1).toBe(2));
     RUN_TIMEOUT_MS,
   );
 
-  test(
-    "a run stopped with SIGTERM during the coverage run leaves no temp folder and stops the test run",
-    async () => {
-      const marks = tempFolder("folio-crap-marks-");
-      const temp = tempFolder("folio-crap-tmp-");
-      // The small repository's test takes a few seconds: the script is stopped while it runs.
-      const slowTest = `import { test } from "bun:test";
+  // The slow test writes "started" (with the pids of its process and of its children), then
+  // "finished" 3 s later; a second test file writes "next". A stopped test run writes neither.
+  // With a browser, Playwright handles SIGTERM in the test process by closing the browser only.
+  const stopCases = [
+    { browser: false, signal: "SIGTERM", exit: 143 },
+    { browser: true, signal: "SIGTERM", exit: 143 },
+    { browser: true, signal: "SIGINT", exit: 130 },
+  ] as const;
+  for (const { browser, signal, exit } of stopCases) {
+    test(
+      `a run stopped with ${signal} during the coverage run${browser ? ", with a Chrome browser open in the test run," : ""} exits ${exit}, leaves no temp folder and stops the test run and its children`,
+      async () => {
+        const marks = tempFolder("folio-crap-marks-");
+        const temp = tempFolder("folio-crap-tmp-");
+        const mark = (name: string) => JSON.stringify(join(marks, name));
+        const slowTest = `import { test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+${browser ? 'import { chromium } from "playwright";' : ""}
 test("slow", async () => {
-  writeFileSync(join(${JSON.stringify(marks)}, "started"), "");
+  ${browser ? "const page = await (await chromium.launch()).newPage(); await page.setContent('<p>open</p>');" : ""}
+  let children = "";
+  try { children = execFileSync("pgrep", ["-P", String(process.pid)], { encoding: "utf8" }); } catch {}
+  writeFileSync(${mark("started")}, [process.pid, ...children.split("\\n")].filter(Boolean).join("\\n"));
   await Bun.sleep(3000);
-  writeFileSync(join(${JSON.stringify(marks)}, "finished"), "");
-});
+  writeFileSync(${mark("finished")}, "");
+}, 60000);
 `;
-      const dir = smallRepository("folio-crap-repo-", { "slow.test.ts": slowTest });
-      const run = crap(dir, ["src/plain.ts"], { TMPDIR: temp });
-      await waitFor(join(marks, "started"), RUN_TIMEOUT_MS / 2);
-      expect(readdirSync(temp).filter((name) => name.startsWith("folio-crap-"))).toHaveLength(1);
-      run.kill("SIGTERM");
-      expect(await run.exited).not.toBe(0);
-      expect(readdirSync(temp).filter((name) => name.startsWith("folio-crap-"))).toEqual([]);
-      // The slow test would write its second mark 3 s after the first: a stopped test run never does.
-      await Bun.sleep(5000);
-      expect(existsSync(join(marks, "finished"))).toBe(false);
-      expect(readdirSync(temp).filter((name) => name.startsWith("folio-crap-"))).toEqual([]);
-    },
-    RUN_TIMEOUT_MS,
-  );
+        const nextTest = `import { test } from "bun:test";
+import { writeFileSync } from "node:fs";
+test("next", () => writeFileSync(${mark("next")}, ""));
+`;
+        const dir = smallRepository("folio-crap-repo-", { "a-slow.test.ts": slowTest, "b-next.test.ts": nextTest });
+        // The slow test imports playwright from the repository's own packages.
+        symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
+        const run = crap(dir, ["src/plain.ts"], { TMPDIR: temp });
+        await waitFor(join(marks, "started"), RUN_TIMEOUT_MS / 2);
+        const pids = readFileSync(join(marks, "started"), "utf8").split("\n").map(Number);
+        if (browser) expect(pids.length).toBeGreaterThan(1);
+        expect(readdirSync(temp).filter((name) => name.startsWith("folio-crap-"))).toHaveLength(1);
+        run.kill(signal);
+        expect(await run.exited).toBe(exit);
+        expect(readdirSync(temp).filter((name) => name.startsWith("folio-crap-"))).toEqual([]);
+        // The slow test would write "finished" 3 s after "started": a stopped test run never does, nor runs the next file.
+        await Bun.sleep(5000);
+        expect(existsSync(join(marks, "finished"))).toBe(false);
+        expect(existsSync(join(marks, "next"))).toBe(false);
+        expect(pids.filter(isAlive)).toEqual([]);
+        expect(readdirSync(temp).filter((name) => name.startsWith("folio-crap-"))).toEqual([]);
+      },
+      RUN_TIMEOUT_MS,
+    );
+  }
 });
