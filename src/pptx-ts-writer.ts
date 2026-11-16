@@ -376,7 +376,7 @@ export function createPptxTsWriter(): DeckWriter {
         objects: layout.placeholders.map((p) => ({ placeholder: { options: placeholderOptions(p) } })),
       });
     },
-    addSlide(layout, text, charts = [], shapes = { before: [], after: [] }) {
+    addSlide(layout, text, charts = [], shapes = { before: [], after: [] }, notes = undefined) {
       // Resolve every colour first, so a rejected colour adds no slide.
       const runs = Object.entries(text).map(([name, paragraphs]) => [name, paragraphRuns(paragraphs, deckTheme, charSpacing.get(`${layout}/${name}`) ?? 0)] as const);
       filledRegions.push(shapes.filledRegions ?? []);
@@ -396,6 +396,7 @@ export function createPptxTsWriter(): DeckWriter {
         slide.addChart([barChartData(chart)], barChartOptions(chart));
         chartSpecs.push(chart);
       }
+      if (notes !== undefined) slide.addNotes(notes);
     },
     embedFont(font: EmbeddedFont) {
       fonts.push(pptx.embedFont({ data: font.data, typeface: font.family, style: font.slot }));

@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { validatePptx } from "./pptx-validation";
 
@@ -16,7 +16,7 @@ const BUILD_TIMEOUT_MS = 90_000;
 const VALIDATE_TIMEOUT_MS = 600_000;
 
 /** Every deck fixture that builds, with the style arguments it is built with. */
-const DECKS: { name: string; source: string; args: string[] }[] = [
+const DECKS: { name: string; source: string; args: string[]; data?: string }[] = [
   { name: "three-slides-gulf", source: "deck/three-slides.md", args: [] },
   { name: "three-slides-harbour", source: "deck/three-slides.md", args: ["--style", harbourStyle] },
   { name: "scaled-type", source: "deck/scaled-type.md", args: [] },
@@ -34,6 +34,8 @@ const DECKS: { name: string; source: string; args: string[] }[] = [
   { name: "timeline-outside-names", source: "deck/timeline-outside-names.md", args: [] },
   // #74: two decision trees on one slide.
   { name: "two-diagrams", source: "deck/two-diagrams.md", args: [] },
+  // #66: speaker notes with paragraphs, marks and a data reference.
+  { name: "notes-data", source: "deck/notes-data.md", args: [], data: "deck/notes-data.yaml" },
 ];
 
 let workDir: string;
@@ -45,6 +47,7 @@ beforeAll(() => {
     const dir = join(workDir, deck.name);
     mkdirSync(dir);
     copyFileSync(join(fixtures, deck.source), join(dir, "source.md"));
+    if (deck.data !== undefined) copyFileSync(join(fixtures, deck.data), join(dir, basename(deck.data)));
     const run = Bun.spawnSync(["bun", cli, "build", join(dir, "source.md"), ...deck.args], { stdout: "pipe", stderr: "pipe" });
     if (run.exitCode !== 0) throw new Error(`${deck.name} did not build:\n${run.stderr.toString()}`);
     built[deck.name] = join(dir, "source", "source.pptx");
