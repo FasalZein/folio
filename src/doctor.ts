@@ -21,7 +21,8 @@ const { version: playwrightVersion } = createRequire(import.meta.url)("playwrigh
 const FOLIO_RUN_TIMEOUT_MS = 30_000;
 
 /** A shell word in single quotes, so a space, a glob, a quote, $ or a backtick in it is safe to paste. */
-const shellQuote = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`;
+// The escape is a plain string, not a template inside the template: lizard (scripts/crap.ts) loses its place on one.
+const shellQuote = (word: string): string => `'${word.replaceAll("'", "'\\''")}'`;
 
 /** The result of one check: the line it prints, and whether the check passed. */
 export type CheckResult = { passed: boolean; line: string };

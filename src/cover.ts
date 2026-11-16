@@ -159,12 +159,18 @@ export function checkCovers(tree: Root, file: string, data: DataFile | undefined
     if (!isCover(node)) return;
     const line = node.position?.start.line ?? 1;
     if (i > 0) found.references.push({ file, line, reason: `component "${cover.name}": a cover must be the first block of the body` });
-    const fields = node.content.fields as CoverFields;
-    const tiles = fields.items?.length ?? 0;
-    if (tiles > COVER_TILES_MAX) found.problems.push({ file, line, component: cover.name, field: "items", reason: `${tiles} items; a cover has a row of at most ${COVER_TILES_MAX} tiles` });
-    for (const text of [fields.label, fields.meta]) if (text !== undefined) add(found, checkText(text, false, file, line, data));
+    add(found, checkCoverFields(node.content.fields as CoverFields, file, line, data));
   });
   throwIfAny(found);
+}
+
+/** The problems of one cover's fields: more tiles than one row holds, and a mark or a label in its label or meta line. */
+function checkCoverFields(fields: CoverFields, file: string, line: number, data: DataFile | undefined): Problems {
+  const found = NO_PROBLEMS();
+  const tiles = fields.items?.length ?? 0;
+  if (tiles > COVER_TILES_MAX) found.problems.push({ file, line, component: cover.name, field: "items", reason: `${tiles} items; a cover has a row of at most ${COVER_TILES_MAX} tiles` });
+  for (const text of [fields.label, fields.meta]) if (text !== undefined) add(found, checkText(text, false, file, line, data));
+  return found;
 }
 
 /** Fills the body of the cover component from the front matter and the block's label and meta fields. The cover renderer reads this body (src/components/cover.ts). */

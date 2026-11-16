@@ -67,17 +67,23 @@ function embeddedFonts(style: Style, theme: DeckTheme): EmbeddedFont[] {
     if (file.family !== theme.headingFont && file.family !== theme.bodyFont) continue;
     const key = `${file.family}\u0000${file.style}`;
     const chosen = bySlot.get(key);
-    if (chosen === undefined || (!holdsWeight(chosen.weight, REGULAR_WEIGHT) && holdsWeight(file.weight, REGULAR_WEIGHT))) bySlot.set(key, file);
+    if (chosen === undefined || replacesInSlot(chosen, file)) bySlot.set(key, file);
   }
-  return [...bySlot.values()].map((file) => {
-    const forbidden = embeddingForbidden(file.fsType);
-    if (forbidden !== undefined) {
-      throw new PowerPointError(`font file ${file.path} may not be embedded in the PowerPoint file: its embedding flag (OS/2 fsType 0x${file.fsType.toString(16).padStart(4, "0")}) says ${forbidden} (D31)`);
-    }
-    const data = new Uint8Array(readFileSync(file.path));
-    checkReadable(file.path, data);
-    return { family: file.family, slot: file.style === "italic" ? "italic" : "regular", data };
-  });
+  return [...bySlot.values()].map(embeddedFont);
+}
+
+/** A file that holds the regular weight replaces a chosen one that does not. */
+const replacesInSlot = (chosen: Style["fonts"][number], file: Style["fonts"][number]) => !holdsWeight(chosen.weight, REGULAR_WEIGHT) && holdsWeight(file.weight, REGULAR_WEIGHT);
+
+/** One chosen font file, read and checked. */
+function embeddedFont(file: Style["fonts"][number]): EmbeddedFont {
+  const forbidden = embeddingForbidden(file.fsType);
+  if (forbidden !== undefined) {
+    throw new PowerPointError(`font file ${file.path} may not be embedded in the PowerPoint file: its embedding flag (OS/2 fsType 0x${file.fsType.toString(16).padStart(4, "0")}) says ${forbidden} (D31)`);
+  }
+  const data = new Uint8Array(readFileSync(file.path));
+  checkReadable(file.path, data);
+  return { family: file.family, slot: file.style === "italic" ? "italic" : "regular", data };
 }
 
 /**

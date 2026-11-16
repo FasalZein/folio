@@ -32,16 +32,55 @@ export const PLAIN: RunFormat = { bold: false, italic: false, link: undefined, l
  */
 export const linkTarget = (url: string) => (url.startsWith("#") ? undefined : url);
 
+/**
+ * The format of the content inside node: bold (strong), italic (emphasis),
+ * a link's target, or a mark's colour (#43). Other nodes keep the format.
+ */
+function innerFormat(node: Nodes, format: RunFormat, markColour: ThemeColour | undefined): RunFormat {
+  if (node.type === "strong") return { ...format, bold: true };
+  if (node.type === "emphasis") return { ...format, italic: true };
+  if (node.type === "link") return { ...format, link: linkTarget(node.url) };
+  if (node.type === "folioComponent") return markFormat(node.name, format, markColour);
+  return format;
+}
+
+/** The format of an inline component's words: a mark's are in the mark's colour (#43). */
+const markFormat = (name: string, format: RunFormat, markColour: ThemeColour | undefined): RunFormat => (name === mark.name && markColour !== undefined ? { ...format, colour: markColour } : format);
+
 /** The runs of inline content: bold (strong), italic (emphasis) and links keep their formatting and target. */
 export function inlineRuns(node: Nodes, format: RunFormat, markColour: ThemeColour | undefined): TextRun[] {
   if (node.type === "text" || node.type === "inlineCode") return [{ ...format, text: softBreaks(node.value) }];
   // A hard break: an empty marker run; paragraphRuns puts the break on the next run.
   if (node.type === "break") return [{ ...format, text: "", lineBreakBefore: true }];
-  // An inline component (a mark, #29) holds its words in its body, in the mark's colour (#43).
-  if (node.type === "folioComponent") return node.content.body.flatMap((child) => inlineRuns(child, node.name === mark.name && markColour !== undefined ? { ...format, colour: markColour } : format, markColour));
-  const inner: RunFormat =
-    node.type === "strong" ? { ...format, bold: true } : node.type === "emphasis" ? { ...format, italic: true } : node.type === "link" ? { ...format, link: linkTarget(node.url) } : format;
+  const inner = innerFormat(node, format, markColour);
+  // An inline component (a mark, #29) holds its words in its body.
+  if (node.type === "folioComponent") return node.content.body.flatMap((child) => inlineRuns(child, inner, markColour));
   return "children" in node ? node.children.flatMap((child) => inlineRuns(child, inner, markColour)) : [];
+}
+
+const sameFormat = (a: TextRun, b: TextRun) => a.bold === b.bold && a.italic === b.italic && a.link === b.link && a.colour === b.colour;
+
+/** The runs with the whitespace at the start of the first and the end of the last trimmed, and empty runs dropped. */
+function trimmedEnds(runs: TextRun[]): TextRun[] {
+  const first = runs[0];
+  if (first === undefined) return runs;
+  runs[0] = { ...first, text: first.text.trimStart() };
+  const last = runs.at(-1)!;
+  runs[runs.length - 1] = { ...last, text: last.text.trimEnd() };
+  return runs.filter((run) => run.text !== "");
+}
+
+/**
+ * The first run after a hard break: it carries the break, with the
+ * whitespace around the break trimmed. Returns false for whitespace alone,
+ * which waits for the next words.
+ */
+function pushAfterBreak(runs: TextRun[], last: TextRun, run: TextRun): boolean {
+  const text = run.text.trimStart();
+  if (text === "") return false;
+  runs[runs.length - 1] = { ...last, text: last.text.trimEnd() };
+  runs.push({ ...run, text, lineBreakBefore: true });
+  return true;
 }
 
 /**
@@ -58,32 +97,26 @@ export function paragraphRuns(node: Nodes, markColour?: ThemeColour): TextRun[] 
       continue;
     }
     const last = runs.at(-1);
-    if (pendingBreak && last !== undefined) {
-      const text = run.text.trimStart();
-      // Whitespace alone after a break waits for the next words.
-      if (text === "") continue;
-      runs[runs.length - 1] = { ...last, text: last.text.trimEnd() };
-      runs.push({ ...run, text, lineBreakBefore: true });
-      pendingBreak = false;
-    } else if (last !== undefined && last.bold === run.bold && last.italic === run.italic && last.link === run.link && last.colour === run.colour) runs[runs.length - 1] = { ...last, text: last.text + run.text };
+    // A break is pending only after a run, so last is set when it is.
+    if (last === undefined) runs.push(run);
+    else if (pendingBreak) pendingBreak = !pushAfterBreak(runs, last, run);
+    else if (sameFormat(last, run)) runs[runs.length - 1] = { ...last, text: last.text + run.text };
     else runs.push(run);
   }
-  if (runs.length > 0) {
-    runs[0] = { ...runs[0]!, text: runs[0]!.text.trimStart() };
-    runs[runs.length - 1] = { ...runs.at(-1)!, text: runs.at(-1)!.text.trimEnd() };
-  }
-  return runs.filter((run) => run.text !== "");
+  return trimmedEnds(runs);
 }
 
 /** The text of a component's checked fields: one line per item, its values joined by spaces. */
 export function fieldLines(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(fieldLines);
-  if (typeof value === "object" && value !== null) {
-    const values = Object.values(value);
-    if (values.every((v) => typeof v !== "object" || v === null)) return [values.map(String).join(" ")];
-    return values.flatMap(fieldLines);
-  }
+  if (typeof value === "object" && value !== null) return objectFieldLines(Object.values(value));
   return value === undefined || value === null ? [] : [String(value)];
+}
+
+/** The field lines of an item's values: one line when every value is plain, else the lines of each. */
+function objectFieldLines(values: unknown[]): string[] {
+  if (values.every((v) => typeof v !== "object" || v === null)) return [values.map(String).join(" ")];
+  return values.flatMap(fieldLines);
 }
 
 export type StatItem = { value: string; label: string; caption?: string | undefined };
@@ -100,32 +133,44 @@ export function statRowLines(items: readonly StatItem[], variant: string | undef
   });
 }
 
+/** A component block as plain paragraphs (see blockParagraphs). */
+function componentParagraphs(node: Extract<Nodes, { type: "folioComponent" }>, variants: ComponentVariants): string[] {
+  // A component with a Markdown body (a callout) is its body; one without (a stat row) is its field values.
+  if (node.content.body.length > 0) return node.content.body.flatMap((child) => blockParagraphs(child, variants));
+  if (node.name === statRow.name) return statRowLines((node.content.fields as { items: StatItem[] }).items, variants.get(node.name));
+  // A diagram or chart has its own plain-text copy in its component file (the plainText hook, src/components/definition.ts).
+  return COMPONENTS.get(node.name)?.plainText?.(node.content.fields) ?? fieldLines(node.content.fields);
+}
+
+/** A list as plain paragraphs. The HTML prints an ordered list's item numbers, so the plain text keeps them. */
+function listParagraphs(node: Extract<Nodes, { type: "list" }>, variants: ComponentVariants): string[] {
+  return node.children.flatMap((item, i) => {
+    const paragraphs = blockParagraphs(item, variants);
+    if (!node.ordered || paragraphs.length === 0) return paragraphs;
+    return [`${(node.start ?? 1) + i}. ${paragraphs[0]!.trim()}`, ...paragraphs.slice(1)];
+  });
+}
+
+/** A table as one paragraph per row, and any other block as the paragraphs of its children (see blockParagraphs). */
+function otherParagraphs(node: Nodes, variants: ComponentVariants): string[] {
+  if (node.type === "table") return node.children.map((row) => row.children.map(inlineText).join(" "));
+  return "children" in node ? node.children.flatMap((child) => blockParagraphs(child, variants)) : [];
+}
+
 /** A block as plain paragraphs. variants is the style's variant per component, for the order a component prints its fields. */
 export function blockParagraphs(node: Nodes, variants: ComponentVariants): string[] {
-  const inner = (child: Nodes) => blockParagraphs(child, variants);
   switch (node.type) {
     case "paragraph":
     case "heading":
       return [inlineText(node)];
     case "code":
       return node.value.split("\n");
-    // A component with a Markdown body (a callout) is its body; one without (a stat row) is its field values.
     case "folioComponent":
-      if (node.content.body.length > 0) return node.content.body.flatMap(inner);
-      if (node.name === statRow.name) return statRowLines((node.content.fields as { items: StatItem[] }).items, variants.get(node.name));
-      // A diagram or chart has its own plain-text copy in its component file (the plainText hook, src/components/definition.ts).
-      return COMPONENTS.get(node.name)?.plainText?.(node.content.fields) ?? fieldLines(node.content.fields);
-    case "table":
-      return node.children.map((row) => row.children.map(inlineText).join(" "));
-    // The HTML prints an ordered list's item numbers, so the plain text keeps them.
+      return componentParagraphs(node, variants);
     case "list":
-      return node.children.flatMap((item, i) => {
-        const paragraphs = inner(item);
-        if (!node.ordered || paragraphs.length === 0) return paragraphs;
-        return [`${(node.start ?? 1) + i}. ${paragraphs[0]!.trim()}`, ...paragraphs.slice(1)];
-      });
+      return listParagraphs(node, variants);
     default:
-      return "children" in node ? node.children.flatMap(inner) : [];
+      return otherParagraphs(node, variants);
   }
 }
 

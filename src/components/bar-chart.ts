@@ -52,13 +52,24 @@ function checkChart(fields: BarChartFields): FieldProblem[] {
   fields.series.forEach((series, i) => {
     if (series.values.length !== count) problems.push({ path: ["series", i, "values"], reason: `has ${series.values.length} value${series.values.length === 1 ? "" : "s"} for ${count} categor${count === 1 ? "y" : "ies"}; give one value per category, in the order of categories` });
   });
+  return [...problems, ...pairProblems(fields)];
+}
+
+/** The rules between field pairs: a highlight that is a category, a total with its label, a highlight label with its highlight. */
+function pairProblems(fields: BarChartFields): FieldProblem[] {
+  const problems: FieldProblem[] = [];
   if (fields.highlight !== undefined && !fields.categories.includes(fields.highlight)) {
     problems.push({ path: ["highlight"], reason: `"${fields.highlight}" is not one of the categories (${fields.categories.join(", ")})` });
   }
   if (fields.highlight === undefined && fields["highlight-label"] !== undefined) problems.push({ path: ["highlight-label"], reason: 'a highlight label needs its highlight: add "highlight"' });
-  if (fields.total !== undefined && fields["total-label"] === undefined) problems.push({ path: ["total"], reason: 'a total needs its label: add "total-label"' });
-  if (fields.total === undefined && fields["total-label"] !== undefined) problems.push({ path: ["total-label"], reason: 'a total label needs its total: add "total"' });
-  return problems;
+  return [...problems, ...totalProblems(fields)];
+}
+
+/** A total with its label, and a total label with its total. */
+function totalProblems(fields: BarChartFields): FieldProblem[] {
+  if (fields.total !== undefined && fields["total-label"] === undefined) return [{ path: ["total"], reason: 'a total needs its label: add "total-label"' }];
+  if (fields.total === undefined && fields["total-label"] !== undefined) return [{ path: ["total-label"], reason: 'a total label needs its total: add "total"' }];
+  return [];
 }
 
 /** The chart data of checked fields. */

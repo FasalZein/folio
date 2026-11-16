@@ -62,6 +62,12 @@ export function chartLayout(style: Style): ChartLayout {
   };
 }
 
+/** The format of a value's whole part. A value written with leading zeros ("07", "0,000", D82) keeps them: each digit is a zero placeholder. */
+function digitsFormat(whole: string): string {
+  if (whole.length > 1 && whole.startsWith("0")) return whole.replace(/\d/g, "0");
+  return whole.includes(",") ? "#,##0" : "0";
+}
+
 /**
  * D20, D82, D84: the Excel number format that shows a value as the source
  * writes it, then its unit: "1,021" with "min" is #,##0" min", "2.50" with
@@ -69,8 +75,7 @@ export function chartLayout(style: Style): ChartLayout {
  */
 function valueFormat(written: string, unit: string | undefined): string {
   const [, whole = "", decimals = ""] = /^-?([\d,]+)(?:\.(\d+))?$/.exec(written) ?? [];
-  // A value written with leading zeros ("07", "0,000", D82) keeps them: each digit is a zero placeholder.
-  const digits = whole.length > 1 && whole.startsWith("0") ? whole.replace(/\d/g, "0") : whole.includes(",") ? "#,##0" : "0";
+  const digits = digitsFormat(whole);
   const number = decimals === "" ? digits : `${digits}.${"0".repeat(decimals.length)}`;
   const suffix = withUnit("", unit);
   // A quote in a quoted literal ends it, is escaped, and opens it again.
@@ -153,40 +158,66 @@ function barChartSpec(parts: BarChartParts, box: Box, style: Style, theme: DeckT
 export function chartSlide(slide: Slide, style: Style, theme: DeckTheme, chartBox: Box, measure: Measure, notice: Notice): SlideContent {
   const text: Record<string, SlideParagraph[]> = {};
   const charts: BarChartSpec[] = [];
-  const add = (name: string, ...paragraphs: SlideParagraph[]) => (text[name] ??= []).push(...paragraphs);
+  const add: AddText = (name, ...paragraphs) => (text[name] ??= []).push(...paragraphs);
   for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
     for (const block of region.body) {
-      // parseDeck allows only a label and one bar chart here.
-      if (block.type === "paragraph") {
-        const runs = paragraphRuns(block);
-        if (runs.length > 0) add("label", { runs });
-        continue;
-      }
-      const parts = block.type === "folioComponent" && block.name === barChart.name ? barChartParts(barChartData(block.content.fields as Parameters<typeof barChartData>[0])) : undefined;
-      if (parts !== undefined && parts.series.length === 1) {
-        add("chart", parts.takeaway);
-        if (parts.highlight !== undefined) {
-          add("highlight", parts.highlight.label);
-          add("highlight-value", parts.highlight.value);
-        }
-        if (parts.total !== undefined) {
-          add("total", parts.total.label);
-          add("total-value", parts.total.value);
-        }
-        if (parts.unit !== undefined) add("unit", parts.unit);
+      const parts = nativeChartParts(block);
+      if (parts === undefined) addPlainBlock(block, region, style, notice, add);
+      else {
+        addChartParts(parts, add);
         charts.push(barChartSpec(parts, chartBox, style, theme, measure));
-        continue;
       }
-      const lines = plainLines(block, style.variants, notice, block.position?.start.line ?? region.line, `region "${region.name}"`);
-      if (parts === undefined) {
-        add("label", ...lines);
-        continue;
-      }
-      // A bar chart's plain text starts with its takeaway (src/chart.ts barChartTexts).
-      const [takeaway, ...rest] = lines;
-      if (takeaway !== undefined) add("chart", takeaway);
-      if (rest.length > 0) add("unit", ...rest);
     }
   }
   return { text, charts };
+}
+
+/** Adds paragraphs to the placeholder of that name. */
+type AddText = (name: string, ...paragraphs: SlideParagraph[]) => void;
+
+type Block = FilledRegion<SlideLayoutName>["body"][number];
+
+const isBarChart = (block: Block) => block.type === "folioComponent" && block.name === barChart.name;
+
+/** The parts of a bar chart block that is written as a native chart: one with one series. */
+function nativeChartParts(block: Block): BarChartParts | undefined {
+  if (block.type !== "folioComponent" || block.name !== barChart.name) return undefined;
+  const parts = barChartParts(barChartData(block.content.fields as Parameters<typeof barChartData>[0]));
+  return parts.series.length === 1 ? parts : undefined;
+}
+
+/** The text of a native chart's placeholders: the takeaway, the tiles and the unit line. */
+function addChartParts(parts: BarChartParts, add: AddText): void {
+  add("chart", parts.takeaway);
+  if (parts.highlight !== undefined) {
+    add("highlight", parts.highlight.label);
+    add("highlight-value", parts.highlight.value);
+  }
+  if (parts.total !== undefined) {
+    add("total", parts.total.label);
+    add("total-value", parts.total.value);
+  }
+  if (parts.unit !== undefined) add("unit", parts.unit);
+}
+
+/** The label paragraph as runs; an empty one adds nothing. */
+function addLabel(block: Extract<Block, { type: "paragraph" }>, add: AddText): void {
+  const runs = paragraphRuns(block);
+  if (runs.length > 0) add("label", { runs });
+}
+
+/** A block that is not a native chart: the label paragraph, or plain text with a notice. */
+function addPlainBlock(block: Block, region: FilledRegion<SlideLayoutName>, style: Style, notice: Notice, add: AddText): void {
+  // parseDeck allows only a label and one bar chart here.
+  if (block.type === "paragraph") return addLabel(block, add);
+  const lines = plainLines(block, style.variants, notice, block.position?.start.line ?? region.line, `region "${region.name}"`);
+  if (isBarChart(block)) addPlainChart(lines, add);
+  else add("label", ...lines);
+}
+
+/** A bar chart as plain text: its lines start with its takeaway (src/chart.ts barChartTexts); the rest go under the unit line. */
+function addPlainChart(lines: readonly string[], add: AddText): void {
+  const [takeaway, ...rest] = lines;
+  if (takeaway !== undefined) add("chart", takeaway);
+  if (rest.length > 0) add("unit", ...rest);
 }

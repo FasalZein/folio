@@ -132,7 +132,28 @@ function roleLabel(colour: Rgba, style: Style): string {
   return roles.length === 0 ? `${hex} (no colour role)` : `${roles.join(" or ")} (${hex})`;
 }
 
-const where = (s: ShownColours) => [s.line === undefined ? undefined : `line ${s.line}`, s.component === undefined ? undefined : `component "${s.component}"`].filter(Boolean).join(", ");
+/** Where a shown colour is, as the end of a problem line: " (at line 4, component "card")", or nothing. */
+function placeSuffix(s: ShownColours): string {
+  const parts = [s.line === undefined ? undefined : `line ${s.line}`, s.component === undefined ? undefined : `component "${s.component}"`].filter(Boolean);
+  return parts.length === 0 ? "" : ` (at ${parts.join(", ")})`;
+}
+
+/** The threshold that a shown colour must meet, and the words for what it is. */
+function thresholdOf(s: ShownColours): { min: number; what: string; large: boolean } {
+  if (s.kind === "mark") return { min: MARK_MIN, what: "lines and marks that carry meaning", large: false };
+  return isLargeText(s.sizePx, s.weight) ? { min: LARGE_TEXT_MIN, what: "large text", large: true } : { min: SMALL_TEXT_MIN, what: "small text", large: false };
+}
+
+/** The lowest contrast of a foreground over each background a shown colour lies on: behind it, and inside a mark. */
+function worstPair(s: ShownColours, fg: Rgba, paper: Rgba): { front: Rgba; bg: Rgba; value: number } {
+  const layerLists = s.inside === undefined ? [s.behind] : [s.behind, s.inside];
+  const pairs = layerLists.map((layers) => {
+    const bg = backgroundOf(layers, paper);
+    const front = over(fg, bg);
+    return { front, bg, value: ratio(front, bg) };
+  });
+  return pairs.reduce((a, b) => (b.value < a.value ? b : a));
+}
 
 /**
  * The contrast problems of the colours a page shows: one line per distinct
@@ -145,20 +166,12 @@ export function contrastProblems(shown: readonly ShownColours[], style: Style): 
     const fg = parseColour(s.foreground);
     // Text in a fully transparent colour does not show.
     if (fg.a === 0) continue;
-    const backgrounds = [s.behind, ...(s.inside === undefined ? [] : [s.inside])].map((layers) => backgroundOf(layers, paper));
-    const pairs = backgrounds.map((bg) => {
-      const front = over(fg, bg);
-      return { front, bg, value: ratio(front, bg) };
-    });
-    const worst = pairs.reduce((a, b) => (b.value < a.value ? b : a));
-    const large = s.kind === "text" && isLargeText(s.sizePx, s.weight);
-    const min = s.kind === "mark" ? MARK_MIN : large ? LARGE_TEXT_MIN : SMALL_TEXT_MIN;
+    const worst = worstPair(s, fg, paper);
+    const { min, what, large } = thresholdOf(s);
     if (worst.value >= min) continue;
-    const what = s.kind === "mark" ? "lines and marks that carry meaning" : large ? "large text" : "small text";
     const key = [s.kind, large, toHex(worst.front), toHex(worst.bg)].join(" ");
     if (problems.has(key)) continue;
-    const place = where(s);
-    problems.set(key, `${s.kind} in ${roleLabel(worst.front, style)} on ${roleLabel(worst.bg, style)} is ${worst.value.toFixed(2)}:1, under ${min}:1 for ${what}${place === "" ? "" : ` (at ${place})`}`);
+    problems.set(key, `${s.kind} in ${roleLabel(worst.front, style)} on ${roleLabel(worst.bg, style)} is ${worst.value.toFixed(2)}:1, under ${min}:1 for ${what}${placeSuffix(s)}`);
   }
   return [...problems.values()];
 }
