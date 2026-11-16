@@ -80,6 +80,18 @@ _Avoid_: graph, plot
 The one sentence that states what a chart shows. Every chart has one.
 _Avoid_: caption, insight
 
+**Data table**:
+Rows and columns written as a Markdown pipe table. Its first row is the header row.
+_Avoid_: grid (a grid lays out cards)
+
+**Picture**:
+A photo or drawing placed from a file, with a short description. It comes from the owner or is made with the imagegen skill.
+_Avoid_: image (folio's images are the page images it writes)
+
+**Endnote**:
+A note printed at the end of the document, linked from a marker at the place of citation. The style draws the marker as a number or a chip.
+_Avoid_: footnote (folio prints no notes at the page foot)
+
 **Evidence label**:
 An optional mark on a claim: Verified, Stated, Inferred, Unknown, or Contradicted.
 
@@ -102,7 +114,14 @@ A second company on a source. It lends only its logo and name; the lead brand ki
 _Avoid_: co-brand kit, second kit
 
 **Voice**:
-The copy rules and standard texts of a brand kit.
+The copy rules, banned items and standard texts of a brand kit.
+
+**Logo**:
+A brand kit's mark, held as a light file and a dark file.
+
+**Kit register**:
+The user's list that maps a brand kit name to its folder.
+_Avoid_: kit index
 
 **Sample sheet**:
 A short built set of pages and slides that shows a style or a kit for the owner to judge.
