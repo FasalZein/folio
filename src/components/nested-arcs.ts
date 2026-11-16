@@ -1,6 +1,6 @@
 import type { Element, ElementContent } from "hast";
 import { takeawayMarkProblems, takeawayElement, takeawayText, withUnit } from "../chart-text";
-import { DIAGRAM_CSS, TOO_SMALL_TEXT_SHARE } from "../diagram";
+import { DIAGRAM_CSS, DIAGRAM_DRAWING_ATTRIBUTE, TOO_SMALL_TEXT_SHARE } from "../diagram";
 import { defineComponent, type FieldProblem, type FieldValues, type WrittenNumber } from "./definition";
 import { mark } from "./mark";
 
@@ -110,13 +110,13 @@ export function nestedArcsTexts(fields: NestedArcsFields): string[] {
 
 const element = (tagName: string, className: string, children: ElementContent[]): Element => ({ type: "element", tagName, properties: { className: [className] }, children });
 const text = (value: string): ElementContent => ({ type: "text", value });
-const circle = (radius: number, colour: string, share?: number): Element => ({
+const circle = (radius: number, colour: string, share?: number, keepClear?: string): Element => ({
   type: "element",
   tagName: "circle",
   // pathLength 100 makes the dash length the percent; the rotation starts the arc at 12 o'clock and runs it clockwise.
   properties:
     share === undefined
-      ? { cx: String(CENTRE), cy: String(CENTRE), r: String(radius), style: `stroke: var(--${colour});` }
+      ? { cx: String(CENTRE), cy: String(CENTRE), r: String(radius), style: `stroke: var(--${colour});`, ...(keepClear === undefined ? {} : { [DIAGRAM_DRAWING_ATTRIBUTE]: keepClear }) }
       : { cx: String(CENTRE), cy: String(CENTRE), r: String(radius), pathLength: String(FULL_RING), transform: `rotate(-90 ${CENTRE} ${CENTRE})`, style: `stroke: var(--${colour}); stroke-dasharray: ${share} ${FULL_RING};` },
   children: [],
 });
@@ -131,7 +131,8 @@ function renderNestedArcs(fields: NestedArcsFields): Element {
     // The names and values are the text of the diagram; the drawing repeats them, so it is hidden from assistive technology.
     properties: { className: ["nested-arcs-rings"], viewBox: `0 0 ${BOX} ${BOX}`, ariaHidden: "true", fill: "none", strokeLinecap: "round", strokeWidth: String(stroke) },
     children: [
-      ...radii.map((r) => circle(r, "paper")),
+      // #86: the outer ring keeps the names clear: the diagram fit check fails a name that runs under it. The square around it is empty in its corners.
+      ...radii.map((r, i) => circle(r, "paper", undefined, i === 0 ? "rings" : undefined)),
       ...fields.arcs.flatMap((arc, i) => (arc.value.value === 0 ? [] : [circle(radii[i]!, arc.takeaway === true ? "panel" : "tile", sweeps[i]!)])),
     ],
   };
@@ -171,8 +172,9 @@ const TAKEAWAY_LINES = 1;
  * approved stats page). A name row is one ring step of it high
  * (--ring-row), so each row is centred on the top of its ring; the rows
  * start half a row above the first ring's top (--ring-top). Names and
- * values stay on one line; one that is too long runs past the card, and the
- * diagram fit check fails it. In a deck region the card takes the region's
+ * values stay on one line; one that is too long runs past the card, or,
+ * when the card leaves the name column narrower than its text, under the
+ * rings (#86), and the diagram fit check fails it. In a deck region the card takes the region's
  * height and the rings take the height that the card's padding, the gap and
  * a takeaway of TAKEAWAY_LINES lines leave (a longer takeaway fails the
  * overflow check; rings wider than the region fail the diagram fit check
