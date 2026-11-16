@@ -42,34 +42,72 @@ type Chain = { readonly spine: readonly FlowNode[]; readonly side: ReadonlyMap<s
  * has a side.
  */
 export function questionChain(diagram: FlowDiagram): Chain | undefined {
-  const into = (id: string) => diagram.lines.filter((line) => line.to === id).length;
-  const labelOf = (line: FlowLine) => diagram.labels.find((label) => diagram.lines[label.line] === line)?.text;
-  const byId = new Map(diagram.nodes.map((node) => [node.id, node]));
-  const isSideOutcome = (line: FlowLine) => byId.get(line.to)?.kind === "outcome" && into(line.to) === 1;
+  const graph = graphOf(diagram);
   const spine: FlowNode[] = [];
   const side = new Map<string, FlowNode>();
   let sideLabel: string | undefined;
   let node = diagram.nodes.find((n) => n.kind === "start");
   while (node !== undefined) {
-    if (spine.includes(node) || into(node.id) > 1) return undefined;
+    if (isMerge(node, spine, graph)) return undefined;
     spine.push(node);
-    const out = diagram.lines.filter((line) => line.from === node!.id);
-    if (out.length === 0) break;
-    if (out.length === 1) {
-      node = byId.get(out[0]!.to);
-      continue;
+    const step = stepFrom(node, graph, sideLabel);
+    if (step === undefined) return undefined;
+    if (step.sideLine !== undefined) {
+      sideLabel = graph.labelOf(step.sideLine);
+      side.set(node.id, graph.byId.get(step.sideLine.to)!);
     }
-    if (out.length !== 2) return undefined;
-    const candidates = out.filter(isSideOutcome);
-    if (candidates.length === 0) return undefined;
-    const sideLine = candidates.find((line) => sideLabel !== undefined && labelOf(line) === sideLabel) ?? candidates[0]!;
-    sideLabel = labelOf(sideLine);
-    side.set(node.id, byId.get(sideLine.to)!);
-    node = byId.get(out.find((line) => line !== sideLine)!.to);
+    node = step.next;
   }
-  if (side.size === 0 || spine.length + side.size !== diagram.nodes.length) return undefined;
-  return { spine, side };
+  return isWhole(diagram, spine, side) ? { spine, side } : undefined;
 }
+
+/** The lookups that a chain walk needs: the lines into a node, a line's label, a node by id, and the side outcome test. */
+type Graph = {
+  diagram: FlowDiagram;
+  into(id: string): number;
+  labelOf(line: FlowLine): string | undefined;
+  byId: ReadonlyMap<string, FlowNode>;
+  isSideOutcome(line: FlowLine): boolean;
+};
+
+function graphOf(diagram: FlowDiagram): Graph {
+  const into = (id: string) => diagram.lines.filter((line) => line.to === id).length;
+  const byId = new Map(diagram.nodes.map((node) => [node.id, node]));
+  return {
+    diagram,
+    into,
+    labelOf: (line) => diagram.labels.find((label) => diagram.lines[label.line] === line)?.text,
+    byId,
+    isSideOutcome: (line) => byId.get(line.to)?.kind === "outcome" && into(line.to) === 1,
+  };
+}
+
+/**
+ * The next spine node after node, and its side line when node is a question;
+ * undefined when the diagram is not a chain there. When both lines of a
+ * question go to side outcomes, the one with the label of the side line before
+ * it is the side line.
+ */
+function stepFrom(node: FlowNode, graph: Graph, sideLabel: string | undefined): { next: FlowNode | undefined; sideLine?: FlowLine } | undefined {
+  const out = graph.diagram.lines.filter((line) => line.from === node.id);
+  if (out.length === 0) return { next: undefined };
+  if (out.length === 1) return { next: graph.byId.get(out[0]!.to) };
+  const sideLine = out.length === 2 ? sideLineOf(out, graph, sideLabel) : undefined;
+  if (sideLine === undefined) return undefined;
+  return { next: graph.byId.get(out.find((line) => line !== sideLine)!.to), sideLine };
+}
+
+/** A node already on the spine, or one with more than one line in: the diagram is not a chain. */
+const isMerge = (node: FlowNode, spine: readonly FlowNode[], graph: Graph) => spine.includes(node) || graph.into(node.id) > 1;
+
+/** Of a question's two lines out, the one to a side outcome; the one with the previous side line's label first. */
+function sideLineOf(out: readonly FlowLine[], graph: Graph, sideLabel: string | undefined): FlowLine | undefined {
+  const candidates = out.filter(graph.isSideOutcome);
+  return candidates.find((line) => sideLabel !== undefined && graph.labelOf(line) === sideLabel) ?? candidates[0];
+}
+
+/** Every node is on the spine or a side, and at least one question has a side. */
+const isWhole = (diagram: FlowDiagram, spine: readonly FlowNode[], side: ReadonlyMap<string, FlowNode>) => side.size > 0 && spine.length + side.size === diagram.nodes.length;
 
 /**
  * The diagram placed in the column grid when it is a question chain, else

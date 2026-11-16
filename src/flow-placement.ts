@@ -69,10 +69,7 @@ export function placeFlow(source: string): Placement {
     model = parse(source);
   } catch (error) {
     if (!(error instanceof PeleError)) throw error;
-    const line = error.line > 0 ? error.line : undefined;
-    // Pele itself refuses a node named end (Mermaid's reserved word; End and END are names).
-    if (error.message.includes(`got '${RESERVED_NAME}'`)) return { ok: false, problem: { line, reason: `"${RESERVED_NAME}" is a reserved word in a flow source and cannot name a node (D37); use another name, such as "done"` } };
-    return { ok: false, problem: { line, reason: `Pele cannot read the flow source: ${peleReason(error)}` } };
+    return { ok: false, problem: parseProblem(error) };
   }
   if (model.type !== "flowchart") return { ok: false, problem: { line: 1, reason: `the flow source must be a flowchart ("flowchart LR" or "flowchart TD" on its first line); Pele reads it as ${model.mermaidType}` } };
   const unsupported = unsupportedSource(model, source);
@@ -81,7 +78,17 @@ export function placeFlow(source: string): Placement {
   const svg = render(model, { idPrefix: `folio-flow-${diagramCount}-`, fontSize: PELE_TEXT_UNITS, padding: NO_PADDING }).svg;
   const placed = readPlacement(model, svg, source);
   // D89: on a page a question chain takes folio's column grid; any other tree, and every tree in a slide region (D90), keeps Pele's places (D66).
-  return placed.ok ? { ...placed, pageDiagram: placeQuestionChain(placed.diagram) ?? placed.diagram } : placed;
+  return placed.ok ? { ...placed, pageDiagram: pageDiagramOf(placed.diagram) } : placed;
+}
+
+const pageDiagramOf = (diagram: FlowDiagram) => placeQuestionChain(diagram) ?? diagram;
+
+/** The fault in a flow source that Pele cannot parse. */
+function parseProblem(error: PeleError): { line: number | undefined; reason: string } {
+  const line = error.line > 0 ? error.line : undefined;
+  // Pele itself refuses a node named end (Mermaid's reserved word; End and END are names).
+  if (error.message.includes(`got '${RESERVED_NAME}'`)) return { line, reason: `"${RESERVED_NAME}" is a reserved word in a flow source and cannot name a node (D37); use another name, such as "done"` };
+  return { line, reason: `Pele cannot read the flow source: ${peleReason(error)}` };
 }
 
 /** Pele's message without its own line header and snippet: the last line says what it expected. */

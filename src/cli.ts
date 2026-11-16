@@ -38,13 +38,17 @@ function parseCommand(argv: string[]): Command | undefined {
   const read = readArguments(argv);
   if (read === undefined) return undefined;
   const { words: [command, argument], style } = read;
-  if (command === "describe") return style === undefined ? { name: "describe", component: argument } : undefined;
-  if (command === "build") return argument === undefined ? undefined : { name: "build", source: argument, style };
-  // D33: the style is the one word after sample; --style is not taken.
-  if (command === "sample") return argument === undefined || style !== undefined ? undefined : { name: "sample", style: argument };
-  if (command === "doctor") return argument === undefined && style === undefined ? { name: "doctor" } : undefined;
-  return undefined;
+  return command !== undefined && Object.hasOwn(COMMANDS, command) ? COMMANDS[command]!(argument, style) : undefined;
 }
+
+/** Each command's reading of its one word and --style, or undefined when they do not match USAGE. */
+const COMMANDS: Record<string, (argument: string | undefined, style: string | undefined) => Command | undefined> = {
+  describe: (argument, style) => (style === undefined ? { name: "describe", component: argument } : undefined),
+  build: (argument, style) => (argument === undefined ? undefined : { name: "build", source: argument, style }),
+  // D33: the style is the one word after sample; --style is not taken.
+  sample: (argument, style) => (argument === undefined || style !== undefined ? undefined : { name: "sample", style: argument }),
+  doctor: (argument, style) => (argument === undefined && style === undefined ? { name: "doctor" } : undefined),
+};
 
 /** Runs a command and returns what it prints on success. */
 async function run(command: Exclude<Command, { name: "doctor" }>): Promise<string> {
