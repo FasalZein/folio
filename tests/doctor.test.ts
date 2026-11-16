@@ -2,7 +2,7 @@
 // T1: the command runs as a subprocess with a made PATH, a made Chrome folder or a
 // copy of the install with a font file removed; the test inspects only its exit code and output.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -77,6 +77,24 @@ test(
     expect(failed[0]).toStartWith("folio: ");
     // `bun link` in the install folder puts folio in ~/.bun/bin (checked in a temp HOME).
     // Everything after "run: " is one command to paste.
+    expect(failed[0]).toEndWith(`run: cd '${repoRoot}' && bun link`);
+    expect(lines(run.stdout)).toHaveLength(2);
+  },
+  DOCTOR_TIMEOUT_MS,
+);
+
+test(
+  "with a folio command on PATH that fails it exits 1 and names the command, its exit code and its first error line",
+  () => {
+    // A stand-in folio that fails as a broken install would: an error on stderr and exit 3.
+    const broken = join(workDir, "broken-folio");
+    writeFileSync(broken, "#!/bin/sh\necho 'error: Cannot find module playwright' >&2\necho 'second line' >&2\nexit 3\n", { mode: 0o755 });
+    const bin = binFolder("broken", broken);
+    const run = doctor(cli, { PATH: bin });
+    expect(run.exitCode).toBe(1);
+    const failed = lines(run.stderr);
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toStartWith(`folio: the folio command at ${join(bin, "folio")} does not run (exit 3: error: Cannot find module playwright); `);
     expect(failed[0]).toEndWith(`run: cd '${repoRoot}' && bun link`);
     expect(lines(run.stdout)).toHaveLength(2);
   },
