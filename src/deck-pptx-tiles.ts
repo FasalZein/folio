@@ -76,18 +76,18 @@ function plainStatShape(name: string, item: StatItem, box: GridBox, ctx: TileCon
   };
 }
 
-/**
- * A card (src/components/card.ts): its label, its heading and its text in
- * one filled shape, top aligned, a space-2 gap between them and space-4 more
- * under the label. A block in a card that is not a paragraph or a heading is
- * plain body text, with a notice.
- */
 /** The runs of each line of a card's child: a paragraph or heading keeps its formatting; any other block is plain text, with a notice. */
 function cardChildLines(child: Nodes, ctx: TileContext, line: number): TextRun[][] {
   if (child.type === "paragraph" || child.type === "heading") return [paragraphRuns(child)];
   return plainLines(child, ctx.style.variants, ctx.notice, child.position?.start.line ?? line, "card").map(plainRuns);
 }
 
+/**
+ * A card (src/components/card.ts): its label, its heading and its text in
+ * one filled shape, top aligned, a space-2 gap between them and space-4 more
+ * under the label. A block in a card that is not a paragraph or a heading is
+ * plain body text, with a notice.
+ */
 function cardShape(name: string, node: Nodes, box: GridBox, ctx: TileContext, line: number): TextShape {
   const { style, theme, grid } = ctx;
   const { fields, body } = node.type === "folioComponent" ? node.content : { fields: {}, body: [] };

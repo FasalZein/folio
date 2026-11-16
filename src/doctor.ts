@@ -41,13 +41,19 @@ function folioCommand(): CheckResult {
   const fix = `bun link puts folio in ~/.bun/bin, which must be on PATH; run: cd ${shellQuote(INSTALL)} && bun link`;
   const found = Bun.which("folio");
   if (found === null) return fail(`no folio command on PATH; ${fix}`);
+  const problem = folioRunProblem(found);
+  return problem === undefined ? pass(`ok: folio command on PATH: ${found}`) : fail(`${problem}; ${fix}`);
+}
+
+/** Why the folio command at found does not run `folio describe` from a folder outside the install, or undefined when it does. */
+function folioRunProblem(found: string): string | undefined {
   const run = Bun.spawnSync([found, "describe"], { cwd: tmpdir(), stdout: "ignore", stderr: "pipe", timeout: FOLIO_RUN_TIMEOUT_MS });
-  if (run.exitedDueToTimeout) return fail(`the folio command at ${found} did not finish \`folio describe\` in ${FOLIO_RUN_TIMEOUT_MS / 1000} s; ${fix}`);
+  if (run.exitedDueToTimeout) return `the folio command at ${found} did not finish \`folio describe\` in ${FOLIO_RUN_TIMEOUT_MS / 1000} s`;
   if (run.exitCode !== 0) {
     const reason = run.stderr.toString().split("\n")[0] ?? "";
-    return fail(`the folio command at ${found} does not run (exit ${run.exitCode}: ${reason}); ${fix}`);
+    return `the folio command at ${found} does not run (exit ${run.exitCode}: ${reason})`;
   }
-  return pass(`ok: folio command on PATH: ${found}`);
+  return undefined;
 }
 
 /** The Chrome build that the pinned Playwright version needs starts. */

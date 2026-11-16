@@ -116,21 +116,48 @@ function lineMatching(source: string, pattern: RegExp): number | undefined {
  * than one start.
  */
 function unsupportedSource(model: FlowchartModel, source: string): FlowSourceProblem | undefined {
+  for (const check of SOURCE_CHECKS) {
+    const problem = check(model, source);
+    if (problem !== undefined) return problem;
+  }
+  return undefined;
+}
+
+/** A subgraph or a click line (see unsupportedSource). */
+function unreadableLines(model: FlowchartModel, source: string): FlowSourceProblem | undefined {
   const subgraph = model.subgraphs[0];
   if (subgraph !== undefined) return { line: lineMatching(source, /^\s*subgraph\b/), reason: `a subgraph ("${subgraph.id}") is not drawn in a decision tree, and its title would be lost; remove the subgraph lines and join its nodes to the tree` };
   const click = lineMatching(source, /^\s*click\s/);
   if (click !== undefined) return { line: click, reason: `"click" is not supported in a decision tree: a page and a slide cannot follow it; remove the line` };
-  const header = lineMatching(source, /^\s*(flowchart|graph)\b/);
-  if (model.nodes.size === 0) return { line: header, reason: "the flow source holds no node; add the lines of the tree under this line" };
-  if (model.edges.length === 0) return { line: header, reason: "a decision tree needs at least one line between two nodes, such as a(Question?) -->|Yes| b[Step]" };
+  return undefined;
+}
+
+/** The checks of unsupportedSource, in the order their problems are reported. */
+const SOURCE_CHECKS = [unreadableLines, emptyFlow, undrawnLine, startProblem];
+
+/** The line of the flow source's header, where a problem of the whole flow is reported. */
+const headerLine = (source: string): number | undefined => lineMatching(source, /^\s*(flowchart|graph)\b/);
+
+/** A flow with no node or no line (see unsupportedSource). */
+function emptyFlow(model: FlowchartModel, source: string): FlowSourceProblem | undefined {
+  if (model.nodes.size === 0) return { line: headerLine(source), reason: "the flow source holds no node; add the lines of the tree under this line" };
+  if (model.edges.length === 0) return { line: headerLine(source), reason: "a decision tree needs at least one line between two nodes, such as a(Question?) -->|Yes| b[Step]" };
+  return undefined;
+}
+
+/** The first line of a type folio does not draw (D100). */
+function undrawnLine(model: FlowchartModel, source: string): FlowSourceProblem | undefined {
   const undrawn = model.edges.find((edge) => !isDrawnLine(edge));
-  if (undrawn !== undefined) {
-    const fix = undrawn.type === OPEN_LINE ? "---" : "-->";
-    return { line: edgeLine(source, undrawn), reason: `the line from "${undrawn.start}" to "${undrawn.end}" ${undrawnLook(undrawn)}; ${DRAWN_LINES}; write ${undrawn.start} ${fix} ${undrawn.end}` };
-  }
+  if (undrawn === undefined) return undefined;
+  const fix = undrawn.type === OPEN_LINE ? "---" : "-->";
+  return { line: edgeLine(source, undrawn), reason: `the line from "${undrawn.start}" to "${undrawn.end}" ${undrawnLook(undrawn)}; ${DRAWN_LINES}; write ${undrawn.start} ${fix} ${undrawn.end}` };
+}
+
+/** A tree with no start, or with more than one: a start is a node with no line in. */
+function startProblem(model: FlowchartModel, source: string): FlowSourceProblem | undefined {
   const hasLineIn = new Set(model.edges.map((edge) => edge.end));
   const starts = [...model.nodes.keys()].filter((id) => !hasLineIn.has(id));
-  if (starts.length === 0) return { line: header, reason: "every node has a line in, so the tree has no start; a decision tree starts at one node with no line in" };
+  if (starts.length === 0) return { line: headerLine(source), reason: "every node has a line in, so the tree has no start; a decision tree starts at one node with no line in" };
   if (starts.length > 1) return { line: nodeLine(source, starts[1]!), reason: `a decision tree has one start, the first node with no line in ("${starts[0]}"); node "${starts[1]}" has no line in too; give it a line in or remove it` };
   return undefined;
 }
@@ -148,17 +175,29 @@ const DRAWN_LINES = 'folio draws only "-->" (a line with an arrow) and "---" (a 
 
 const isDrawnLine = (edge: FlowEdge): boolean => (edge.type === ARROW_LINE || edge.type === OPEN_LINE) && edge.stroke === PLAIN_STROKE;
 
-/** What a line that folio does not draw looks like, in the words of the error. */
+/** The words of the error for a line stroke folio does not draw. */
+const STROKE_LOOKS: ReadonlyMap<string, string> = new Map([
+  ["dotted", "is dotted"],
+  ["thick", "is thick"],
+  ["invisible", "is invisible"],
+]);
+
+/** What a line that folio does not draw looks like, in the words of the error: its end marks first, then its stroke. */
 function undrawnLook(edge: FlowEdge): string {
-  const type = edge.type ?? "";
+  return lineLook(edge.type ?? "", edge.stroke ?? "");
+}
+
+/** See undrawnLook: Pele's names for the line's type and stroke. */
+function lineLook(type: string, stroke: string): string {
+  return endMarkLook(type) ?? STROKE_LOOKS.get(stroke) ?? `has a line type that Pele names "${type}" with a "${stroke}" stroke`;
+}
+
+/** The words for a line's end marks (a cross, a circle, or an arrow at both ends), or undefined for a single arrow or none. */
+function endMarkLook(type: string): string | undefined {
   const both = type.startsWith("double_");
-  if (type.endsWith("_cross")) return both ? "has a cross at both ends" : "ends in a cross";
-  if (type.endsWith("_circle")) return both ? "has a circle at both ends" : "ends in a circle";
-  if (both) return "has an arrow at both ends";
-  if (edge.stroke === "dotted") return "is dotted";
-  if (edge.stroke === "thick") return "is thick";
-  if (edge.stroke === "invisible") return "is invisible";
-  return `has a line type that Pele names "${type}" with a "${edge.stroke ?? ""}" stroke`;
+  const mark = type.endsWith("_cross") ? "a cross" : type.endsWith("_circle") ? "a circle" : both ? "an arrow" : undefined;
+  if (mark === undefined) return undefined;
+  return both ? `has ${mark} at both ends` : `ends in ${mark}`;
 }
 
 /**
@@ -234,36 +273,63 @@ function orthogonalPoints(element: Element, across: boolean): FlowPoint[] {
   const points: FlowPoint[] = [];
   for (const { command, values } of pathCommands(element)) {
     if (values.length !== VALUES_PER_COMMAND[command]) throw new PeleShapeError(`${where(element)}: path command ${command} has ${values.length} values, not ${VALUES_PER_COMMAND[command]}`);
-    const last = points.at(-1);
-    if (command === "M") {
-      if (last !== undefined) throw new PeleShapeError(`${where(element)} has more than one path`);
-      points.push({ x: values[0]!, y: values[1]! });
-      continue;
-    }
-    if (last === undefined) throw new PeleShapeError(`${where(element)}: its path does not start with M`);
-    const to = command === "H" ? { x: values[0]!, y: last.y } : command === "V" ? { x: last.x, y: values[0]! } : command === "L" ? { x: values[0]!, y: values[1]! } : { x: values[4]!, y: values[5]! };
-    if (to.x !== last.x && to.y !== last.y) {
-      // across: the flow runs left to right, so the elbow is horizontal, vertical, horizontal.
-      const middle = across ? (last.x + to.x) / 2 : (last.y + to.y) / 2;
-      points.push(across ? { x: middle, y: last.y } : { x: last.x, y: middle }, across ? { x: middle, y: to.y } : { x: to.x, y: middle });
-    }
-    points.push(to);
+    points.push(...nextPoints(element, command, values, points.at(-1), across));
   }
   if (points.length < 2) throw new PeleShapeError(`${where(element)} has no line segment`);
   return points;
 }
+
+/** The points one path command adds after last: M starts the path; any other command goes on from last, with an elbow where it bends. */
+function nextPoints(element: Element, command: string, values: readonly number[], last: FlowPoint | undefined, across: boolean): FlowPoint[] {
+  if (command === "M") {
+    if (last !== undefined) throw new PeleShapeError(`${where(element)} has more than one path`);
+    return [{ x: values[0]!, y: values[1]! }];
+  }
+  if (last === undefined) throw new PeleShapeError(`${where(element)}: its path does not start with M`);
+  const to = commandEnd(command, values, last);
+  return [...elbow(last, to, across), to];
+}
+
+/** The end point of an H, V, L or C command from last; a curve (C) ends at its last two values. */
+function commandEnd(command: string, values: readonly number[], last: FlowPoint): FlowPoint {
+  if (command === "H") return { x: values[0]!, y: last.y };
+  if (command === "V") return { x: last.x, y: values[0]! };
+  return command === "L" ? { x: values[0]!, y: values[1]! } : { x: values[4]!, y: values[5]! };
+}
+
+/** The two corners of the elbow from last to a point not in line with it, or none when the two are in line. */
+function elbow(last: FlowPoint, to: FlowPoint, across: boolean): FlowPoint[] {
+  if (to.x === last.x || to.y === last.y) return [];
+  // across: the flow runs left to right, so the elbow is horizontal, vertical, horizontal.
+  if (across) {
+    const middle = (last.x + to.x) / 2;
+    return [{ x: middle, y: last.y }, { x: middle, y: to.y }];
+  }
+  const middle = (last.y + to.y) / 2;
+  return [{ x: last.x, y: middle }, { x: to.x, y: middle }];
+}
+
+const samePoint = (a: FlowPoint, b: FlowPoint): boolean => a.x === b.x && a.y === b.y;
+
+/** Whether three points lie on one horizontal or one vertical line. */
+const inLine = (a: FlowPoint, b: FlowPoint, c: FlowPoint): boolean => (a.x === b.x && b.x === c.x) || (a.y === b.y && b.y === c.y);
 
 /** Drops a point that lies on the straight line between its neighbours, and a repeated point. */
 function simplify(points: readonly FlowPoint[]): FlowPoint[] {
   const out: FlowPoint[] = [];
   for (const point of points) {
     const prev = out.at(-1);
-    if (prev !== undefined && prev.x === point.x && prev.y === point.y) continue;
-    const before = out.at(-2);
-    if (prev !== undefined && before !== undefined && ((before.x === prev.x && prev.x === point.x) || (before.y === prev.y && prev.y === point.y))) out[out.length - 1] = point;
-    else out.push(point);
+    if (prev === undefined) out.push(point);
+    else if (!samePoint(prev, point)) placeAfter(out, prev, point);
   }
   return out;
+}
+
+/** Adds point after prev, the last point of out; it takes prev's place when prev lies between it and the point before. */
+function placeAfter(out: FlowPoint[], prev: FlowPoint, point: FlowPoint): void {
+  const before = out.at(-2);
+  if (before !== undefined && inLine(before, prev, point)) out[out.length - 1] = point;
+  else out.push(point);
 }
 
 /** The node kind (src/flow-diagram.ts) from the lines: the first node with no line in is the start. */
@@ -286,56 +352,109 @@ function nodeKinds(ids: readonly string[], model: FlowchartModel): Map<string, F
  */
 export function readPlacement(model: FlowchartModel, svg: string, source: string): { readonly ok: true; readonly diagram: FlowDiagram } | { readonly ok: false; readonly problem: FlowSourceProblem } {
   const root = parseSvg(svg);
+  const box = viewBox(root);
+  const textUnits = rootTextUnits(root);
+  const read = readNodes(root, model, source);
+  if (!read.ok) return read;
+  const { lines, labels, labelLayer } = readEdges(root, model);
+  const labelUnits = labelLayer === undefined ? textUnits : number(labelLayer, "font-size");
+  return { ok: true, diagram: { layout: "pele", width: box[2]!, height: box[3]!, textUnits, labelUnits, nodes: read.nodes, lines, labels } };
+}
+
+/** The root's viewBox: "0 0 width height", with a width and a height over 0. */
+function viewBox(root: Element): number[] {
   const box = (root.getAttribute("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
-  if (box.length !== 4 || box.some((v) => !Number.isFinite(v)) || box[0] !== 0 || box[1] !== 0 || !(box[2]! > 0) || !(box[3]! > 0)) throw new PeleShapeError(`the root <svg> has no viewBox "0 0 width height" (found "${root.getAttribute("viewBox") ?? ""}")`);
+  if (!isPageBox(box)) throw new PeleShapeError(`the root <svg> has no viewBox "0 0 width height" (found "${root.getAttribute("viewBox") ?? ""}")`);
+  return box;
+}
+
+const isPageBox = (box: readonly number[]): boolean => box.length === 4 && box.every((v) => Number.isFinite(v)) && box[0] === 0 && box[1] === 0 && box[2]! > 0 && box[3]! > 0;
+
+/** The size Pele laid node text out at: the "font: <size>px" of the root's style. */
+function rootTextUnits(root: Element): number {
   const textUnits = Number(/(?:^|;)\s*font:\s*([\d.]+)px/.exec(root.getAttribute("style") ?? "")?.[1]);
   if (!(textUnits > 0)) throw new PeleShapeError(`the root <svg> style has no "font: <size>px"`);
+  return textUnits;
+}
 
+/** A source problem found while reading the SVG. */
+type ReadProblem = { readonly ok: false; readonly problem: FlowSourceProblem };
+
+/** The node boxes, in the SVG's order, or the first node whose shape folio does not draw. */
+function readNodes(root: Element, model: FlowchartModel, source: string): { readonly ok: true; readonly nodes: FlowNode[] } | ReadProblem {
   const nodes: FlowNode[] = [];
   const kinds = nodeKinds([...model.nodes.keys()], model);
   for (const group of groups(layer(root, "pele-nodes"), "pele-node")) {
-    const id = group.getAttribute("data-id") ?? "";
-    const kind = kinds.get(id);
-    if (kind === undefined) throw new PeleShapeError(`${where(group)} names no node of the flow source`);
-    const shape = elements(group).find((e) => e.tagName === "rect");
-    if (shape === undefined) return { ok: false, problem: { line: nodeLine(source, id), reason: `node "${id}" has a shape that folio does not draw; write it as ${id}(text) or ${id}[text] (D37: rounded nodes, no diamonds)` } };
-    const translate = /^translate\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)$/.exec(group.getAttribute("transform") ?? "");
-    if (translate === null) throw new PeleShapeError(`${where(group)} has no transform "translate(x,y)"`);
-    const x = Number(translate[1]) + number(shape, "x");
-    const y = Number(translate[2]) + number(shape, "y");
-    const text = child(group, (e) => e.tagName === "text" && classes(e).includes("pele-label"), `<text class="pele-label">`);
-    nodes.push({ id, kind, box: { x, y, width: number(shape, "width"), height: number(shape, "height") }, lines: textLines(text) });
+    const node = readNode(group, kinds, source);
+    if ("problem" in node) return node;
+    nodes.push(node);
   }
   if (nodes.length !== model.nodes.size) throw new PeleShapeError(`the SVG has ${nodes.length} nodes, the flow source ${model.nodes.size}`);
+  return { ok: true, nodes };
+}
 
+/** One node's box and text lines from its group, or a problem when its shape is not a box. */
+function readNode(group: Element, kinds: ReadonlyMap<string, FlowNodeKind>, source: string): FlowNode | ReadProblem {
+  const id = group.getAttribute("data-id") ?? "";
+  const kind = kinds.get(id);
+  if (kind === undefined) throw new PeleShapeError(`${where(group)} names no node of the flow source`);
+  const shape = elements(group).find((e) => e.tagName === "rect");
+  if (shape === undefined) return { ok: false, problem: { line: nodeLine(source, id), reason: `node "${id}" has a shape that folio does not draw; write it as ${id}(text) or ${id}[text] (D37: rounded nodes, no diamonds)` } };
+  const [dx, dy] = translateOf(group);
+  const x = dx + number(shape, "x");
+  const y = dy + number(shape, "y");
+  const text = child(group, (e) => e.tagName === "text" && classes(e).includes("pele-label"), `<text class="pele-label">`);
+  return { id, kind, box: { x, y, width: number(shape, "width"), height: number(shape, "height") }, lines: textLines(text) };
+}
+
+/** The x and y of a group's "translate(x,y)" transform. */
+function translateOf(group: Element): [number, number] {
+  const translate = /^translate\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)$/.exec(group.getAttribute("transform") ?? "");
+  if (translate === null) throw new PeleShapeError(`${where(group)} has no transform "translate(x,y)"`);
+  return [Number(translate[1]), Number(translate[2])];
+}
+
+/** Groups by their data-id. */
+const byId = (list: readonly Element[]): Map<string, Element> => new Map(list.map((group) => [group.getAttribute("data-id") ?? "", group]));
+
+/** The lines and line labels, in the flow source's order, and the label layer when there is one. */
+function readEdges(root: Element, model: FlowchartModel): { lines: FlowLine[]; labels: FlowLabel[]; labelLayer: Element | undefined } {
   const across = model.direction === undefined || /^(LR|RL)$/.test(model.direction);
-  const paths = new Map(groups(layer(root, "pele-edges"), "pele-edge").map((group) => [group.getAttribute("data-id") ?? "", group]));
+  const paths = byId(groups(layer(root, "pele-edges"), "pele-edge"));
   // Pele writes the label layer only when a line has a label.
   const labelLayer = model.edges.some((edge) => edge.text.trim() !== "") ? layer(root, "pele-edge-labels") : undefined;
-  const labelGroups = new Map((labelLayer === undefined ? [] : groups(labelLayer, "pele-edge-label")).map((group) => [group.getAttribute("data-id") ?? "", group]));
+  const labelGroups = byId(labelLayer === undefined ? [] : groups(labelLayer, "pele-edge-label"));
   const lines: FlowLine[] = [];
   const labels: FlowLabel[] = [];
   model.edges.forEach((edge, i) => {
-    const group = paths.get(edge.id ?? "");
-    if (group === undefined) throw new PeleShapeError(`no <g class="pele-edge" data-id="${edge.id ?? ""}"> for the line from "${edge.start}" to "${edge.end}"`);
-    const body = child(group, (e) => e.tagName === "path" && !classes(e).includes("pele-marker"), "line <path>");
-    const points = orthogonalPoints(body, across);
-    // Pele stops the line short of its node and draws its own arrowhead; the
-    // first point of that arrowhead is the tip, where folio's line ends.
-    const marker = elements(group).find((e) => e.tagName === "path" && classes(e).includes("pele-marker"));
-    if (marker !== undefined) {
-      points.push(markerTip(marker));
-    }
-    lines.push({ from: edge.start, to: edge.end, arrow: marker !== undefined, points: simplify(points) });
-    if (edge.text.trim() === "") return;
-    const labelGroup = labelGroups.get(edge.id ?? "");
-    if (labelGroup === undefined) throw new PeleShapeError(`no <g class="pele-edge-label" data-id="${edge.id ?? ""}"> for the label "${edge.text}"`);
-    const rect = child(labelGroup, (e) => e.tagName === "rect", "label <rect>");
-    const text = child(labelGroup, (e) => e.tagName === "text", "label <text>");
-    labels.push({ line: i, width: oneLineWidth(number(rect, "width"), textLines(text)), text: textLines(text).join(" ") });
+    lines.push(readLine(edge, paths, across));
+    if (edge.text.trim() !== "") labels.push(readLabel(edge, i, labelGroups));
   });
-  const labelUnits = labelLayer === undefined ? textUnits : number(labelLayer, "font-size");
-  return { ok: true, diagram: { layout: "pele", width: box[2]!, height: box[3]!, textUnits, labelUnits, nodes, lines, labels } };
+  return { lines, labels, labelLayer };
+}
+
+/** One line's points from its path group. */
+function readLine(edge: FlowEdge, paths: ReadonlyMap<string, Element>, across: boolean): FlowLine {
+  const group = paths.get(edge.id ?? "");
+  if (group === undefined) throw new PeleShapeError(`no <g class="pele-edge" data-id="${edge.id ?? ""}"> for the line from "${edge.start}" to "${edge.end}"`);
+  const body = child(group, (e) => e.tagName === "path" && !classes(e).includes("pele-marker"), "line <path>");
+  const points = orthogonalPoints(body, across);
+  // Pele stops the line short of its node and draws its own arrowhead; the
+  // first point of that arrowhead is the tip, where folio's line ends.
+  const marker = elements(group).find((e) => e.tagName === "path" && classes(e).includes("pele-marker"));
+  if (marker !== undefined) {
+    points.push(markerTip(marker));
+  }
+  return { from: edge.start, to: edge.end, arrow: marker !== undefined, points: simplify(points) };
+}
+
+/** The label of line i from its label group. */
+function readLabel(edge: FlowEdge, i: number, labelGroups: ReadonlyMap<string, Element>): FlowLabel {
+  const labelGroup = labelGroups.get(edge.id ?? "");
+  if (labelGroup === undefined) throw new PeleShapeError(`no <g class="pele-edge-label" data-id="${edge.id ?? ""}"> for the label "${edge.text}"`);
+  const rect = child(labelGroup, (e) => e.tagName === "rect", "label <rect>");
+  const text = child(labelGroup, (e) => e.tagName === "text", "label <text>");
+  return { line: i, width: oneLineWidth(number(rect, "width"), textLines(text)), text: textLines(text).join(" ") };
 }
 
 /**

@@ -65,6 +65,7 @@ function shapeText(shape: TextShape) {
     p.runs.map((run, j) => ({
       text: run.text,
       options: {
+        // !== and not <: lizard 1.24.1 (scripts/crap.ts) reads `i < expr` as a generic type and loses the function end.
         breakLine: i !== shape.paragraphs.length - 1 && j === p.runs.length - 1,
         softBreakBefore: run.lineBreakBefore,
         fontFace: THEME_FONT_REF[p.font],
@@ -156,6 +157,7 @@ function fixedColour(theme: DeckTheme | undefined, role: string): string {
  */
 const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme | undefined, charSpacing: number) =>
   paragraphs.flatMap((p, i) => {
+    // !== and not <: lizard 1.24.1 (scripts/crap.ts) reads `i < expr` as a generic type and loses the function end.
     const breakLine = i !== paragraphs.length - 1;
     if (typeof p === "string") return [{ text: p, options: { breakLine, charSpacing, kerning: KERN_FROM_PT } }];
     if ("colour" in p) return [{ text: p.text, options: { breakLine, charSpacing, kerning: KERN_FROM_PT, color: fixedColour(theme, p.colour) } }];

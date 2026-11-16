@@ -109,13 +109,18 @@ export function paragraphRuns(node: Nodes, markColour?: ThemeColour): TextRun[] 
 /** The text of a component's checked fields: one line per item, its values joined by spaces. */
 export function fieldLines(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(fieldLines);
-  if (typeof value === "object" && value !== null) return objectFieldLines(Object.values(value));
-  return value === undefined || value === null ? [] : [String(value)];
+  return holdsFields(value) ? objectFieldLines(Object.values(value)) : plainValueLines(value);
 }
+
+/** A field value that holds fields of its own: a list item, or a component's fields. */
+const holdsFields = (value: unknown): value is object => typeof value === "object" && value !== null;
+
+/** A plain field value as its one line; an unset value (undefined or null) has none. */
+const plainValueLines = (value: unknown): string[] => (value == null ? [] : [String(value)]);
 
 /** The field lines of an item's values: one line when every value is plain, else the lines of each. */
 function objectFieldLines(values: unknown[]): string[] {
-  if (values.every((v) => typeof v !== "object" || v === null)) return [values.map(String).join(" ")];
+  if (values.every((v) => !holdsFields(v))) return [values.map(String).join(" ")];
   return values.flatMap(fieldLines);
 }
 

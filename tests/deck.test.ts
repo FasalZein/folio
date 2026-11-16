@@ -495,3 +495,50 @@ describe("deck", () => {
     expect(existsSync(join(workDir, "contents-in-deck", "contents-in-deck"))).toBe(false);
   });
 });
+
+/** The text of each paragraph of the slide shape with this name in a built .pptx (a region's shape takes the region's name). */
+function pptxShapeParagraphs(path: string, slide: number, name: string): string[] {
+  const pptx = unzipSync(new Uint8Array(readFileSync(path)));
+  const xml = strFromU8(pptx[`ppt/slides/slide${slide}.xml`]!);
+  const shape = [...xml.matchAll(/<p:sp>([\s\S]*?)<\/p:sp>/g)].map(([, sp]) => sp!).find((sp) => sp.includes(`name="${name}"`));
+  if (shape === undefined) return [];
+  return [...shape.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)].map(([, p]) => [...p!.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(([, text]) => text).join(""));
+}
+
+// #85: the blocks a deck's PowerPoint file holds as plain text (D44, #45: only a
+// one-series bar chart is a native chart; a component with no body and no
+// plain-text copy of its own prints its field values).
+describe("deck plain-text copy", () => {
+  test("a chart slide's bar chart with two series is plain text: its takeaway is the slide title and its categories and series values sit under the unit line, with one notice", () => {
+    const source = fixtureSource("chart-two-series");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(0);
+    const line = lineOf("chart-two-series", "```bar-chart");
+    expect(run.stderr).toBe(`folio: ${source}:${line}: slide 1: region "chart": the PowerPoint file holds this bar-chart as plain text\n`);
+    const pptx = join(workDir, "chart-two-series", "chart-two-series", "chart-two-series.pptx");
+    const parts = Object.keys(unzipSync(new Uint8Array(readFileSync(pptx))));
+    expect(parts.filter((part) => part.startsWith("ppt/charts/"))).toEqual([]);
+    expect(pptxShapeParagraphs(pptx, 1, "chart")).toEqual(["Both years fell at every clinic"]);
+    const unit = pptxShapeParagraphs(pptx, 1, "unit");
+    for (const word of ["North Bay", "Harbour", "Old Town", "2025: 43 min", "30 min", "25 min", "2026: 22 min", "21 min", "18 min"]) expect(unit).toContain(word);
+    expect(unit).not.toContain("Both years fell at every clinic");
+  }, BUILD_TIMEOUT_MS);
+
+  test("a code block in a region is plain text: one paragraph per code line, with one notice", () => {
+    const source = fixtureSource("code-in-region");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(0);
+    const line = lineOf("code-in-region", "```text");
+    expect(run.stderr).toBe(`folio: ${source}:${line}: slide 1: region "body": the PowerPoint file holds this code block as plain text\n`);
+    const pptx = join(workDir, "code-in-region", "code-in-region", "code-in-region.pptx");
+    expect(pptxShapeParagraphs(pptx, 1, "body")).toEqual(["fill 1: 21:00", "fill 2: 03:00"]);
+  }, BUILD_TIMEOUT_MS);
+
+  // The callout prints nothing for an empty body in the PDF, while the PowerPoint copy prints its field value: the text parity check names the difference.
+  test("a callout with an empty body in a deck region is plain text of its field values, so the text parity check fails on its type word", () => {
+    const source = fixtureSource("empty-callout");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toBe('folio: build check "text parity" failed: slide 1: the PowerPoint text differs from the PDF text (whitespace left out): the PDF has nothing where the PowerPoint file has "warning"\n');
+  }, BUILD_TIMEOUT_MS);
+});

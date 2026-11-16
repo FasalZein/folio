@@ -179,6 +179,12 @@ export function contrastProblems(shown: readonly ShownColours[], style: Style): 
 // The parts of the page's DOM that the measuring code below uses. The project
 // compiles without the DOM library, and this code runs in Chrome.
 type Box = { top: number; bottom: number; left: number; right: number; width: number; height: number };
+/**
+ * A function that reads a box. A named type, not `() => Box` in a parameter
+ * list: lizard 1.24.1 (scripts/crap.ts) ends the enclosing function there and
+ * counts the rest of the Chrome code of measureShownColours as Node code.
+ */
+type ReadBox = () => Box;
 type DomNode = { nodeType: number; textContent: string | null };
 type DomElement = DomNode & {
   childNodes: Iterable<DomNode>;
@@ -225,7 +231,7 @@ export async function measureShownColours(page: Page, contentWidth: string): Pro
         return layers;
       };
       // Hit testing reads only the viewport: scroll the box into it first.
-      const inView = (box: () => Box) => {
+      const inView = (box: ReadBox) => {
         const b = box();
         if (b.top < 0 || b.bottom > win.innerHeight) win.scrollBy(0, b.top + b.height / 2 - win.innerHeight / 2);
         return box();
