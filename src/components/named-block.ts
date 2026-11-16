@@ -1,4 +1,4 @@
-import type { Code, Nodes, Paragraph, Root, RootContent, Table } from "mdast";
+import type { AlignType, Code, Nodes, Paragraph, Root, RootContent, Table, TableRow } from "mdast";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
@@ -327,9 +327,9 @@ export function dataReferenceText(written: string, at: SourceLocation, data: Dat
   return found.ok ? found.value : written;
 }
 
-/** D105: what a table cell may hold besides plain text; a data reference is plain text by now. */
-const CELL_INLINES = new Set(["text", "strong", "emphasis"]);
-/** What an author calls each other inline node in a cell. Raw HTML has its own reason (D15). */
+/** D105: what a table cell may hold; a data reference is plain text by now. Raw HTML has its own reason (D15). */
+const CELL_INLINES = new Set(["text", "strong", "emphasis", "html"]);
+/** What an author calls each other inline node in a cell. */
 const INLINE_WORDS: Readonly<Record<string, string>> = { link: "a link", linkReference: "a link", image: "an image", imageReference: "an image", inlineCode: "code", break: "a line break", footnoteReference: "a note marker", folioComponent: "a component" };
 
 /**
@@ -339,22 +339,33 @@ const INLINE_WORDS: Readonly<Record<string, string>> = { link: "a link", linkRef
  * replaced, so a data reference is its value.
  */
 function replaceTable(node: Table, walk: Walk): RootContent {
-  const cells = node.children.flatMap((row) => row.children);
-  for (const cell of cells) reportCellInlines(cell, walk);
-  const [, ...body] = node.children;
-  const align = node.align ?? [];
-  const columns = node.children[0]?.children.length ?? 0;
-  const numberColumn = (i: number) => body.length > 0 && body.every((row) => NUMBER.test(plainText(row.children[i]).trim()));
-  const aligned: Table = { ...node, align: Array.from({ length: columns }, (_, i) => align[i] ?? (numberColumn(i) ? "right" : null)) };
+  for (const row of node.children) for (const cell of row.children) reportCellInlines(cell, walk);
+  const aligned: Table = { ...node, align: columnAlignment(node) };
   const component: ComponentNode = { type: "folioComponent", name: dataTable.name, content: { fields: {}, body: [aligned] }, position: node.position };
   return component;
+}
+
+/** D105: the alignment of each column: its marker, or right for an unmarked column of numbers. A pipe table always has its header row. */
+function columnAlignment(node: Table): AlignType[] {
+  const [header, ...body] = node.children as [TableRow, ...TableRow[]];
+  return header.children.map((_, i) => node.align?.[i] ?? numberAlignment(body, i));
+}
+
+/** Right when every body cell of the column is a number, else no alignment. */
+function numberAlignment(body: readonly TableRow[], column: number): AlignType {
+  return body.length > 0 && body.every((row) => NUMBER.test(plainText(row.children[column]).trim())) ? "right" : null;
+}
+
+/** What an author calls an inline node a cell does not allow, or undefined when a cell allows it. */
+function disallowedWords(type: string): string | undefined {
+  return CELL_INLINES.has(type) ? undefined : (INLINE_WORDS[type] ?? type);
 }
 
 /** One problem per inline node in a cell that D105 does not allow, at its line. */
 function reportCellInlines(node: Nodes, walk: Walk): void {
   if (!("children" in node)) return;
   for (const child of node.children) {
-    const words = INLINE_WORDS[child.type] ?? (CELL_INLINES.has(child.type) || child.type === "html" ? undefined : child.type);
+    const words = disallowedWords(child.type);
     if (words !== undefined) walk.references.push({ file: walk.file, line: lineOf(child), reason: `data table: a cell holds ${words}; a cell holds plain text, bold, italic and :data[key] only` });
     else reportCellInlines(child, walk);
   }
