@@ -19,6 +19,8 @@ Markdown to designed documents and decks: a command-line pipeline and an agent s
 | `bunx playwright install --only-shell chromium` | One-time install of the Chrome build that the exact `playwright` version in `package.json` pins. Tests fail to launch Chrome without it. |
 
 - When a CRAP score is missing or `scripts/crap.ts` warns that lizard lost its place: lizard 1.24.1 hides a function when it reads `i < expr` as a generic, or meets a function type in a parameter list (`(box: () => Box) =>`), a template nested in a template, a backtick in a regex, a type-predicate return, or a generic signature. Rewrite that spot. Lizard also counts `??` as 2.
+- When you start a CRAP run and will keep editing: it tests the source in the folder while it runs, so run it from a `git archive` copy. Its full test log is `reports/crap/test-run.log`.
+- When a script must clean up on SIGTERM: use `Bun.spawn`, not `Bun.spawnSync`, which blocks signal handlers (see `run()` in `scripts/crap.ts`).
 - When you change the `playwright` version: keep it exact (no `^`), then rerun the install command.
 - `typescript` is the native Go `tsc`, pinned at `7.1.0-beta`: the owner asked for the 7.1 line (13 Nov 2026). When you bump it, stay on 7.1.
 - Tests run `folio build` as a subprocess on sources in `tests/fixtures/` and inspect only the outputs (T1). Do not assert on HTML, class names or internal modules. A test calls a module directly only when no allowed input reaches the behaviour through the command, and its header comment says why (see `tests/offline.test.ts`).
