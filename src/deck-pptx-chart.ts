@@ -92,7 +92,7 @@ export function chartTextMeasure(fonts: readonly EmbeddedFont[], theme: DeckThem
   return (text, sizePt) => {
     if (measure === undefined) {
       const file = fonts.find((font) => font.family === theme.bodyFont && font.slot === "regular");
-      measure = file === undefined ? (t, size) => [...t].length * FALLBACK_CHARACTER_WIDTH * size : textWidthMeasure(file.data);
+      measure = file === undefined ? (t, size) => [...t].length * FALLBACK_CHARACTER_WIDTH * size : textWidthMeasure(file);
     }
     return measure(text, sizePt);
   };

@@ -57,7 +57,7 @@ describe("a big number tile", () => {
     expect(nbsp!.label.text).toBe(NBSP_LABEL);
     // The label role's upright font file: what the prediction and the tile measure with.
     const fontFile = style.fonts.find((f) => f.family === style.roles.label.family && f.style === "normal")!;
-    const predict = async (text: string) => (await predictLines([{ slide: 1, region: "tile", paragraphs: [text], family: fontFile.family, fontFile: new Uint8Array(readFileSync(fontFile.path)), sizePt: nbsp!.label.sizePt, lineSpacingPt: nbsp!.label.lineSpacingPt, charSpacingPt: 0, widthPt: nbsp!.widthPt }]))[0]!.lines;
+    const predict = async (text: string) => (await predictLines([{ slide: 1, region: "tile", paragraphs: [text], family: fontFile.family, font: fontFile, sizePt: nbsp!.label.sizePt, lineSpacingPt: nbsp!.label.lineSpacingPt, charSpacingPt: 0, widthPt: nbsp!.widthPt }]))[0]!.lines;
     const lines = await predict(NBSP_LABEL);
     expect({ lines, short: await predict(SHORT_LABEL) }).toEqual({ lines: 3, short: 1 });
     // spcBef is written in hundredths of a point; allow that rounding.

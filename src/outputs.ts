@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
-import { checkPdf, type PowerPointOutput } from "./build-checks";
+import { checkPdf, type PowerPointOutput, type SourceText } from "./build-checks";
 import type { DocumentType } from "./document-types";
 import { FolioError } from "./errors";
 import { measureLayout } from "./fixed-pages";
@@ -45,15 +45,15 @@ export function outputPlace(source: string, sourcePath: string): OutputPlace {
  * build as they were. The output folder is replaced whole (replaceOutputFolder):
  * afterwards it holds only what this build wrote.
  * A deck also has its PowerPoint file (pptx), written beside the PDF.
- * Returns the PDF path in the output folder. file is the source path, for build check problems.
+ * Returns the PDF path in the output folder. source is the source path and text, for build check problems.
  */
-export async function writeOutputs(html: string, place: OutputPlace, type: DocumentType, style: Style, pptx: PowerPointOutput | undefined, file: string): Promise<string> {
+export async function writeOutputs(html: string, place: OutputPlace, type: DocumentType, style: Style, pptx: PowerPointOutput | undefined, source: SourceText): Promise<string> {
   const { dir: outputDir, name } = place;
   const stage = mkdtempSync(join(tmpdir(), "folio-build-"));
   try {
     const stagedPdf = join(stage, `${name}.pdf`);
     const shown = await printPdf(html, stagedPdf, type, style);
-    await checkPdf(new Uint8Array(readFileSync(stagedPdf)), type, style, await measureLayout(html, type, style, file), shown, pptx);
+    await checkPdf(new Uint8Array(readFileSync(stagedPdf)), type, style, await measureLayout(html, type, style, source.file), shown, source, pptx);
     const images = await writePageImages(stagedPdf, stage, name);
 
     const files: OutputFile[] = [{ name: `${name}.pdf`, from: stagedPdf }, ...images.map((image) => ({ name: basename(image), from: image }))];

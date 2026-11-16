@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import type { Root } from "mdast";
 import rehypeStringify from "rehype-stringify";
 import remarkRehype from "remark-rehype";
@@ -128,7 +127,7 @@ export function roleVariables(style: Style): string {
 export function fontFaces(style: Style): string {
   return style.fonts
     .map((font) => {
-      const data = readFileSync(font.path).toString("base64");
+      const data = Buffer.from(font.data.buffer, font.data.byteOffset, font.data.byteLength).toString("base64");
       const media = font.format === "opentype" ? "font/otf" : "font/ttf";
       return `@font-face { font-family: ${JSON.stringify(font.family)}; src: url(data:${media};base64,${data}) format("${font.format}"); font-weight: ${font.weight}; font-style: ${font.style}; }`;
     })

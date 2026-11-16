@@ -1,5 +1,6 @@
 import { parse, type Font, type Glyph } from "opentype.js";
 import { FolioError } from "./errors";
+import { tableTags } from "./font-file";
 
 // D42, T4: text fit from font metrics. The line count PowerPoint gives a text
 // box is predicted from the real font file, never from Chrome (D11). The text
@@ -28,7 +29,7 @@ export type TextBox = {
   paragraphs: readonly string[];
   family: string;
   /** The font file of the family, upright, at the weight of the box. */
-  fontFile: Uint8Array;
+  font: FontSource;
   sizePt: number;
   lineSpacingPt: number;
   /** Letter spacing after every character, in points: the role's tracking. */
@@ -70,6 +71,11 @@ class FontShaper {
       }
     }
     return out;
+  }
+
+  /** True when the font maps the character to a glyph other than .notdef (glyph 0). */
+  holds(character: string): boolean {
+    return this.font.charToGlyph(character).index !== 0;
   }
 
   /** The width of one line of text, in points: advances, pair kerning, and the letter spacing after every character. */
@@ -119,30 +125,58 @@ export function wrappedLineCount(text: string, fits: (line: string) => boolean):
   return text.split("\n").reduce((sum, segment) => sum + segmentLines(segment, fits), 0);
 }
 
-/** A font file as opentype.js reads it. Throws when opentype.js cannot read it. */
-export const readFont = (fontFile: Uint8Array): Font => parse(fontFile.buffer.slice(fontFile.byteOffset, fontFile.byteOffset + fontFile.byteLength) as ArrayBuffer);
+/** A style font file: its path, for errors, and the bytes the style read (src/font-file.ts). */
+export type FontSource = { readonly path: string; readonly data: Uint8Array };
+
+/**
+ * D127: each font file is parsed once per build. The style reads each file
+ * once and every step passes on the same bytes, so the parsed font is kept
+ * by those bytes.
+ */
+const parsed = new WeakMap<Uint8Array, FontShaper>();
+
+/** The tables opentype.js needs to measure text (opentype.js 2.0.0 parse). */
+const MEASURE_TABLES = ["cmap", "head", "hhea", "hmtx", "maxp"] as const;
+
+/**
+ * The font file as the prediction reads it, parsed on first use. Throws a
+ * FolioError that names the file and gives folio's reason when opentype.js
+ * cannot read it; the library's own message is not shown (D127).
+ */
+function shaperOf(file: FontSource): FontShaper {
+  const known = parsed.get(file.data);
+  if (known !== undefined) return known;
+  let shaper: FontShaper;
+  try {
+    shaper = new FontShaper(parse(file.data.buffer.slice(file.data.byteOffset, file.data.byteOffset + file.data.byteLength) as ArrayBuffer));
+  } catch {
+    const tags = tableTags(file.data);
+    const missing = MEASURE_TABLES.filter((tag) => !tags.includes(tag));
+    const reason = missing.length > 0 ? `it has no ${missing.map((tag) => `"${tag}"`).join(", ")} table` : "its tables are damaged";
+    throw new FolioError(`font file ${file.path} cannot be read to measure text: ${reason} (D31)`);
+  }
+  parsed.set(file.data, shaper);
+  return shaper;
+}
+
+/** Fails with folio's reason when the font file cannot be read to measure text (src/deck-pptx.ts checks each embedded font before writing). */
+export function checkMeasurable(file: FontSource): void {
+  shaperOf(file);
+}
+
+/** True when the font file has a glyph for the character (one code point). */
+export const holdsCharacter = (file: FontSource, character: string): boolean => shaperOf(file).holds(character);
 
 /** A measure of one line of text in a font file, in points, as the prediction measures it (#45: the native chart's label room). */
-export function textWidthMeasure(fontFile: Uint8Array): (text: string, sizePt: number) => number {
-  const shaper = new FontShaper(readFont(fontFile));
+export function textWidthMeasure(file: FontSource): (text: string, sizePt: number) => number {
+  const shaper = shaperOf(file);
   return (text, sizePt) => shaper.widthPt(text, sizePt, 0);
 }
 
 /** The line count each text box gets in PowerPoint, predicted from its font file. */
 export async function predictLines(boxes: readonly TextBox[]): Promise<TextBoxLines[]> {
-  const shapers = new Map<string, FontShaper>();
   return boxes.map((box) => {
-    let shaper = shapers.get(box.family);
-    if (shaper === undefined) {
-      const bytes = box.fontFile;
-      try {
-        shaper = new FontShaper(readFont(bytes));
-      } catch {
-        throw new FolioError(`slide ${box.slide}: region "${box.region}": its line count cannot be measured with the font file of "${box.family}"`);
-      }
-      shapers.set(box.family, shaper);
-    }
-    const width = shaper;
+    const width = shaperOf(box.font);
     const fits = (line: string) => width.widthPt(line, box.sizePt, box.charSpacingPt) <= box.widthPt;
     const lines = box.paragraphs.reduce((sum, paragraph) => sum + wrappedLineCount(paragraph, fits), 0);
     return { slide: box.slide, region: box.region, lines };

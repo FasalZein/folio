@@ -1,9 +1,8 @@
 import type { Deck, FilledRegion, Slide } from "./deck";
-import { readFileSync } from "node:fs";
 import type { DeckTheme, DeckWriter, EmbeddedFont, LayoutSpec, TextPlaceholder } from "./deck-writer";
 import { embeddingForbidden } from "./font-file";
 import { createPptxTsWriter } from "./pptx-ts-writer";
-import { predictLines, readFont, type TextBox, type TextBoxLines } from "./text-fit";
+import { checkMeasurable, predictLines, type TextBox, type TextBoxLines } from "./text-fit";
 import { toEot } from "./eot";
 import { regionsOf, STAGE, type RegionName, type SlideLayoutName } from "./slide-layouts";
 import { bodySizePt, lengthPt, type Style } from "./style";
@@ -81,25 +80,24 @@ function embeddedFont(file: Style["fonts"][number]): EmbeddedFont {
   if (forbidden !== undefined) {
     throw new PowerPointError(`font file ${file.path} may not be embedded in the PowerPoint file: its embedding flag (OS/2 fsType 0x${file.fsType.toString(16).padStart(4, "0")}) says ${forbidden} (D31)`);
   }
-  const data = new Uint8Array(readFileSync(file.path));
-  checkReadable(file.path, data);
-  return { family: file.family, slot: file.style === "italic" ? "italic" : "regular", data };
+  checkReadable(file);
+  return { family: file.family, slot: file.style === "italic" ? "italic" : "regular", path: file.path, data: file.data };
 }
 
 /**
- * #80: the style check reads only the tables it needs; the EOT wrap and
- * opentype.js (the line count prediction, the chart label room) read more.
+ * #80: the style check reads only the tables it needs; the EOT wrap and the
+ * text measure (the line count prediction, the chart label room) read more.
  * A font file either cannot read fails here, named, before the writer uses it.
+ * Both reasons are folio's own (D127): the EOT wrap's errors are written in
+ * src/eot.ts, and the text measure gives its own reason (src/text-fit.ts).
  */
-function checkReadable(path: string, data: Uint8Array): void {
-  const readers = [["the EOT wrap", toEot], ["opentype.js", readFont]] as const;
-  for (const [reader, read] of readers) {
-    try {
-      read(data);
-    } catch (error) {
-      throw new PowerPointError(`font file ${path} cannot be embedded in the PowerPoint file: ${reader} cannot read it: ${error instanceof Error ? error.message : String(error)}`);
-    }
+function checkReadable(file: Style["fonts"][number]): void {
+  try {
+    toEot(file.data);
+  } catch (error) {
+    throw new PowerPointError(`font file ${file.path} cannot be embedded in the PowerPoint file: the EOT wrap cannot read it: ${(error as Error).message}`);
   }
+  checkMeasurable(file);
 }
 
 
@@ -145,7 +143,7 @@ function slideContent(slide: Slide, style: Style, theme: DeckTheme, measure: Mea
  * not compared until it is written natively.
  */
 function textBoxes(deck: Deck, layouts: ReadonlyMap<string, { placeholders: readonly (TextPlaceholder & { family: string })[] }>, fonts: readonly EmbeddedFont[]): TextBox[] {
-  const fontFile = (family: string) => fonts.find((font) => font.family === family && font.slot === "regular")?.data;
+  const fontFile = (family: string) => fonts.find((font) => font.family === family && font.slot === "regular");
   return deck.slides.flatMap((slide) =>
     (slide.regions as FilledRegion<SlideLayoutName>[]).flatMap((region) => {
       if (!region.body.every((block) => block.type === "paragraph")) return [];
@@ -154,10 +152,10 @@ function textBoxes(deck: Deck, layouts: ReadonlyMap<string, { placeholders: read
       const placeholder = layouts.get(slide.layout)?.placeholders.find((p) => p.name === region.name);
       if (paragraphs.length === 0 || placeholder === undefined) return [];
       const family = placeholder.family;
-      const data = fontFile(family);
-      if (data === undefined) return [];
+      const font = fontFile(family);
+      if (font === undefined) return [];
       const { sizePt, lineSpacingPt, charSpacingPt } = placeholder;
-      return [{ slide: slide.number, region: region.name, paragraphs, family, fontFile: data, sizePt, lineSpacingPt, charSpacingPt, widthPt: placeholder.box.w * POINTS_PER_INCH }];
+      return [{ slide: slide.number, region: region.name, paragraphs, family, font, sizePt, lineSpacingPt, charSpacingPt, widthPt: placeholder.box.w * POINTS_PER_INCH }];
     }),
   );
 }
