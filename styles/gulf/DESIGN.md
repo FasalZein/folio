@@ -26,6 +26,7 @@ Direction: calm and exact. One deep teal card per page on grey paper, white card
 - Diagram / line weight -> 2 px (round 2)
 - Chart / bar chart -> one bar per category, one highlight (round 2)
 - Chart / takeaway place -> the takeaway is the chart title (round 2)
+- Chart / negative bars -> same tint, muted zero line, value past each bar end (#84 round, 16 Nov 2026)
 - Chart / colour of the other marks -> the tint role (round 2)
 - Chart / ranked bar list -> pill track (round 2)
 - Diagram / timeline -> pill bars in one card (round 2)
@@ -104,6 +105,13 @@ These rules apply to every diagram that folio draws (D66), grid diagrams and flo
   - Category names sit on the category axis (`body` role). The axis line is `muted` at `line-weight`.
   - No grid lines, no value axis, no legend box, no chart title inside the chart object.
   - A unit line sits above the plot (`body`, `muted`): "Minutes saved, 2025 to 2026".
+- **Negative values in a bar chart (D101).** Owner choice in the #84 round on 16 Nov 2026: variant A, zero line muted grey 2 px, labels as shown. Prototype: `~/.pi/artifacts/design/folio-84-negative-bars/round1/index.html`; images in `round1/shots/` (`s-a.png` slide, `p-a.png` A4 page).
+  - A negative bar runs from zero to the left. It takes the same colours as a positive bar: `tile`, or `panel` when it is the highlight. The sign shows by the bar's direction and the minus in its value; no colour means "below zero".
+  - The zero line is the category axis line, `muted` at `line-weight`, where the value axis crosses 0. It runs the full plot height. With no negative value it is the left edge of the plot, as before.
+  - Category names stay in one column at the left edge of the plot (PowerPoint: category axis labels at "low"), never beside the zero line, so no name sits on a negative bar.
+  - Each value sits outside the end of its own bar, one label gap away: right of a positive bar, left of a negative bar (PowerPoint: "outside end"). A zero value has no bar; its label sits just right of the zero line.
+  - The value prints as written, with its minus ("-1.0%", D82). The ranking stays largest first, so negative bars come last.
+  - The value axis minimum and maximum come from the data at build time, with room for the outside labels at both ends. Edit Data keeps working: the bars, labels and zero line follow edited values; a value edited past the built range is cut off, as for the maximum today.
 - **Takeaway.** The takeaway is the title of the chart block (`title` role, grey part allowed). Every chart has one (D69).
 - **Highlight and total.** These are tiles beside the chart, not parts of the chart object. The highlight is a tint tile ("Saved at North Bay, 21 min"). The total is a white tile ("Network median, 19 min").
 - **Series labels.** When a chart has more than one series, each series is named in place on its first mark, never in a legend box.

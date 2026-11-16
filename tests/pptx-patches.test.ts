@@ -28,6 +28,7 @@ const spec: BarChartSpec = {
   boldValues: false,
   gapWidthPct: 50,
   plot: { x: 0.2, w: 0.7 },
+  valueMin: undefined,
   valueMax: undefined,
 };
 

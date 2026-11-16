@@ -90,11 +90,14 @@ export type BarChartSpec = {
   readonly gapWidthPct: number;
   /**
    * The plot area inside the chart box, as shares of the box's width (the
-   * category names sit left of it), and the value axis maximum, which leaves
-   * room right of the longest bar for its label. Without them PowerPoint picks
-   * both and can draw the top label over its bar. No maximum when no value is above zero.
+   * category names sit left of it), and the value axis range, which leaves
+   * room right of the longest bar and (D101) left of the smallest negative
+   * bar for their labels. Without them PowerPoint picks both and can draw the
+   * top label over its bar. No minimum when no value is below zero (PowerPoint
+   * starts at 0); neither when every value is 0.
    */
   readonly plot: { readonly x: number; readonly w: number };
+  readonly valueMin: number | undefined;
   readonly valueMax: number | undefined;
 };
 

@@ -185,8 +185,11 @@ function barChartOptions(c: BarChartSpec) {
     catAxisOrientation: "maxMin" as const,
     catAxisLabelColor: text.color, catAxisLabelFontFace: text.fontFace, catAxisLabelFontSize: text.fontSize,
     catAxisLineColor: c.colours.axis, catAxisLineSize: c.axisLinePt, catAxisMajorTickMark: "none" as const,
+    // D101: the names stay in one column left of the plot, also when the axis line (the zero line) crosses the value axis at 0 inside it.
+    catAxisLabelPos: "low" as const,
     catGridLine: { style: "none" as const },
     layout: { x: c.plot.x, y: 0, w: c.plot.w, h: 1 },
+    ...(c.valueMin === undefined ? {} : { valAxisMinVal: c.valueMin }),
     ...(c.valueMax === undefined ? {} : { valAxisMaxVal: c.valueMax }),
     valAxisHidden: true, valGridLine: { style: "none" as const },
     valAxisLabelColor: text.color, valAxisLabelFontFace: text.fontFace, valAxisLabelFontSize: text.fontSize, valAxisLineColor: c.colours.axis,
