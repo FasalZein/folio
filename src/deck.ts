@@ -8,6 +8,7 @@ import { rejectCovers } from "./components/cover";
 import { contents } from "./components/contents";
 import { findRawHtml } from "./raw-html";
 import { findAddressProblems } from "./source-addresses";
+import { speakerNotesText } from "./speaker-notes";
 import { isSlideLayoutName, regionsOf, SLIDE_LAYOUT_NAMES, type RegionName, type SlideLayoutName } from "./slide-layouts";
 import type { TypeRoleName } from "./roles";
 import { barChart } from "./components/bar-chart";
@@ -21,7 +22,7 @@ import { label } from "./components/label";
 //   :::title                    a region of the slide's layout, as a named block
 //   Harbour Lantern Review
 //   :::
-//   :::notes                    speaker notes: written only to the PowerPoint file's notes (#66)
+//   :::notes                    speaker notes: written only to the PowerPoint file's notes, as plain text (#66)
 //   Welcome the board.
 //   :::
 //
@@ -56,7 +57,7 @@ type SlideOf<L extends SlideLayoutName> = {
   line: number;
   /** The filled regions, in the layout's reading order. Every required region is here. */
   regions: FilledRegion<L>[];
-  /** D11: the speaker notes as written, for the PowerPoint renderer. No PDF or HTML output shows them. */
+  /** D11: the speaker notes as plain text, data references filled (#66), for the PowerPoint renderer. No PDF or HTML output shows them. */
   notes: string | undefined;
 };
 
@@ -184,10 +185,12 @@ function readNotes(node: ContainerDirective, slide: Draft, read: DeckRead): void
   if (slide.hasNotes) reportOnSlide(slide, lineOf(node), `a second :::${NOTES} block: a slide has one`);
   checkNoAttributes(node, `:::${NOTES}`, (reason) => reportOnSlide(slide, lineOf(node), reason));
   // #57: the parser takes every later line, the next slide included, into an open notes block.
-  if (isOpenOnDeck(node, markdown)) reportOnSlide(slide, lineOf(node), `the :::${NOTES} block is not closed: a notes block ends with its own ${closingFence(node, markdown)} line`);
-  else reportBlockEnd(node, `the :::${NOTES} block`, slide, read);
   slide.hasNotes = true;
-  slide.notes = notesText(node, markdown);
+  if (isOpenOnDeck(node, markdown)) reportOnSlide(slide, lineOf(node), `the :::${NOTES} block is not closed: a notes block ends with its own ${closingFence(node, markdown)} line`);
+  // A notes block that ended in the wrong place has that one reason; its text is not read.
+  else if (!reportBlockEnd(node, `the :::${NOTES} block`, slide, read)) {
+    slide.notes = speakerNotesText(node.children, markdown, read.file, read.data, read.components.references);
+  }
 }
 
 /** A block on a slide whose layout is known: it must be one of the layout's regions. */
@@ -375,12 +378,4 @@ function checkNoAttributes(node: ContainerDirective, what: string, report: (reas
   if (first?.type === "paragraph" && first.data?.directiveLabel === true) report(`${what} takes no [label]`);
   const names = Object.keys(node.attributes ?? {});
   if (names.length > 0) report(`${what} takes no attributes (found: ${names.join(", ")})`);
-}
-
-/** The speaker notes as the author wrote them, between the block's fences. */
-function notesText(node: ContainerDirective, markdown: string): string | undefined {
-  const first = node.children[0];
-  const last = node.children.at(-1);
-  const text = markdown.slice(first?.position?.start.offset ?? 0, last?.position?.end.offset ?? 0).trim();
-  return text === "" ? undefined : text;
 }

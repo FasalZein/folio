@@ -72,6 +72,16 @@ function notesOf(name: string): string[] {
   return lines.flatMap((line, i) => (line === ":::notes" ? [lines[i + 1] ?? ""] : []));
 }
 
+/** The speaker notes text of slide n of a .pptx, one line per paragraph, or "" when the slide has no notes slide. */
+function pptxNotes(path: string, n: number): string {
+  const pptx = unzipSync(new Uint8Array(readFileSync(path)));
+  const rels = strFromU8(pptx[`ppt/slides/_rels/slide${n}.xml.rels`]!);
+  const target = /Target="\.\.\/notesSlides\/([^"]+)"/.exec(rels)?.[1];
+  if (target === undefined) return "";
+  const xml = strFromU8(pptx[`ppt/notesSlides/${target}`]!);
+  return [...xml.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)].map(([, p]) => [...p!.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(([, text]) => text).join("")).join("\n");
+}
+
 /** The width and height of a PNG file, from its IHDR chunk. */
 function pngSize(path: string): { width: number; height: number } {
   const bytes = readFileSync(path);
@@ -228,14 +238,7 @@ describe("deck", () => {
       const run = folio("build", fixtureSource("three-slides"));
       expectOnlyPlainTextNotices(run.stderr);
       expect(run.exitCode).toBe(0);
-      const pptx = unzipSync(new Uint8Array(readFileSync(join(workDir, "three-slides", "three-slides", "three-slides.pptx"))));
-      /** The text of the notes slide that slide n links to, or "" when it links to none. */
-      const notesText = (n: number): string => {
-        const rels = strFromU8(pptx[`ppt/slides/_rels/slide${n}.xml.rels`]!);
-        const target = /Target="\.\.\/notesSlides\/([^"]+)"/.exec(rels)?.[1];
-        if (target === undefined) return "";
-        return [...strFromU8(pptx[`ppt/notesSlides/${target}`]!).matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(([, text]) => text).join("\n");
-      };
+      const notesText = (n: number) => pptxNotes(join(workDir, "three-slides", "three-slides", "three-slides.pptx"), n);
       const [first = "", third = ""] = notesOf("three-slides");
       expect(notesText(1)).toContain(first);
       expect(notesText(2)).not.toContain(first);
@@ -244,6 +247,36 @@ describe("deck", () => {
     },
     BUILD_TIMEOUT_MS,
   );
+
+  /** The notes-data fixture with its data file, built; the speaker notes of its one slide. */
+  function notesDataNotes(): string {
+    const source = fixtureSource("notes-data");
+    copyFileSync(join(fixtures, "notes-data.yaml"), join(workDir, "notes-data", "notes-data.yaml"));
+    const run = folio("build", source);
+    expect(run.stderr).toBe("");
+    expect(run.exitCode).toBe(0);
+    return pptxNotes(join(workDir, "notes-data", "notes-data", "notes-data.pptx"), 1);
+  }
+
+  // D20: a data reference in speaker notes takes its value, as on a slide.
+  test("a :data[key] in a notes block is the key's value in the .pptx speaker notes", () => {
+    const notes = notesDataNotes();
+    expect(notes).toContain("The keeper lit the lamp on 214 nights.");
+    expect(notes).not.toContain(":data[");
+  }, BUILD_TIMEOUT_MS);
+
+  test("speaker notes are plain text: emphasis, code and :mark[...] give their words, each paragraph its own line", () => {
+    expect(notesDataNotes()).toContain("The keeper lit the lamp on 214 nights.\nThat is up from last season: a record for the north lantern.");
+  }, BUILD_TIMEOUT_MS);
+
+  test("a :data[key] in a notes block that the data file lacks fails the build with the file and the line; nothing is written", () => {
+    const source = fixtureSource("notes-missing-key");
+    copyFileSync(join(fixtures, "notes-data.yaml"), join(workDir, "notes-missing-key", "notes-data.yaml"));
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toStartWith(`folio: ${source}:${lineOf("notes-missing-key", ":data[season.days]")}: data key "season.days"`);
+    expect(existsSync(join(workDir, "notes-missing-key", "notes-missing-key"))).toBe(false);
+  });
 
   test(
     "#74: a slide with two diagrams builds a .pptx with no pptx-ts warning on stderr, two distinct group names and no shape name used twice",

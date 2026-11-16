@@ -22,7 +22,7 @@ Run `folio describe` and read its slide layout lines. Choose for each point the 
 
 - The first slide takes the `cover` layout: the document title, and a subtitle that states the leading point. The subtitle carries the leading point, so it takes no slide of its own.
 - On a `chart` slide (D81), the tiles under the takeaway fill the left column: write `highlight: <category>` with the category that the takeaway names. When the document has one figure for all categories (a total, an average or a median), write `total: <figure>` and `total-label: <what it measures>`.
-- The cover block becomes the `cover` slide and a `tile-grid` slide whose `stat-row` takes the cover's items as written. Its title says what the numbers show together.
+- The cover block becomes the `cover` slide and a `tile-grid` slide whose `stat-row` takes the cover's items as written. Its title says what the numbers show together. The cover's label, if any, becomes a `:label[...]` line above the cover slide title. A section that repeats the cover's numbers goes into the speaker notes of the tile slide.
 - For next steps, the first step is the `statement` and the later steps go in its body region.
 - A decision tree, a ranked bar list or nested arcs goes in the `statement` region of the `statement` layout; folio places a decision tree as Pele does (D90).
 
