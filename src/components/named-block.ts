@@ -16,6 +16,7 @@ import { fencedComponent } from "./fenced-block";
 import { componentOfForm, namesOfForm } from "./index";
 import { rejectCovers } from "./cover";
 import { barChart } from "./bar-chart";
+import { callout } from "./callout";
 import { label } from "./label";
 import { mark } from "./mark";
 
@@ -253,6 +254,11 @@ function replaceNamedBlock(node: ContainerDirective, walk: Walk): RootContent {
     return node;
   }
   const body: MarkdownBody = hasLabel ? rest : node.children;
+  // D102: an empty callout prints nothing on a page but its type word in the PowerPoint copy; it fails here, at its line.
+  if (definition === callout && body.length === 0) {
+    problems.push({ ...at, component: node.name, reason: "the body is empty (write the note or warning between the opening and closing ::: lines)" });
+    return node;
+  }
   const component: ComponentNode = { type: "folioComponent", name: node.name, content: { fields: checked.values, body }, position: node.position };
   return component;
 }

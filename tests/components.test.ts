@@ -133,6 +133,18 @@ describe("callout named block", () => {
     expect(existsSync(join(workDir, "wrong-value"))).toBe(false);
   });
 
+  // D102: an empty callout prints nothing, so it is a source error at its line.
+  test("a callout with an empty body fails with the file, the line and its own reason", () => {
+    const source = fixtureSource("empty-callout");
+    const line = lineOf("empty-callout", ":::callout");
+
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toBe(`folio: ${source}:${line}: component "callout": the body is empty (write the note or warning between the opening and closing ::: lines)\n`);
+    expect(existsSync(join(workDir, "empty-callout"))).toBe(false);
+  });
+
   // Two colons at the start of a line make a one-line block, not a named
   // block: without this check the callout prints as plain text.
   test("a callout opened with two colons fails with the file, the line and the three-colon form", () => {
