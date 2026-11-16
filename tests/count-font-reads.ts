@@ -33,7 +33,11 @@ fs.promises.readFile = (path: unknown, ...rest: unknown[]) => {
 plugin({
   name: "count opentype.js parses",
   setup(build) {
-    build.onLoad({ filter: /opentype\.js[\\/]dist[\\/]opentype\.mjs$/ }, async ({ path }) => {
+    // Bun resolves the import to the UMD build (dist/opentype.js), whose named exports it finds only
+    // through its CommonJS check; returned contents lose that check. Serve the ES module build of the
+    // same version instead, which declares its exports.
+    build.onLoad({ filter: /opentype\.js[\\/]dist[\\/]opentype\.m?js$/ }, async ({ path: file }) => {
+      const path = file.replace(/\.js$/, ".mjs");
       const source = await Bun.file(path).text();
       if (!source.includes(PARSE_START)) throw new Error(`count-font-reads: ${path} has no "${PARSE_START}"; update the preload for this opentype.js`);
       return { contents: source.replace(PARSE_START, () => PARSE_START + " globalThis.folioFontParses.push(buffer.byteLength);"), loader: "js" };
