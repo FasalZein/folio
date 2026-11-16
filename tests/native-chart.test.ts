@@ -21,7 +21,7 @@ let workDir: string;
 const built: Record<string, Built> = {};
 
 /** The decks under test: the worst-case chart slide (a grouped value, names outside ASCII) and one with mixed number forms and a symbol unit. */
-const DECKS = { worst: "slide-layouts/worst-case-chart.md", formats: "bar-chart/chart-slide-formats.md", grouped: "bar-chart/chart-slide-grouped-zero.md" } as const;
+const DECKS = { worst: "slide-layouts/worst-case-chart.md", formats: "bar-chart/chart-slide-formats.md", grouped: "bar-chart/chart-slide-grouped-zero.md", negative: "bar-chart/chart-slide-negative.md" } as const;
 
 beforeAll(() => {
   workDir = mkdtempSync(join(tmpdir(), "folio-native-chart-"));
@@ -104,6 +104,12 @@ const SOURCES = {
     rows: [["Harbour", 14900], ["Riverside", 1], ["Old Town", 0]],
     name: "Visits added, 2026",
     labels: ["14,900 visits", "1 visits", "0,000 visits"],
+  },
+  // D101: mixed signs, Eurostat tec00115 (real GDP growth 2023); the label is not native yet.
+  negative: {
+    takeaway: "Germany shrank in 2023 while Spain grew 2.4%",
+    rows: [["Spain", 2.4], ["France", 1.6], ["Poland", 0.2], ["Czechia", 0], ["Sweden", -0.2], ["Germany", -1], ["Estonia", -2.9], ["Ireland", -3.3]],
+    name: "Real GDP growth, 2023 (Eurostat)",
   },
 } as const;
 
@@ -196,6 +202,28 @@ describe("native bar chart on the chart slide (#45)", () => {
       expect((1 - largest / max) * plotPt).toBeGreaterThan(longest);
     });
   }
+
+  test("D101: with negative values the axis range comes from the data with room for the outside labels at both ends; the names sit at \"low\", the values \"outside end\", and the category axis (the zero line) crosses the value axis at 0", () => {
+    const deck = built.negative!;
+    const xml = text(deck.parts, chartPart(deck));
+    const valAx = xml.match(/<c:valAx>[\s\S]*?<\/c:valAx>/)![0];
+    const catAx = xml.match(/<c:catAx>[\s\S]*?<\/c:catAx>/)![0];
+    const min = Number(valAx.match(/<c:min val="([^"]+)"\/>/)?.[1]);
+    const max = Number(valAx.match(/<c:max val="([^"]+)"\/>/)?.[1]);
+    const plotShare = Number(xml.match(/<c:plotArea><c:layout><c:manualLayout>[\s\S]*?<c:w val="([^"]+)" ?\/>/)?.[1]);
+    const frame = text(deck.parts, "ppt/slides/slide1.xml").match(/<p:graphicFrame>[\s\S]*?<a:ext cx="(\d+)"/)![1]!;
+    const perPt = (max - min) / ((Number(frame) / EMU_PER_PT) * plotShare);
+    const width = (label: string) => ([...label].reduce((sum, ch) => sum + (bodyFont.charToGlyph(ch).advanceWidth ?? 0), 0) * LABEL_SIZE_PT) / bodyFont.unitsPerEm;
+    // The longest label on each side, as the HTML prints it, at the regular weight: "-3.3%" left of Ireland's bar, "2.4%" right of Spain's.
+    expect((-3.3 - min) / perPt).toBeGreaterThan(width("-3.3%"));
+    expect((max - 2.4) / perPt).toBeGreaterThan(width("2.4%"));
+    expect(catAx).toContain('<c:tickLblPos val="low"/>');
+    expect(catAx).toMatch(/<c:crosses val="autoZero"\/>|<c:crossesAt val="0"\/>/);
+    expect(xml.match(/<c:ser>[\s\S]*?<\/c:ser>/)![0].match(/<c:dLbls>[\s\S]*?<\/c:dLbls>/)![0]).toContain('<c:dLblPos val="outEnd"/>');
+    // Edit Data: no value is fixed past the workbook; the workbook holds the source values with their sign (checked above).
+    expect(min).toBeLessThan(-3.3);
+    expect(max).toBeGreaterThan(2.4);
+  });
 
   test("D82: a grouped value with a leading zero (\"0,000\") prints as written in its value label", () => {
     const ser = text(built.grouped!.parts, chartPart(built.grouped!)).match(/<c:ser>[\s\S]*?<\/c:ser>/)![0];

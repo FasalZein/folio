@@ -106,23 +106,35 @@ const MAX_NAMES_SHARE = 0.45;
 
 
 
+/** The plot never shrinks the bars' share of it below this, however long the labels are. */
+const MIN_BARS_SHARE = 0.1;
+
 /**
- * The plot area and the value axis maximum, as the HTML chart lays them out
+ * The plot area and the value axis range, as the HTML chart lays them out
  * (src/chart.ts): the names column as wide as the longest name, and the
- * largest bar ending where its label (the longest label, to be safe) still fits.
+ * largest bar ending where its label (the longest label of a bar that is not
+ * negative, to be safe) still fits. D101: with a negative value the axis
+ * minimum leaves room left of the smallest bar for the longest negative label,
+ * and the category axis (the zero line) crosses the value axis at 0.
  */
-function plotLayout(parts: BarChartParts, box: Box, sizePt: number, measure: Measure): Pick<BarChartSpec, "plot" | "valueMax"> {
+function plotLayout(parts: BarChartParts, box: Box, sizePt: number, measure: Measure): Pick<BarChartSpec, "plot" | "valueMin" | "valueMax"> {
   const series = parts.series[0]!;
   const boxPt = box.w * POINTS_PER_INCH;
   const gap = LABEL_GAP_EM * sizePt;
   const names = Math.min(MAX_NAMES_SHARE * boxPt, Math.max(...parts.categories.map((name) => measure(name, sizePt))) + gap);
   const plotPt = boxPt - names;
-  const label = Math.max(...series.values.map((v) => measure(withUnit(v.written, series.unit), sizePt))) * BOLD_ALLOWANCE + gap;
-  const largest = Math.max(...series.values.map((v) => v.value));
-  return {
-    plot: { x: names / boxPt, w: plotPt / boxPt },
-    valueMax: largest > 0 ? largest / Math.max(0.1, 1 - label / plotPt) : undefined,
+  const labelRoom = (negative: boolean) => {
+    const widths = series.values.filter((v) => (v.value < 0) === negative).map((v) => measure(withUnit(v.written, series.unit), sizePt));
+    return widths.length === 0 ? 0 : Math.max(...widths) * BOLD_ALLOWANCE + gap;
   };
+  const largest = Math.max(0, ...series.values.map((v) => v.value));
+  const smallest = Math.min(0, ...series.values.map((v) => v.value));
+  const plot = { x: names / boxPt, w: plotPt / boxPt };
+  if (largest === smallest) return { plot, valueMin: undefined, valueMax: undefined };
+  const left = labelRoom(true);
+  const right = labelRoom(false);
+  const perPt = (largest - smallest) / Math.max(MIN_BARS_SHARE * plotPt, plotPt - left - right);
+  return { plot, valueMin: smallest < 0 ? smallest - left * perPt : undefined, valueMax: largest + right * perPt };
 }
 
 function barChartSpec(parts: BarChartParts, box: Box, style: Style, theme: DeckTheme, measure: Measure): BarChartSpec {

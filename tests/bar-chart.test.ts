@@ -287,4 +287,19 @@ describe("bar chart", () => {
   // T5: the Gulf drawing on an A4 page, with the approved slide's text (bars written out of rank order), and the worst case.
   test("the bar chart on an A4 page in Gulf equals its stored reference image", () => expectReferenceImages("bar-chart/page", "bar-chart-page-gulf"), BUILD_TIMEOUT_MS);
   test("the worst-case bar chart in Gulf equals its stored reference images", () => expectReferenceImages("bar-chart/worst-case", "bar-chart-worst-case-gulf"), BUILD_TIMEOUT_MS);
+  // T5, D101: mixed signs (Eurostat tec00115) on an A4 page: negative bars left of the zero line, each value outside its own bar end, names in one column.
+  test("D101: a bar chart with negative values on an A4 page in Gulf equals its stored reference image", () => expectReferenceImages("bar-chart/negative", "bar-chart-negative-gulf"), BUILD_TIMEOUT_MS);
+
+  test(
+    "D101, D82: negative values rank last and print as written, with their minus",
+    async () => {
+      const run = folio("build", fixtureSource("negative"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const text = await pdfText(join(workDir, "negative", "negative.pdf"));
+      expect(text).toContain("Spain France Poland Czechia Sweden Germany Estonia Ireland");
+      for (const words of ["2.4%", "0.0%", "-0.2%", "-3.3%", "Germany, 2023 -1.0%", "EU average, 2023 0.4%"]) expect(text).toContain(words);
+    },
+    BUILD_TIMEOUT_MS,
+  );
 });

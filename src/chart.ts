@@ -184,43 +184,87 @@ function rowHeight(chart: BarChart): number {
   return Math.max(ROW_HEIGHT * chart.series.length, lines * NAME_LINE_HEIGHT + 2 * LABEL_GAP);
 }
 
+/** The widest estimated value label among the bars on one side of zero (negative or not), or 0 when that side has none. */
+function widestLabel(chart: BarChart, negative: boolean): number {
+  const widths = chart.series.flatMap((series) => series.values.flatMap((value, i) => ((value.value < 0) === negative ? [textWidth(barLabel(chart, series, i))] : [])));
+  return Math.max(0, ...widths);
+}
+
+/**
+ * The value axis range and the grid's side margins. The largest bar reaches
+ * the end of the plot, as on the approved slide: ECharts would round the axis
+ * up to a nice number. D101: with a negative value the axis starts below the
+ * smallest one, by the room its value label needs left of the bar end; the
+ * labels of the other bars sit in the right margin, as before.
+ */
+function valueRange(chart: BarChart, width: number): { left: number; right: number; axis: { min?: number; max?: number } } {
+  const values = chart.series.flatMap((series) => series.values.map((value) => value.value));
+  const largest = Math.max(...values);
+  const smallest = Math.min(...values);
+  const left = PLOT_PADDING + LABEL_GAP + Math.min(NAME_WIDTH, Math.max(...chart.categories.map(textWidth)));
+  const right = PLOT_PADDING + LABEL_GAP + widestLabel(chart, false);
+  const max = largest > 0 ? { max: largest } : smallest < 0 ? { max: 0 } : {};
+  if (smallest >= 0) return { left, right, axis: max };
+  const room = widestLabel(chart, true) + LABEL_GAP;
+  const perValue = (Math.max(0, largest) - smallest) / Math.max(1, width - left - right - room);
+  return { left, right, axis: { ...max, min: smallest - room * perValue } };
+}
+
+/** The category axis: names in one column at the left edge of the plot (D101: never beside a zero line inside it). */
+function categoryAxis(chart: BarChart, crossesBelowZero: boolean) {
+  return {
+    type: "category",
+    inverse: true,
+    data: [...chart.categories],
+    axisTick: { show: false },
+    // The axis line is muted at the line weight (CSS: .bar-chart-plot path stroke width). Below zero it is drawn by the zero line axis instead.
+    axisLine: crossesBelowZero ? { show: false, onZero: false } : { lineStyle: { color: role("muted") } },
+    axisLabel: { color: role("ink"), fontSize: LAYOUT_TEXT_SIZE, margin: LABEL_GAP, width: NAME_WIDTH, overflow: "break", lineHeight: NAME_LINE_HEIGHT },
+    splitLine: { show: false },
+  };
+}
+
+/** D101: the zero line, a second category axis with no names whose line sits where the value axis crosses 0, the full plot height. */
+const zeroLineAxis = (chart: BarChart) => ({
+  type: "category",
+  inverse: true,
+  data: [...chart.categories],
+  axisTick: { show: false },
+  axisLabel: { show: false },
+  axisLine: { onZero: true, lineStyle: { color: role("muted") } },
+  splitLine: { show: false },
+});
+
 /** The ECharts option of the Gulf drawing: horizontal bars, ranked top to bottom, values outside the bar ends. */
-function chartOption(chart: BarChart, bar: number): echarts.EChartsCoreOption {
-  // The largest bar reaches the end of the plot, as on the approved slide: ECharts would round the axis up to a nice number.
-  const largest = Math.max(...chart.series.flatMap((series) => series.values.map((value) => value.value)));
+function chartOption(chart: BarChart, size: PlotSize): echarts.EChartsCoreOption {
+  const range = valueRange(chart, size.width);
+  const crossesBelowZero = range.axis.min !== undefined;
   return {
     animation: false,
     // The grid leaves room for the names at the left and the value labels at the right (by the estimate, as ECharts' own containLabel does, which misses labels outside the bars).
     grid: {
-      left: PLOT_PADDING + LABEL_GAP + Math.min(NAME_WIDTH, Math.max(...chart.categories.map(textWidth))),
-      right: PLOT_PADDING + LABEL_GAP + Math.max(...chart.series.flatMap((series) => series.values.map((_, i) => textWidth(barLabel(chart, series, i))))),
+      left: range.left,
+      right: range.right,
       top: PLOT_PADDING,
       bottom: PLOT_PADDING,
       // ECharts 6 grows the grid's outer bounds around the axis labels by default; these margins already hold them.
       outerBoundsMode: "none",
     },
     // D68: no value axis, no grid lines, no legend box.
-    xAxis: { type: "value", show: false, splitLine: { show: false }, ...(largest > 0 ? { max: largest } : {}) },
-    yAxis: {
-      type: "category",
-      inverse: true,
-      data: [...chart.categories],
-      axisTick: { show: false },
-      // The axis line is muted at the line weight (CSS: .bar-chart-plot path stroke width).
-      axisLine: { lineStyle: { color: role("muted") } },
-      axisLabel: { color: role("ink"), fontSize: LAYOUT_TEXT_SIZE, margin: LABEL_GAP, width: NAME_WIDTH, overflow: "break", lineHeight: NAME_LINE_HEIGHT },
-      splitLine: { show: false },
-    },
+    xAxis: { type: "value", show: false, splitLine: { show: false }, ...range.axis },
+    yAxis: crossesBelowZero ? [categoryAxis(chart, true), zeroLineAxis(chart)] : categoryAxis(chart, false),
     legend: { show: false },
     series: chart.series.map((series) => ({
       type: "bar",
       name: series.name,
-      barWidth: bar,
+      barWidth: size.bar,
       // Square bar ends (DESIGN: a native PowerPoint chart cannot round them).
       data: series.values.map((value, i) => ({
         value: value.value,
         // The highlighted category's bar takes the panel colour; the others the tile colour (D74).
         itemStyle: { color: role(chart.categories[i] === chart.highlight ? "panel" : "tile") },
+        // D101: a negative bar's value sits left of its bar end.
+        ...(value.value < 0 ? { label: { position: "left" } } : {}),
       })),
       label: {
         show: true,
@@ -228,6 +272,8 @@ function chartOption(chart: BarChart, bar: number): echarts.EChartsCoreOption {
         distance: LABEL_GAP,
         color: role("ink"),
         fontSize: LAYOUT_TEXT_SIZE,
+        // Marks the value labels for svgProperties, which gives them VALUE_CLASS; the CSS sets the weight.
+        fontWeight: VALUE_WEIGHT,
         formatter: (params: { dataIndex: number }) => barLabel(chart, series, params.dataIndex),
       },
     })),
@@ -246,11 +292,19 @@ const DROPPED_ATTRIBUTE = /^(ecmeta_|class$|pointer-events$|xmlns|xml:|version$|
 /** Whether an SVG attribute is printed: set, not ECharts' own, and not a text's inline font. */
 const keptAttribute = (tag: string, name: string, value: unknown) => value !== undefined && value !== false && !(name === "style" && tag === "text") && !DROPPED_ATTRIBUTE.test(name);
 
-/** The printed attributes of one SVG node; text keeps its layout size as a user-unit attribute. */
+/** The weight of the value labels (DESIGN "Chart rules"). */
+const VALUE_WEIGHT = 650;
+/** The class of a value label: a negative bar's label is end-anchored like a category name (D101), so the anchor no longer tells them apart. */
+const VALUE_CLASS = "bar-chart-value";
+const VALUE_FONT = new RegExp(`font-weight:\\s*${VALUE_WEIGHT}\\b`);
+
+/** The printed attributes of one SVG node; text keeps its layout size as a user-unit attribute, and a value label takes VALUE_CLASS. */
 function svgProperties(node: SvgNode): Properties {
   const properties: Properties = {};
   for (const [name, value] of Object.entries(node.attrs)) if (keptAttribute(node.tag, name, value)) properties[name] = String(value);
-  if (node.tag === "text") properties.fontSize = String(LAYOUT_TEXT_SIZE);
+  if (node.tag !== "text") return properties;
+  properties.fontSize = String(LAYOUT_TEXT_SIZE);
+  if (VALUE_FONT.test(String(node.attrs.style ?? ""))) properties.className = [VALUE_CLASS];
   return properties;
 }
 
@@ -287,7 +341,7 @@ function plotSvg(chart: BarChart, size: PlotSize): Element {
   const { width, height } = size;
   const instance = echarts.init(null, null, { renderer: "svg", ssr: true, width, height });
   try {
-    instance.setOption(chartOption(chart, size.bar));
+    instance.setOption(chartOption(chart, size));
     const painter = instance.getZr().painter as unknown as SvgPainter;
     const svg = svgToHast(painter.renderToVNode({ animation: false, willUpdate: false, compress: true }), { width, height });
     // The painter's root node is the <svg> element.
@@ -349,7 +403,7 @@ export const BAR_CHART_CSS = `
 .bar-chart-unit { margin: 0 0 var(--space-4); font-family: var(--body-family); font-size: var(--body-size); font-weight: var(--body-weight); line-height: var(--body-line-height); letter-spacing: var(--body-tracking); color: var(--muted); }
 .bar-chart-plot { display: block; width: calc(var(--body-size) * ${BODY_SIZES_WIDE}); max-width: 100%; height: auto; }
 .bar-chart-plot text { font-family: var(--body-family); font-weight: var(--body-weight); letter-spacing: var(--body-tracking); }
-.bar-chart-plot text[text-anchor="start"], .bar-chart-plot text:not([text-anchor]) { font-weight: 650; }
+.bar-chart-plot .${VALUE_CLASS} { font-weight: ${VALUE_WEIGHT}; }
 .bar-chart-plot path[stroke]:not([stroke="none"]) { stroke-width: var(--line-weight); }
 [data-region] > .bar-chart { height: 100%; margin: 0; }
 .${PLACED_CLASS} .bar-chart-card { padding: var(--${PLACED_PADDING.top}) var(--${PLACED_PADDING.side}) var(--${PLACED_PADDING.bottom}); }

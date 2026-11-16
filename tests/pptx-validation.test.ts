@@ -26,6 +26,8 @@ const DECKS: { name: string; source: string; args: string[]; data?: string }[] =
   { name: "chart-slide-formats", source: "bar-chart/chart-slide-formats.md", args: [] },
   // #80: a unit holding "$&", a replacement pattern, in the per-point label formats.
   { name: "chart-slide-replacement-unit", source: "bar-chart/chart-slide-replacement-unit.md", args: [] },
+  // D101: a native bar chart with negative values and an axis minimum.
+  { name: "chart-slide-negative", source: "bar-chart/chart-slide-negative.md", args: [] },
   // #43: native cards and tiles on the tile grid slide.
   { name: "tile-grid-cards", source: "deck/tile-grid-cards.md", args: [] },
   { name: "sample-deck", source: "../../samples/deck.md", args: [] },
