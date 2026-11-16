@@ -524,6 +524,16 @@ describe("deck plain-text copy", () => {
     expect(unit).not.toContain("Both years fell at every clinic");
   }, BUILD_TIMEOUT_MS);
 
+  test("a code block in a region is plain text: one paragraph per code line, with one notice", () => {
+    const source = fixtureSource("code-in-region");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(0);
+    const line = lineOf("code-in-region", "```text");
+    expect(run.stderr).toBe(`folio: ${source}:${line}: slide 1: region "body": the PowerPoint file holds this code block as plain text\n`);
+    const pptx = join(workDir, "code-in-region", "code-in-region", "code-in-region.pptx");
+    expect(pptxShapeParagraphs(pptx, 1, "body")).toEqual(["fill 1: 21:00", "fill 2: 03:00"]);
+  }, BUILD_TIMEOUT_MS);
+
   // The callout prints nothing for an empty body in the PDF, while the PowerPoint copy prints its field value: the text parity check names the difference.
   test("a callout with an empty body in a deck region is plain text of its field values, so the text parity check fails on its type word", () => {
     const source = fixtureSource("empty-callout");
