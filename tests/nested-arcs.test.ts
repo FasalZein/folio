@@ -24,6 +24,7 @@ import { decodePng, expectReferenceImages } from "./reference-image";
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "nested-arcs");
 const gulfStyle = join(import.meta.dir, "..", "styles", "gulf", "style.json");
+const styleFixtures = join(import.meta.dir, "fixtures", "styles");
 
 const BUILD_TIMEOUT_MS = 60_000;
 
@@ -181,6 +182,36 @@ describe("nested arcs", () => {
       const escaped = source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       expect(run.stderr).toMatch(new RegExp(`build check "diagram fit" failed: ${escaped}:${lineOf("long-label", "\`\`\`nested-arcs")}: component "nested-arcs": text "[^"]*" runs [\\d.]+ px past the diagram's edge`));
       expect(existsSync(join(workDir, "long-label"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "#86: names that run under the rings fail the diagram fit check with file, line and reason, and the same card builds in Gulf",
+    () => {
+      // The GII trial's spacing steps in px (space-8 64 px, so rings of 160 px) in a half-width card leave the names a column narrower than their text.
+      const source = fixtureSource("narrow-card");
+      const run = folio("build", source, "--style", join(styleFixtures, "gulf-px-spacing", "style.json"));
+      expect(run.exitCode).not.toBe(0);
+      const escaped = source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      expect(run.stderr).toMatch(new RegExp(`build check "diagram fit" failed: ${escaped}:${lineOf("narrow-card", "\`\`\`nested-arcs")}: component "nested-arcs": text "[^"]*" runs [\\d.]+ px under the rings`));
+      expect(existsSync(join(workDir, "narrow-card"))).toBe(false);
+      // Gulf's steps are in rem (space-8 4rem, about 51 px at its 9.5pt body), so its rings leave the names room.
+      const gulf = folio("build", source);
+      expect(gulf.stderr).toBe("");
+      expect(gulf.exitCode).toBe(0);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "#86: a name in the empty corner of the rings' square, clear of the outer ring, builds",
+    () => {
+      // One arc has only the top name row; in the narrow card it reaches into the rings' square, left of the circle, and stays clear of the ring's ink.
+      const source = fixtureSource("narrow-card-one-arc");
+      const run = folio("build", source, "--style", join(styleFixtures, "gulf-px-spacing", "style.json"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
     },
     BUILD_TIMEOUT_MS,
   );
