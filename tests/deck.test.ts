@@ -534,11 +534,12 @@ describe("deck plain-text copy", () => {
     expect(pptxShapeParagraphs(pptx, 1, "body")).toEqual(["fill 1: 21:00", "fill 2: 03:00"]);
   }, BUILD_TIMEOUT_MS);
 
-  // The callout prints nothing for an empty body in the PDF, while the PowerPoint copy prints its field value: the text parity check names the difference.
-  test("a callout with an empty body in a deck region is plain text of its field values, so the text parity check fails on its type word", () => {
+  // D102: an empty callout is a source error at its line, not a text parity failure.
+  test("a callout with an empty body in a deck region fails with the file, the line and its own reason", () => {
     const source = fixtureSource("empty-callout");
     const run = folio("build", source);
     expect(run.exitCode).toBe(1);
-    expect(run.stderr).toBe('folio: build check "text parity" failed: slide 1: the PowerPoint text differs from the PDF text (whitespace left out): the PDF has nothing where the PowerPoint file has "warning"\n');
+    const line = lineOf("empty-callout", ":::callout");
+    expect(run.stderr).toBe(`folio: ${source}:${line}: component "callout": the body is empty (write the note or warning between the opening and closing ::: lines)\n`);
   }, BUILD_TIMEOUT_MS);
 });
