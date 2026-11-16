@@ -180,7 +180,7 @@ export async function renderDeckPptx(deck: Deck, style: Style, file: string, wri
   const notices: string[] = [];
   for (const slide of deck.slides) {
     const { text, charts, shapes } = slideContent(slide, style, theme, measure, (line, reason) => notices.push(`${file}:${line}: slide ${slide.number}: ${reason}`));
-    writer.addSlide(slide.layout, text, charts, shapes);
+    writer.addSlide(slide.layout, text, charts, shapes, slide.notes);
   }
   return { bytes: await writer.toBytes(), notices, lineCounts: await predictLines(textBoxes(deck, layouts, fonts)) };
 }

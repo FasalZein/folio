@@ -290,16 +290,23 @@ function referenceKey(written: string): string | undefined {
 }
 
 function replaceDataReference(node: TextDirective, walk: Walk, written: string): RootContent {
-  const { file } = walk;
-  const line = lineOf(node);
+  return { type: "text", value: dataReferenceText(written, { file: walk.file, line: lineOf(node) }, walk.data, walk.references), position: node.position };
+}
+
+/**
+ * D20: the text of a :data[key] reference as written: the key's value, or the
+ * written form after a problem at its place (a malformed reference, a missing key).
+ * Speaker notes (src/speaker-notes.ts) read their references through it too.
+ */
+export function dataReferenceText(written: string, at: SourceLocation, data: DataFile | undefined, references: ReferenceProblem[]): string {
   const key = referenceKey(written);
   if (key === undefined) {
-    walk.references.push({ file, line, reason: `data reference \`${written}\`: write :${TEXT_REFERENCE_NAME}[key], with a key and no {attributes}` });
-    return { type: "text", value: written, position: node.position };
+    references.push({ ...at, reason: `data reference \`${written}\`: write :${TEXT_REFERENCE_NAME}[key], with a key and no {attributes}` });
+    return written;
   }
-  const found = lookupKey(walk.data, key);
-  if (!found.ok) walk.references.push({ file, line, reason: found.reason });
-  return { type: "text", value: found.ok ? found.value : written, position: node.position };
+  const found = lookupKey(data, key);
+  if (!found.ok) references.push({ ...at, reason: found.reason });
+  return found.ok ? found.value : written;
 }
 
 /**
