@@ -1,6 +1,6 @@
 # folio: Markdown to designed documents and decks
 
-Status: approved by the owner, 13 Nov 2026. Decisions D52 to D62 were added the same day. D63 and D64 were added during the first build, also on 13 Nov 2026. D65 to D77 (the look of diagrams and charts, the confirmed source forms, the approved Gulf design, and the PowerPoint theme slots) were added at the start of the second stage, on the same day.
+Status: approved by the owner, 13 Nov 2026. Decisions D52 to D62 were added the same day. D63 and D64 were added during the first build, also on 13 Nov 2026. D65 to D77 (the look of diagrams and charts, the confirmed source forms, the approved Gulf design, and the PowerPoint theme slots) were added at the start of the second stage, on the same day. D103 to D128 (tables, brand kits, pictures) were added on 16 Nov 2026.
 Owner decisions were taken in a grilling session on 13 Nov 2026. Items marked **(architect)** were decided by the architect and are open to change at approval.
 
 Research behind this specification (local notes, not part of the repository):
@@ -124,6 +124,17 @@ Added after approval
 54. As the owner, I want each build to record which folio, style and kit versions made it, so that I know why a rebuild looks different.
 55. As the owner, I want the agent to ask me for type, style and kit once per project, so that later documents in that project need no questions.
 56. As a reader using a screen reader, I want images to carry a description, so that the PDF is usable without sight.
+
+Added for tables, kits and pictures (16 Nov 2026)
+
+57. As an agent, I want to write a table as a Markdown pipe table, so that a table needs no new syntax.
+58. As a reader, I want a long table to continue on the next page under its header row, so that I can read every row.
+59. As a colleague, I want a table on a slide to be a native PowerPoint table, so that I can edit its cells.
+60. As an agent, I want to place a picture with a Markdown image and a description, so that every picture has alternative text.
+61. As the owner, I want a low-resolution picture to fail the build, so that no print shows a blurred picture.
+62. As the owner, I want the GII kit to give any style GII's colours, fonts and logo, so that GII documents look like GII.
+63. As the owner, I want the build to fail on an em dash in a GII document, so that GII's copy rules hold.
+64. As the owner, I want GII citations to show as chips, so that documents match GII's citation look.
 
 ## Implementation Decisions
 
@@ -279,6 +290,51 @@ The owner judged the spike slides: the diagram is too small, its lines and text 
 - **D101. Negative values in a bar chart.** The owner decided on 15 Nov 2026 (stage 2 batch review, group B): a bar chart draws negative values as bars on the other side of zero, on pages, slides and the native PowerPoint chart. Nested arcs and the ranked bar list keep refusing them. The look (zero line, value label place, colour) is decided with the owner in a design round before the build.
 - **D102. Empty callout.** The owner decided on 16 Nov 2026 (#87): a callout with an empty body is a source error, in documents and decks. The build fails at the callout's source line with its own reason (for example "callout: the body is empty"), not on the text parity check.
 - **D75. Picture sources.** The owner decided in the same round: a picture in a folio document comes from the owner or is made with the imagegen skill (adds to D58). The sample sheet holds none (D70).
+
+### Added for the tables, kits and pictures tranche (16 Nov 2026)
+
+The owner decided D103 to D128 in a grilling session on 16 Nov 2026. Items marked **(architect)** were put to him in the same session and he made no objection. #84 (negative bars, D101) is not part of this tranche.
+
+Tables
+
+- **D103. Data table source.** A Markdown pipe table is the **data table** component. folio turns on the GitHub table form only, not strikethrough, task lists or autolinks. This refines D16 for the data table: it is plain Markdown, not a fenced block. Table kinds with drawn marks (ticks, range bars, priority pills) stay fenced blocks when they come.
+- **D104. Tables in this tranche.** Only the data table is built. The other tables of D45 (comparison with ticks, key terms, priority, evidence) come later.
+- **D105. Cells and alignment.** **(architect)** The first row of the pipe table is the header row. A column alignment marker (`:---`, `:---:`, `---:`) sets the alignment of its column. A column with no marker whose body cells are all numbers aligns right. Digits have equal width (D27). A cell holds plain text, bold, italic and `:data[key]` (D20).
+- **D106. Table fit.** On flow pages (report, summary, technical spec) a table breaks between rows, and the header row repeats at the top of each page. On fixed pages (one-pager, case study) and on slides, a table that does not fit fails the overflow check. A table wider than its column or region fails in every document type.
+- **D107. No table title or source field.** A table has no title or source field of its own. A heading or a paragraph above it names it, and a plain line below it gives the source.
+- **D108. Table on a slide.** A data table on a deck takes its own slide layout: a title and the table, as the bar chart has (D81). A table in a region of another layout fails at its source line, and the message names the table slide layout. In PowerPoint the table is a native table. **(architect)** The autofit check of the PowerPoint file skips table cells, because PowerPoint has no autofit there and grows the row instead; the text fit check still compares the line count of each cell.
+
+Pictures
+
+- **D109. Picture source.** A **picture** is written as a Markdown image: `![description](path)`. The path is relative to the source file. A missing file or an empty description fails the build at its source line (D58). Text in the image title (`![description](path "Caption")`) prints as the caption under the picture. The description is the alternative text in the tagged PDF and on the PowerPoint picture. **(architect)** A picture is a PNG or JPEG file.
+- **D110. Picture places.** In this tranche a picture can go in a page column, in any slide region, and in three image slide layouts: image left, image right and full image (D45). Image cards come later.
+- **D111. Picture fit.** On a page, a picture takes the column width and its height follows its proportions. In an image slide layout, the picture fills its area and is cropped from the centre. In any other slide region, the whole picture shows inside the region.
+- **D112. Low resolution.** A picture with fewer than 150 pixels per inch at its printed size fails the build at its source line.
+
+Brand kits
+
+- **D113. GII kit shape.** The GII kit holds GII's colours, fonts, logos and voice. Its default style (D25) is a private GII style in the kit folder, made from the GII trial values (`~/.pi/artifacts/folio/gii-trial/style/`). The GII kit still works on any other style (D38). The trial's spacing, radius and label size live in the GII style, because a kit sets only colour, font and logo roles (D28).
+- **D114. GII kit home.** The GII kit folder is `/Users/tothemoon/Dev/GII/folio-kit/`, outside every repository (D29, D36).
+- **D115. Kit files.** **(architect)** A kit folder holds `kit.json` and an optional `voice.md`. `kit.json` names the kit and holds colour role values, type role values, font files, a light and a dark logo file (PNG or SVG), and the default style. A kit may set any colour role; a role that it leaves out keeps the style's value. Every build check, contrast included, runs on the result. Kit fonts take the font checks of D31. Tests use an invented kit in the repository; the GII kit is never committed.
+- **D116. Kit type roles.** A kit sets the family and the weight of a type role. Size, line height and tracking stay with the style.
+- **D117. Kit register and choice.** **(architect)** `folio kit add <name> <path>` writes a kit to a user-level register, and `folio kit list` prints each name with its path. The front matter `kit` takes a register name or a path. A kit that is not found or not valid fails the build at the front matter line. The style comes from `--style` first, then the front matter style, then the kit's default style.
+- **D118. Voice file.** `voice.md` holds the copy rules for the agent and a banned list (for GII: the em dash). The build fails at the source line that holds a banned item. **(architect)** The check covers all printed text and the speaker notes, data values included.
+- **D119. Logo places.** The kit logo appears on the page cover, in the page header or footer of every other page, and on the slide cover. The style sets its size and place; the GII design round decides them (D126). **(architect)** The dark logo goes on light grounds and the light logo on the panel colour.
+- **D120. Kit sample.** `folio sample` takes a kit, and the owner approves a kit on that sample (D30). `folio sample` writes one contact image for the pages and one for the slides.
+- **D121. Kit scope in this tranche.** In: the kit intake guide in the skill (D30, D95). Later: the Bayland kit (after the GII kit is approved), partners (D53), editions (D54), card shadow and dashed edge, a monospace type role, and the dark tone (D52).
+
+GII trial gaps
+
+- **D122. Deck fonts by family.** **(architect)** On a deck, a type role uses the PowerPoint heading font when its family is the title family, and the body font when its family is the body family. A third family still fails the build. So GII's heading role in Hanken Grotesk uses the body font. This refines the first-stage rule that display, title and heading share one family on a deck.
+- **D123. PowerPoint weights.** PowerPoint has only regular and bold for a font. A type role with weight 600 or more is bold in every slide text, region text included; a weight of 500 or less is regular. A theme font change in PowerPoint still restyles every run (D41).
+- **D124. Chart takeaway font.** **(architect)** A chart block (bar chart, ranked bar list) has a variant that sets its takeaway in the title role or in the heading role (D26). Gulf keeps the title role. No type role is added.
+- **D125. Citation chip.** The GII citation chip is a variant of the endnote marker (D63). Agents still write `[^1]`. A style picks number or chip, and the number in the endnote list repeats the chip shape. The look comes from the GII design round.
+
+Process
+
+- **D126. Two design rounds.** The look work goes to two design rounds with the owner, before the build tickets that need it. Gulf round: the data table, the table slide layout, the picture frame and the three image slide layouts. GII round, after the Gulf round: logo places in Gulf and in the GII style, the citation chip, and the GII style's choices for tables and pictures.
+- **D127. Follow-ups in this tranche.** A character that no style or kit font holds (for example an emoji) fails the font check at its source line and names the character. A font error gives folio's own reason, not a raw library message, and each font file is read once per build. Of the three test files that import the text parity check, the tile-grid test becomes a build test, and the two that check hand-edited PowerPoint files state the reason in their header (T1).
+- **D128. Left for the catalogue tranche.** **(architect)** The PowerPoint hook per component and the named-block flags (with a required-body setting per component, from the #87 close note) wait for the catalogue tranche. The data table and the picture join the current PowerPoint dispatch. The nested arcs failure in a deck tile-grid card is not in this tranche.
 
 ## Testing Decisions
 
