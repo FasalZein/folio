@@ -81,7 +81,6 @@ const SCHEMA = {
 
 type NestedArcsFields = FieldValues<typeof SCHEMA>;
 
-/** D17, D74, D77, D83: marks only in the takeaway; at most four arcs; each value 0 to 100; an inner value not over the one around it; exactly one takeaway arc. */
 /** The value problems of arc i: a value that is not a percent, and one greater than the arc around it. */
 function arcValueProblems(fields: NestedArcsFields, i: number): FieldProblem[] {
   const value = fields.arcs[i]!.value;
@@ -92,6 +91,7 @@ function arcValueProblems(fields: NestedArcsFields, i: number): FieldProblem[] {
   return problems;
 }
 
+/** D17, D74, D77, D83: marks only in the takeaway; at most four arcs; each value 0 to 100; an inner value not over the one around it; exactly one takeaway arc. */
 function checkArcs(fields: NestedArcsFields): FieldProblem[] {
   const texts: { path: FieldProblem["path"]; text: string | undefined }[] = [{ path: ["unit"], text: fields.unit }, ...fields.arcs.map((arc, i) => ({ path: ["arcs", i, "label"] as FieldProblem["path"], text: arc.label }))];
   const problems: FieldProblem[] = takeawayMarkProblems(fields.takeaway, texts, "draws its second part in the muted colour");
