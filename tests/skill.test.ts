@@ -50,6 +50,8 @@ type Known = { program: Set<string>; commands: Set<string>; flags: Set<string>; 
 
 let workDir: string;
 let known: Known;
+/** A document type that the command knows but does not build yet, as the build names it. */
+let unbuiltType: string | undefined;
 
 beforeAll(() => {
   workDir = mkdtempSync(join(tmpdir(), "folio-skill-"));
@@ -71,11 +73,24 @@ beforeAll(() => {
   const doctor = folio("doctor");
   const styles = new Set([...(doctor.stdout + doctor.stderr).matchAll(/\bstyle ([a-z0-9-]+):/g)].map((m) => m[1]!));
   // A source with an unknown type and an unknown key: the errors list the known types and keys.
+  // The skill may name only built types, because a source with any other type fails the build.
   const probe = join(workDir, "probe.md");
   writeFileSync(probe, "---\ntype: no-such-type\nno-such-key: x\n---\n\n# Probe\n");
   const errors = folio("build", probe).stderr;
   const list = (pattern: RegExp) => new Set((pattern.exec(errors)?.[1] ?? "").split(", ").filter((word) => word !== ""));
-  known = { program, commands, flags, components, layouts, regions, types: list(/known: ([a-z, -]+)\)/), styles, keys: list(/allowed: ([a-z, -]+)\)/) };
+  const knownTypes = list(/known: ([a-z, -]+)\)/);
+  // A known type that is not built fails with "is not built yet (built: <types>)": probe the known types
+  // until one names the built list. With every known type built, the built list is the known list.
+  let builtTypes = knownTypes;
+  for (const type of knownTypes) {
+    writeFileSync(probe, `---\ntype: ${type}\n---\n\n# Probe\n`);
+    const built = /not built yet \(built: ([a-z, -]+)\)/.exec(folio("build", probe).stderr)?.[1];
+    if (built === undefined) continue;
+    unbuiltType = type;
+    builtTypes = new Set(built.split(", "));
+    break;
+  }
+  known = { program, commands, flags, components, layouts, regions, types: builtTypes, styles, keys: list(/allowed: ([a-z, -]+)\)/) };
   for (const [what, set] of Object.entries(known)) expect(set.size, `no ${what} read from the command`).toBeGreaterThan(0);
 }, SETUP_TIMEOUT_MS);
 
@@ -140,6 +155,13 @@ describe("the folio skill", () => {
 
   test("the check passes the speaker notes block that `folio describe` names", () => {
     expect(unknownNames(["```markdown", ":::notes", "Welcome the board.", ":::", "```"].join("\n"))).toEqual([]);
+  });
+
+  test("the check finds a document type that the command knows but does not build", () => {
+    // unbuiltType is read from the command in the setup; it is undefined only when every known type is built.
+    expect(unbuiltType, "every known document type is built: this case needs a new probe").toBeDefined();
+    const planted = ["```yaml", "---", `type: ${unbuiltType}`, "---", "```", `\`${unbuiltType}\``].join("\n");
+    expect(unknownNames(planted).sort()).toEqual([`document type: ${unbuiltType}`, `word: ${unbuiltType}`]);
   });
 
   test("the check finds a made-up type, style and key in a front matter block", () => {

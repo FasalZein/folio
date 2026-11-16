@@ -20,15 +20,14 @@ Done when each form on the list is mapped or is on a dropped list for the step 7
 
 | Press key | folio |
 | --- | --- |
-| `template:` document, report or proposal, or no `template:` key (press used document) | `type: report` |
-| `template:` decision-brief | `type: summary` when the text fits two pages, else `type: report` |
-| `template:` feature-spec | `type: technical-spec` |
+| any `template:` value, or no `template:` key | `type: report` |
 | `title:`, `date:`, `version:` | the same key, the value as written |
 | `classification:` | `confidentiality:`; with no `classification:` key, press printed CONFIDENTIAL — INTERNAL USE ONLY, so write that |
 | `accent:`, `theme:`, `cover_style:` | the **style** sets colour and cover: choose it at SKILL.md step 2 |
 | `toc: true` | a `contents` block right after the `cover` block |
 | `subtitle:` | the opening sentence of the body when it adds a fact |
-| `company:`, `prepared_by:`, `decision_type:`, `footer_slogan:`, `logo_url:` | the style's **page furniture** replaces the footer; put company and author in the cover's `meta:` line when the brief asks for them, else list them as dropped |
+| `company:`, `prepared_by:`, `decision_type:` | the cover's `meta:` line, after the date, status and version that it replaces: press printed them on the cover |
+| `footer_slogan:`, `logo_url:` | nothing: the style's **page furniture** sets the footer |
 
 A press document has a cover page unless its build turned the cover off. Give the folio source a `cover` block as its first block in both cases: the hand-made header block of a press report without a cover becomes the `cover` block too.
 
@@ -43,22 +42,25 @@ A press document has a cover page unless its build turned the cover off. Give th
 | `.callout` of any other colour, `.note-box`, `.disclaimer-box` | `callout` of type note |
 | the label line of a box (`.callout-label`, `.note-box-label`) | the first line of the callout, in bold and on its own, then a blank line and the text |
 | `.timeline` | `timeline` when each period is a month range; else an ordered list |
-| `.gate-flow`, `.stage-flow` | `decision-tree` with a `flowchart LR` chain, one node per step, its sub line after a colon in the node text (a stage's number stays out); say the `.active` or `.target` step in the text |
+| `.gate-flow`, `.stage-flow` | `decision-tree` with a `flowchart LR` chain, one node per step, its sub line after a colon in the node text (a stage's number stays out); write each node as `id["text"]`, with single quotes for quotes inside the text; say the `.active` or `.target` step in the text |
 | a D2 diagram (a fence tagged d2) | `decision-tree` when it is boxes and arrows in a chain or a tree |
 | `<strong>`, `<em>`, `<p>`, `<br>` | `**words**`, `*words*`, a blank line |
 | `.avoid-break`, `.break-before`, `.break-after` | the content without its wrapper; folio breaks the pages of a flow document |
 | `.no-print` | nothing: the block goes with its content |
+| a class that the press file's own `<style>` block defines | the row of the press form it looks like; a box with a label is a `callout` of type note |
+| an HTML `<table>` | a Markdown table: see Press forms with no counterpart |
+| `<a id=...></a>` | nothing: the `contents` block lists the sections |
 | `<style>` blocks and `style=` attributes | nothing: the style sets the look |
 | a line of links to the sections | nothing: the `contents` block lists them |
 | ✅ and ⚠️ marks in a table or a list | the word they stand for, such as "product-safe" or "copyleft": the font check fails on a character that the style's fonts lack |
 
 ## Press forms with no counterpart
 
-These press forms have no folio component yet: a Markdown table, `.arch-diagram` (a layer stack), `.org-chart`, `.risk-matrix`, `.scenario-table`, `.signature-block`, and a fence for code or for a D2 diagram that is no chain or tree. For each one, follow [new-component.md](new-component.md) to ask for the component, and write the same facts in plain Markdown so this build passes:
+These press forms have no folio component yet: a Markdown table, `.arch-diagram` (a layer stack), `.org-chart`, `.risk-matrix`, `.scenario-table`, `.signature-block`, and a fence for code or for a D2 diagram that is no chain or tree. Write the same facts in plain Markdown, as below, so this build passes. Finish step B first. Then write one request for each form on this list that the press file holds, not for each instance, by [new-component.md](new-component.md) steps 1 to 3; name each file `<source name>-<form>-request.md`.
 
-- **Table**: one list item per row, the first cell in bold, then the other cells after a colon in column order, without the empty and dash cells. Put the column names in the sentence above the list. A column of plain numbers, one per row, may become a `bar-chart` or `ranked-bar-list` with a **takeaway**.
+- **Table**: one list item per row: the first cell in bold, then each other cell as its column name, a colon and the value, with a semicolon between cells. Leave out a cell that is empty or holds only a dash. A column of plain numbers, one per row, may become a `bar-chart` or `ranked-bar-list` with a **takeaway**.
 - **Layer stack**: an ordered list in the press order, each layer's title in bold, then its description.
 - **Org chart, risk matrix, scenario table, signature block**: a list with one item per box, row or signer.
 - **Fence for code or a D2 diagram**: the facts in a sentence or a list.
 
-The build prints a table, and a fenced block whose tag is no component, as plain lines of text and exits 0. Rewrite each one before step 4, and look for stray `|` lines on every page image at step 5.
+The build prints a table, and a fenced block whose tag is no component, as plain lines of text and exits 0.
