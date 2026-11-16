@@ -245,10 +245,14 @@ export function lengthPt(value: string, remPt: number): number {
   const match = /^(-?[\d.]+)([a-z]*)$/.exec(value);
   if (match === null) throw new StyleError(`not a length: ${value}`);
   const amount = Number(match[1]);
-  const unit = match[2] ?? "";
-  if (unit === "rem" || unit === "em") return amount * remPt;
-  if (unit === "") return amount;
-  return amount * POINTS_PER[unit as keyof typeof POINTS_PER];
+  return amount * unitPt(match[2] ?? "", remPt);
+}
+
+/** The points in one unit of a style length; a bare number is in points. */
+function unitPt(unit: string, remPt: number): number {
+  if (unit === "rem" || unit === "em") return remPt;
+  if (unit === "") return 1;
+  return POINTS_PER[unit as keyof typeof POINTS_PER];
 }
 
 /** The print body size in points: what rem means on a deck (D73), for the PowerPoint text sizes and the HTML renderer's placed drawings. */

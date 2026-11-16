@@ -243,6 +243,34 @@ type SvgPainter = { renderToVNode(options: { animation: boolean; willUpdate: boo
 /** ECharts' own attributes that folio does not print: hover styling, its data marks, and the namespace attributes that inline SVG in HTML does not need. */
 const DROPPED_ATTRIBUTE = /^(ecmeta_|class$|pointer-events$|xmlns|xml:|version$|baseProfile$)/;
 
+/** Whether an SVG attribute is printed: set, not ECharts' own, and not a text's inline font. */
+const keptAttribute = (tag: string, name: string, value: unknown) => value !== undefined && value !== false && !(name === "style" && tag === "text") && !DROPPED_ATTRIBUTE.test(name);
+
+/** The printed attributes of one SVG node; text keeps its layout size as a user-unit attribute. */
+function svgProperties(node: SvgNode): Properties {
+  const properties: Properties = {};
+  for (const [name, value] of Object.entries(node.attrs)) if (keptAttribute(node.tag, name, value)) properties[name] = String(value);
+  if (node.tag === "text") properties.fontSize = String(LAYOUT_TEXT_SIZE);
+  return properties;
+}
+
+/** The root's attributes: the view box keeps ECharts' layout; the CSS sets the printed width. */
+function rootProperties(properties: Properties, root: { width: number; height: number }): Properties {
+  delete properties.width;
+  delete properties.height;
+  return { ...properties, viewBox: `0 0 ${root.width} ${root.height}`, preserveAspectRatio: "xMinYMin meet", className: ["bar-chart-plot"] };
+}
+
+/** A node's text, then its children as HTML nodes. */
+function svgChildren(node: SvgNode): ElementContent[] {
+  const children: ElementContent[] = node.text === undefined ? [] : [{ type: "text", value: node.text }];
+  for (const child of node.children ?? []) {
+    const converted = svgToHast(child, undefined);
+    if (converted !== undefined) children.push(converted);
+  }
+  return children;
+}
+
 /**
  * One SVG node as an HTML node. Text drops ECharts' inline font and keeps
  * its layout size as a user-unit attribute (the CSS sets the face and weight
@@ -250,28 +278,8 @@ const DROPPED_ATTRIBUTE = /^(ecmeta_|class$|pointer-events$|xmlns|xml:|version$|
  */
 function svgToHast(node: SvgNode, root: { width: number; height: number } | undefined): ElementContent | undefined {
   if (node.tag === "style") return undefined;
-  const properties: Properties = {};
-  for (const [name, value] of Object.entries(node.attrs)) {
-    if (value === undefined || value === false) continue;
-    if (name === "style" && node.tag === "text") continue;
-    if (DROPPED_ATTRIBUTE.test(name)) continue;
-    properties[name] = String(value);
-  }
-  if (node.tag === "text") properties.fontSize = String(LAYOUT_TEXT_SIZE);
-  if (root !== undefined) {
-    // The view box keeps ECharts' layout; the CSS sets the printed width.
-    delete properties.width;
-    delete properties.height;
-    properties.viewBox = `0 0 ${root.width} ${root.height}`;
-    properties.preserveAspectRatio = "xMinYMin meet";
-    properties.className = ["bar-chart-plot"];
-  }
-  const children: ElementContent[] = node.text === undefined ? [] : [{ type: "text", value: node.text }];
-  for (const child of node.children ?? []) {
-    const converted = svgToHast(child, undefined);
-    if (converted !== undefined) children.push(converted);
-  }
-  return { type: "element", tagName: node.tag, properties, children };
+  const properties = root === undefined ? svgProperties(node) : rootProperties(svgProperties(node), root);
+  return { type: "element", tagName: node.tag, properties, children: svgChildren(node) };
 }
 
 /** The chart plot as SVG, drawn by ECharts on the server side. */

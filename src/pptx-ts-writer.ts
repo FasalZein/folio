@@ -194,6 +194,16 @@ function barChartOptions(c: BarChartSpec) {
   };
 }
 
+/** The data of a native bar chart: one series, and the highlight bar's own fill. */
+function barChartData(chart: BarChartSpec) {
+  const values = chart.series.values;
+  const pointStyles = chart.highlight === undefined ? {} : { pointStyles: values.map((_, i) => (i === chart.highlight ? { fill: chart.colours.highlight } : {})) };
+  return { name: chart.series.name, labels: [...chart.categories], values: values.map((v) => v.value), ...pointStyles };
+}
+
+/** A placeholder in a card is a rounded rectangle; the card's fill and insets are on its layout placeholder. */
+const cardShapeOptions = (card: Card | undefined) => (card === undefined ? {} : { shape: "roundRect" as const, rectRadius: card.radius });
+
 const xmlAttribute = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /**
@@ -376,19 +386,14 @@ export function createPptxTsWriter(): DeckWriter {
         slide.addText(runs, options);
       };
       shapes.before.forEach(addShape);
-      for (const [name, paragraphRuns] of runs) {
-        const card = cards.get(`${layout}/${name}`);
-        slide.addText(paragraphRuns, { placeholder: name, ...(card === undefined ? {} : { shape: "roundRect" as const, rectRadius: card.radius }) });
-      }
+      for (const [name, paragraphRuns] of runs) slide.addText(paragraphRuns, { placeholder: name, ...cardShapeOptions(cards.get(`${layout}/${name}`)) });
       shapes.after.forEach(addShape);
       for (const group of shapes.groups ?? []) {
         const { children, options } = groupOf(group);
         slide.addGroup(children, options);
       }
       for (const chart of charts) {
-        const values = chart.series.values;
-        const data = { name: chart.series.name, labels: [...chart.categories], values: values.map((v) => v.value), ...(chart.highlight === undefined ? {} : { pointStyles: values.map((_, i) => (i === chart.highlight ? { fill: chart.colours.highlight } : {})) }) };
-        slide.addChart([data], barChartOptions(chart));
+        slide.addChart([barChartData(chart)], barChartOptions(chart));
         chartSpecs.push(chart);
       }
     },

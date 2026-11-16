@@ -57,18 +57,24 @@ function nameUtf16le(name: DataView, id: number): Uint8Array {
   return new Uint8Array();
 }
 
-/**
- * The font file wrapped in an uncompressed EOT record. Throws when the file
- * lacks a table the header reads; the deck writer names the font file
- * (src/deck-pptx.ts, #80), because the style check reads fewer tables.
- */
-export function toEot(font: Uint8Array): Uint8Array<ArrayBuffer> {
+/** The tables the EOT header reads; throws when one is missing or too short. */
+function headerTables(font: Uint8Array): { os2: DataView; head: DataView; name: DataView } {
   const t = tables(font);
   const os2 = t.get("OS/2");
   const head = t.get("head");
   const name = t.get("name");
   if (os2 === undefined || head === undefined || name === undefined) throw new Error("it has no OS/2, head or name table");
   if (os2.byteLength < OS2_READ_BYTES || head.byteLength < HEAD_READ_BYTES) throw new Error("its OS/2 or head table is too short");
+  return { os2, head, name };
+}
+
+/**
+ * The font file wrapped in an uncompressed EOT record. Throws when the file
+ * lacks a table the header reads; the deck writer names the font file
+ * (src/deck-pptx.ts, #80), because the style check reads fewer tables.
+ */
+export function toEot(font: Uint8Array): Uint8Array<ArrayBuffer> {
+  const { os2, head, name } = headerTables(font);
   const names = HEADER_NAME_IDS.map((id) => nameUtf16le(name, id));
   // Each name: its size, its bytes and a padding word (none after the last); then Padding5 and RootStringSize.
   const size = FIXED_HEADER_BYTES + names.reduce((n, s) => n + 2 + s.length, 0) + 2 * (names.length - 1) + 2 + 2 + font.length;
