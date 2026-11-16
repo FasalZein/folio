@@ -3,6 +3,7 @@ import { COVER_CLASS } from "./components/cover";
 import { CHART_ATTRIBUTE } from "./chart-text";
 import { DIAGRAM_ATTRIBUTE, DIAGRAM_DRAWING_ATTRIBUTE, DIAGRAM_LABEL_CLASS } from "./diagram";
 import { FIT_BOX_ATTRIBUTE } from "./flow-diagram";
+import { measureInChrome } from "./chrome-measure";
 import { loadDocument } from "./offline-page";
 import { ROLES } from "./roles";
 import type { DocumentType } from "./document-types";
@@ -213,13 +214,13 @@ const TYPE_ROLES = Object.entries(ROLES)
  */
 async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "file">[]> {
   // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
-  return page.evaluate(
-    ({ diagrams, componentAttribute, lineAttribute, typeRoles }) => {
+  return measureInChrome(
+    page,
+    (kit, { diagrams, componentAttribute, typeRoles }) => {
       type El = { nodeType: number; textContent: string | null; parentElement: El | null; childNodes: Iterable<El>; style: { cssText: string }; getAttribute(name: string): string | null; closest(selector: string): El | null; appendChild(child: El): void; remove(): void; querySelectorAll(selector: string): Iterable<El>; getScreenCTM?: () => { a: number; b: number } | null };
       const { document, getComputedStyle } = globalThis as unknown as { document: { querySelectorAll(selector: string): Iterable<El>; createElement(tag: "span"): El }; getComputedStyle(el: El): { fontSize: string } };
       // Sub-pixel rounding of a computed size is not a smaller size.
       const TOLERANCE_PX = 0.01;
-      const TEXT_NODE = 3;
       const found: Omit<SmallDiagramText, "file">[] = [];
       for (const diagram of document.querySelectorAll(diagrams)) {
         const sizes = typeRoles.map((role) => {
@@ -235,7 +236,7 @@ async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "f
         // The diagram's script (src/diagram.ts) is not text on the page.
         for (const el of [diagram, ...diagram.querySelectorAll("*:not(script)")]) {
           for (const node of el.childNodes) {
-            const text = node.nodeType === TEXT_NODE ? (node.textContent ?? "").trim() : "";
+            const text = node.nodeType === kit.TEXT_NODE ? (node.textContent ?? "").trim() : "";
             if (text === "") continue;
             // SVG text (a chart's plot) prints at its font size times the SVG's scale.
             const ctm = el.getScreenCTM?.();
@@ -245,12 +246,11 @@ async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "f
         }
         if (worst === undefined || worst.px >= smallest.px - TOLERANCE_PX) continue;
         const component = diagram.closest(`[${componentAttribute}]`);
-        const line = Number(component?.getAttribute(lineAttribute));
-        found.push({ component: component?.getAttribute(componentAttribute) ?? "diagram", line: Number.isInteger(line) && line > 0 ? line : undefined, text: worst.text, sizePx: worst.px, smallestRole: smallest.role, smallestPx: smallest.px });
+        found.push({ component: component?.getAttribute(componentAttribute) ?? "diagram", line: kit.sourceLine(component), text: worst.text, sizePx: worst.px, smallestRole: smallest.role, smallestPx: smallest.px });
       }
       return found;
     },
-    { diagrams: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, typeRoles: TYPE_ROLES },
+    { diagrams: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, typeRoles: TYPE_ROLES },
   );
   // Stryker restore all
 }
@@ -268,23 +268,20 @@ async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "f
  */
 async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file">[]> {
   // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
-  return page.evaluate(
-    ({ diagrams, componentAttribute, lineAttribute, labelClass, drawingAttribute }) => {
+  return measureInChrome(
+    page,
+    (kit, { diagrams, componentAttribute, labelClass, drawingAttribute }) => {
       type Rect = { left: number; right: number; top: number; bottom: number; width: number };
       type El = { nodeType: number; textContent: string | null; childNodes: Iterable<El>; classList: { contains(name: string): boolean }; getAttribute(name: string): string | null; closest(selector: string): El | null; querySelectorAll(selector: string): Iterable<El>; getBoundingClientRect(): Rect };
       const { document, getComputedStyle } = globalThis as unknown as {
         document: { querySelectorAll(selector: string): Iterable<El>; createRange(): { selectNodeContents(node: El): void; getBoundingClientRect(): Rect } };
         getComputedStyle(el: El): { paddingLeft: string; paddingRight: string };
       };
-      // Sub-pixel rounding is not a misfit.
-      const TOLERANCE_PX = 0.5;
-      const TEXT_NODE = 3;
       const range = document.createRange();
       const found: Omit<DiagramMisfit, "file">[] = [];
       for (const diagram of document.querySelectorAll(diagrams)) {
         const component = diagram.closest(`[${componentAttribute}]`);
-        const line = Number(component?.getAttribute(lineAttribute));
-        const where = { component: component?.getAttribute(componentAttribute) ?? "diagram", line: Number.isInteger(line) && line > 0 ? line : undefined };
+        const where = { component: component?.getAttribute(componentAttribute) ?? "diagram", line: kit.sourceLine(component) };
         const box = diagram.getBoundingClientRect();
         const style = getComputedStyle(diagram);
         const start = box.left + parseFloat(style.paddingLeft);
@@ -299,12 +296,12 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
           drawings
             .filter((d) => el.closest(`[${drawingAttribute}]`) !== d.el)
             .map((d) => ({ name: d.name, width: Math.min(ink.right, d.box.right) - Math.max(ink.left, d.box.left), height: Math.min(ink.bottom, d.box.bottom) - Math.max(ink.top, d.box.top) }))
-            .filter((o) => o.width > TOLERANCE_PX && o.height > TOLERANCE_PX)
+            .filter((o) => o.width > kit.SUBPIXEL_PX && o.height > kit.SUBPIXEL_PX)
             .sort((a, b) => b.width - a.width)[0];
         // The diagram's script (src/diagram.ts) is not text on the page.
         for (const el of diagram.querySelectorAll("*:not(script)")) {
           for (const node of el.childNodes) {
-            const text = node.nodeType === TEXT_NODE ? (node.textContent ?? "").trim() : "";
+            const text = node.nodeType === kit.TEXT_NODE ? (node.textContent ?? "").trim() : "";
             if (text === "") continue;
             range.selectNodeContents(node);
             const ink = range.getBoundingClientRect();
@@ -313,10 +310,10 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
             const clipped = drawing === undefined ? 0 : Math.max(drawing.left - ink.left, ink.right - drawing.right, drawing.top - ink.top, ink.bottom - drawing.bottom);
             const past = Math.max(start - ink.left, ink.right - end);
             const overlap = under(el, ink);
-            if (clipped > TOLERANCE_PX) found.push({ ...where, text, reason: `runs ${clipped.toFixed(1)} px past the edge of its drawing; give it a shorter text or the chart more room` });
-            else if (past > TOLERANCE_PX) found.push({ ...where, text, reason: `runs ${past.toFixed(1)} px past the diagram's edge; give it a shorter text or the diagram more room` });
+            if (clipped > kit.SUBPIXEL_PX) found.push({ ...where, text, reason: `runs ${clipped.toFixed(1)} px past the edge of its drawing; give it a shorter text or the chart more room` });
+            else if (past > kit.SUBPIXEL_PX) found.push({ ...where, text, reason: `runs ${past.toFixed(1)} px past the diagram's edge; give it a shorter text or the diagram more room` });
             else if (overlap !== undefined) underTexts.push({ text, ...overlap });
-            else if (el.classList.contains(labelClass) && ink.width > el.getBoundingClientRect().width + TOLERANCE_PX) wideLabels.push({ text, width: ink.width, cell: el.getBoundingClientRect().width });
+            else if (el.classList.contains(labelClass) && ink.width > el.getBoundingClientRect().width + kit.SUBPIXEL_PX) wideLabels.push({ text, width: ink.width, cell: el.getBoundingClientRect().width });
           }
         }
         const hidden = underTexts[0];
@@ -332,7 +329,7 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
       }
       return found;
     },
-    { diagrams: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, labelClass: DIAGRAM_LABEL_CLASS, drawingAttribute: DIAGRAM_DRAWING_ATTRIBUTE },
+    { diagrams: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, labelClass: DIAGRAM_LABEL_CLASS, drawingAttribute: DIAGRAM_DRAWING_ATTRIBUTE },
   );
   // Stryker restore all
 }
@@ -353,18 +350,15 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
  */
 async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit, "file">[]> {
   // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
-  return page.evaluate(
-    ({ drawn, componentAttribute, lineAttribute, flow, cover, fitBoxAttribute }) => {
+  return measureInChrome(
+    page,
+    (kit, { drawn, componentAttribute, flow, cover, fitBoxAttribute }) => {
       type Rect = { left: number; right: number; width: number };
       type El = { nodeType: number; tagName: string; textContent: string | null; childNodes: Iterable<El>; parentElement: El | null; getAttribute(name: string): string | null; closest(selector: string): El | null; getBoundingClientRect(): Rect };
       const { document, getComputedStyle } = globalThis as unknown as {
         document: { querySelectorAll(selector: string): Iterable<El>; createRange(): { selectNodeContents(node: El): void; getBoundingClientRect(): Rect } };
         getComputedStyle(el: El): { display: string; paddingLeft: string; paddingRight: string; borderLeftWidth: string; borderRightWidth: string };
       };
-      // Sub-pixel rounding is not overflow.
-      const TOLERANCE_PX = 0.5;
-      const PX_PER_MM = 96 / 25.4;
-      const TEXT_NODE = 3;
       const range = document.createRange();
       // The printed column: the html element is as wide as the page's content area (measureLayout).
       const column = (document as unknown as { documentElement: El }).documentElement.getBoundingClientRect();
@@ -383,15 +377,15 @@ async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit,
         const start = edges.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
         const end = edges.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
         for (const node of el.childNodes) {
-          const text = node.nodeType === TEXT_NODE ? (node.textContent ?? "").trim() : "";
+          const text = node.nodeType === kit.TEXT_NODE ? (node.textContent ?? "").trim() : "";
           if (text === "") continue;
           range.selectNodeContents(node);
           const ink = range.getBoundingClientRect();
           const pastBox = Math.max(start - ink.left, ink.right - end);
           const pastLeft = flow && el.closest(cover) === null ? column.left - ink.left : 0;
           const pastRight = flow && el.closest(cover) === null ? ink.right - column.right : 0;
-          const [edge, past] = pastRight > TOLERANCE_PX ? (["right margin", pastRight] as const) : pastLeft > TOLERANCE_PX ? (["left margin", pastLeft] as const) : (["padding", pastBox] as const);
-          if (ink.width === 0 || past <= TOLERANCE_PX) continue;
+          const [edge, past] = pastRight > kit.SUBPIXEL_PX ? (["right margin", pastRight] as const) : pastLeft > kit.SUBPIXEL_PX ? (["left margin", pastLeft] as const) : (["padding", pastBox] as const);
+          if (ink.width === 0 || past <= kit.SUBPIXEL_PX) continue;
           // The closer of the two names the text: a table in a card names its cell.
           const owner = el.closest(`[${componentAttribute}], td, th`);
           if (edge !== "padding" && owner !== null) {
@@ -399,13 +393,12 @@ async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit,
             pastMargin.add(owner);
           }
           const component = owner?.getAttribute(componentAttribute);
-          const line = Number(owner?.getAttribute(lineAttribute));
-          found.push({ where: component === null || component === undefined ? "table cell" : `component "${component}"`, line: Number.isInteger(line) && line > 0 ? line : undefined, text, edge, byMm: past / PX_PER_MM });
+          found.push({ where: component === null || component === undefined ? "table cell" : `component "${component}"`, line: kit.sourceLine(owner), text, edge, byMm: past / kit.PX_PER_MM });
         }
       }
       return found;
     },
-    { drawn: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, lineAttribute: SOURCE_LINE_ATTRIBUTE, flow, cover: COVER_ROOTS, fitBoxAttribute: FIT_BOX_ATTRIBUTE },
+    { drawn: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, flow, cover: COVER_ROOTS, fitBoxAttribute: FIT_BOX_ATTRIBUTE },
   );
   // Stryker restore all
 }
@@ -417,17 +410,15 @@ async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit,
  */
 export async function measureFixedPages(page: Page, frame: FixedPageFrame): Promise<FixedPage[]> {
   // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
-  return page.evaluate(
-    async ({ frame, blockNames, lineAttribute, componentAttribute, regionAttribute }) => {
+  return measureInChrome(
+    page,
+    async (kit, { frame, blockNames, lineAttribute, componentAttribute, regionAttribute }) => {
       const { document, getComputedStyle } = globalThis as unknown as BrowserGlobals;
       // Reading the layout makes Chrome start loading the fonts it uses; ready
       // then waits for them, and for the layout they give.
       void document.body.offsetHeight;
       await document.fonts.ready;
 
-      // Sub-pixel rounding is not overflow.
-      const TOLERANCE_PX = 0.5;
-      const PX_PER_MM = 96 / 25.4;
       const lengthPx = (length: string, axis: "width" | "height") => {
         const probe = document.createElement("div");
         probe.style.cssText = `position: absolute; visibility: hidden; ${axis}: ${length};`;
@@ -440,14 +431,13 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
       const frameHeight = lengthPx(frame.height, "height");
 
       // D42: the text lines of a region: the distinct tops of the line boxes of its text.
-      const TEXT_NODE = 3;
       const LINE_TOLERANCE_PX = 2;
       const linesOf = (region: DomElement) => {
         const tops: number[] = [];
         const range = document.createRange();
         for (const el of [region, ...region.querySelectorAll("*")]) {
           for (const node of el.childNodes) {
-            if (node.nodeType !== TEXT_NODE) continue;
+            if (node.nodeType !== kit.TEXT_NODE) continue;
             range.selectNodeContents(node);
             for (const rect of range.getClientRects()) {
               if (rect.width > 0 && !tops.some((top) => Math.abs(top - rect.top) <= LINE_TOLERANCE_PX)) tops.push(rect.top);
@@ -462,10 +452,6 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
         if (component !== null) return `component "${component}"`;
         const region = el.getAttribute(regionAttribute);
         return region === null ? blockNames[el.tagName] : `region "${region}"`;
-      };
-      const lineOf = (el: DomElement) => {
-        const line = Number(el.getAttribute(lineAttribute));
-        return Number.isInteger(line) && line > 0 ? line : undefined;
       };
 
       return [...document.querySelectorAll(frame.pageRoots)].map((root) => {
@@ -487,7 +473,7 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
           if (style.overflowX !== "visible") past.push({ el, edge: "clipped", px: el.scrollWidth - el.clientWidth });
           if (style.overflowY !== "visible") past.push({ el, edge: "clipped", px: el.scrollHeight - el.clientHeight });
           const worst = past.reduce((a, b) => (b.px > a.px ? b : a));
-          if (worst.px <= TOLERANCE_PX || (box.width === 0 && box.height === 0)) continue;
+          if (worst.px <= kit.SUBPIXEL_PX || (box.width === 0 && box.height === 0)) continue;
           if (named) {
             found.push(worst);
           } else if (worst.edge === "clipped" || ((worst.edge === "left" || worst.edge === "right") && el.parentElement?.closest("svg") == null)) {
@@ -502,7 +488,7 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
         // The first overflowing content, in source order, that holds no other
         // overflowing content: a list item, not its list.
         const first = found.find((f) => !found.some((g) => g.el !== f.el && f.el.contains(g.el)));
-        const line = root === document.body ? undefined : lineOf(root);
+        const line = root === document.body ? undefined : kit.sourceLine(root);
         const regionLines: Record<string, number> = {};
         for (const region of root.querySelectorAll(`[${regionAttribute}]`)) regionLines[region.getAttribute(regionAttribute) ?? ""] = linesOf(region);
         // Only a slide has regions.
@@ -514,11 +500,11 @@ export async function measureFixedPages(page: Page, frame: FixedPageFrame): Prom
           line,
           overflow: {
             what: nameOf(first.el) ?? first.el.tagName.toLowerCase(),
-            line: lineOf(first.el),
-            inComponent: component === null || component === undefined ? undefined : { name: component.getAttribute(componentAttribute) ?? "", line: lineOf(component) },
-            inRegion: region === null || region === undefined ? undefined : { name: region.getAttribute(regionAttribute) ?? "", line: lineOf(region) },
+            line: kit.sourceLine(first.el),
+            inComponent: component === null || component === undefined ? undefined : { name: component.getAttribute(componentAttribute) ?? "", line: kit.sourceLine(component) },
+            inRegion: region === null || region === undefined ? undefined : { name: region.getAttribute(regionAttribute) ?? "", line: kit.sourceLine(region) },
             edge: first.edge,
-            byMm: first.px / PX_PER_MM,
+            byMm: first.px / kit.PX_PER_MM,
           },
           ...lines,
         };
