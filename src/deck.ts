@@ -40,7 +40,7 @@ const TITLE_ROLES: ReadonlySet<TypeRoleName> = new Set(["display", "title"]);
 /** The layout that a bar chart on a deck takes (D81). */
 const CHART_LAYOUT: SlideLayoutName = "chart";
 /** The named block that holds a slide's speaker notes. */
-const NOTES = "notes";
+export const NOTES = "notes";
 
 type ContainerDirective = Extract<RootContent, { type: "containerDirective" }>;
 type LeafDirective = Extract<RootContent, { type: "leafDirective" }>;

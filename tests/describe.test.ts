@@ -175,6 +175,22 @@ describe("folio describe", () => {
     BUILD_TIMEOUT_MS * COMPONENTS.size,
   );
 
+  test(
+    "the slide layout lines name the speaker notes block, and a deck slide with that block builds (#66)",
+    () => {
+      const header = folio("describe").stdout.split("\n\n")[1]!.split("\n")[0]!;
+      const notes = /speaker notes go in a :::([a-z]+) block/.exec(header)?.[1];
+      expect(notes, header).toBeDefined();
+      const source = join(workDir, "notes-block.md");
+      const frontMatter = ["type: deck", "style: gulf", "title: Example", "date: 2026-11-13", "status: draft", "confidentiality: Internal"];
+      writeFileSync(source, `---\n${frontMatter.join("\n")}\n---\n\n::slide{layout="statement"}\n\n:::statement\nOne point.\n:::\n\n:::${notes}\nWelcome the board.\n:::\n`);
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
   test("an unknown name fails and lists the known components", () => {
     const run = folio("describe", "no-such-component");
     expect(run.exitCode).not.toBe(0);
