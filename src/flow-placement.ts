@@ -90,7 +90,9 @@ function peleReason(error: PeleError): string {
   const lines = error.message.split("\n").map((line) => line.trim());
   const caret = lines.findIndex((line) => /^-*\^$/.test(line));
   const detail = (caret < 0 ? lines : lines.slice(caret + 1)).filter((line) => line !== "" && !/^Parse error on line \d+:?$/.test(line)).join(" ");
-  return `${detail || error.message}${error.column > 0 ? ` (column ${error.column})` : ""}`;
+  // Not a template inside the template: lizard (scripts/crap.ts) loses its place on one.
+  const column = error.column > 0 ? ` (column ${error.column})` : "";
+  return `${detail || error.message}${column}`;
 }
 
 /** The first source line that matches a pattern, 1-based. */

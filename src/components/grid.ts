@@ -76,16 +76,19 @@ export function checkGrids(node: Nodes | ComponentNode, file: string): LocatedPr
 
 function checkCards(gridNode: ComponentNode, file: string): LocatedProblem[] {
   const columns = Number(gridNode.content.fields.columns);
-  const problems: LocatedProblem[] = [];
+  const cards = gridNode.content.body.flatMap((child) => (child.type === "folioComponent" && child.name === card.name ? [child] : []));
   let panels = 0;
-  for (const child of gridNode.content.body) {
-    if (child.type !== "folioComponent" || child.name !== card.name) continue;
-    const line = child.position?.start.line ?? 1;
-    const span = Number(child.content.fields.span ?? "1");
-    if (span > columns) problems.push({ file, line, component: card.name, field: "span", reason: `span ${span} is wider than the grid (columns: ${columns})` });
-    if (child.content.fields.fill === "panel" && ++panels > 1) {
-      problems.push({ file, line, component: card.name, field: "fill", reason: "a second panel card in one grid (the style allows one panel card per page)" });
-    }
-  }
+  return cards.flatMap((child) => cardProblems(child, columns, child.content.fields.fill === "panel" && ++panels > 1, file));
+}
+
+const spanOf = (child: ComponentNode) => Number(child.content.fields.span ?? "1");
+
+/** The problems of one card in its grid: a span wider than the grid, and a second panel card. */
+function cardProblems(child: ComponentNode, columns: number, secondPanel: boolean, file: string): LocatedProblem[] {
+  const line = child.position?.start.line ?? 1;
+  const span = spanOf(child);
+  const problems: LocatedProblem[] = [];
+  if (span > columns) problems.push({ file, line, component: card.name, field: "span", reason: `span ${span} is wider than the grid (columns: ${columns})` });
+  if (secondPanel) problems.push({ file, line, component: card.name, field: "fill", reason: "a second panel card in one grid (the style allows one panel card per page)" });
   return problems;
 }

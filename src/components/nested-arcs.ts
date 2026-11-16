@@ -82,16 +82,23 @@ const SCHEMA = {
 type NestedArcsFields = FieldValues<typeof SCHEMA>;
 
 /** D17, D74, D77, D83: marks only in the takeaway; at most four arcs; each value 0 to 100; an inner value not over the one around it; exactly one takeaway arc. */
+/** The value problems of arc i: a value that is not a percent, and one greater than the arc around it. */
+function arcValueProblems(fields: NestedArcsFields, i: number): FieldProblem[] {
+  const value = fields.arcs[i]!.value;
+  const problems: FieldProblem[] = [];
+  if (value.value < 0 || value.value > FULL_RING) problems.push({ path: ["arcs", i, "value"], reason: `${value.written} is not a percent from 0 to ${FULL_RING}; an arc's value is its share of a full ring` });
+  const around = fields.arcs[i - 1];
+  if (around !== undefined && value.value > around.value.value) problems.push({ path: ["arcs", i, "value"], reason: `${value.written} is greater than ${around.value.written}, the value of the arc around it (arcs[${i - 1}], "${around.label}"); write the arcs from the largest value to the smallest` });
+  return problems;
+}
+
 function checkArcs(fields: NestedArcsFields): FieldProblem[] {
   const texts: { path: FieldProblem["path"]; text: string | undefined }[] = [{ path: ["unit"], text: fields.unit }, ...fields.arcs.map((arc, i) => ({ path: ["arcs", i, "label"] as FieldProblem["path"], text: arc.label }))];
   const problems: FieldProblem[] = takeawayMarkProblems(fields.takeaway, texts, "draws its second part in the muted colour");
   if (fields.arcs.length > MAX_ARCS) problems.push({ path: ["arcs", MAX_ARCS], reason: `the nested arcs hold at most ${MAX_ARCS} arcs, and this one has ${fields.arcs.length}` });
   let takeaway: number | undefined;
   fields.arcs.forEach((arc, i) => {
-    const value = arc.value;
-    if (value.value < 0 || value.value > FULL_RING) problems.push({ path: ["arcs", i, "value"], reason: `${value.written} is not a percent from 0 to ${FULL_RING}; an arc's value is its share of a full ring` });
-    const around = fields.arcs[i - 1];
-    if (around !== undefined && value.value > around.value.value) problems.push({ path: ["arcs", i, "value"], reason: `${value.written} is greater than ${around.value.written}, the value of the arc around it (arcs[${i - 1}], "${around.label}"); write the arcs from the largest value to the smallest` });
+    problems.push(...arcValueProblems(fields, i));
     if (arc.takeaway !== true) return;
     if (takeaway === undefined) takeaway = i;
     else problems.push({ path: ["arcs", i, "takeaway"], reason: `only one arc can be the takeaway's, and arcs[${takeaway}] ("${fields.arcs[takeaway]!.label}") is already` });

@@ -28,10 +28,9 @@ export const COVER_TILES_MAX = 3;
  */
 export function rejectCovers(tree: Nodes, file: string, typeName: string): ReferenceProblem[] {
   const found: ReferenceProblem[] = [];
+  const problem = (node: Nodes): ReferenceProblem => ({ file, line: node.position?.start.line ?? 1, reason: `component "${cover.name}": a cover is for flow documents such as a report; a ${typeName} takes no cover` });
   const visit = (node: Nodes) => {
-    if (node.type === "code" && node.lang === cover.name) {
-      found.push({ file, line: node.position?.start.line ?? 1, reason: `component "${cover.name}": a cover is for flow documents such as a report; a ${typeName} takes no cover` });
-    }
+    if (node.type === "code" && node.lang === cover.name) found.push(problem(node));
     if ("children" in node) for (const child of node.children) visit(child);
   };
   visit(tree);

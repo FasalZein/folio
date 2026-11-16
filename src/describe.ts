@@ -40,6 +40,13 @@ function layoutLines(): string[] {
   ];
 }
 
+/** The fields of a component, and the data file help when a fenced component has a text field. */
+function fieldsSection(definition: ComponentDefinition<Schema>): string[] {
+  // An inline component (#29) has no fields: its words are its content.
+  const fields = Object.keys(definition.schema).length === 0 ? ["fields: none"] : ["fields:", ...fieldLines(definition.schema, "  ")];
+  return definition.form === "fenced" && hasTextField(definition.schema) ? [...fields, `data: ${REFERENCE_HELP}`] : fields;
+}
+
 /** The purpose, form, fields, variants and one valid example of one component. */
 export function describeComponent(name: string): string {
   const definition = COMPONENTS.get(name);
@@ -47,9 +54,7 @@ export function describeComponent(name: string): string {
   return [
     `${definition.name}: ${definition.purpose}`,
     `form: ${FORM_TEXT[definition.form]}`,
-    // An inline component (#29) has no fields: its words are its content.
-    ...(Object.keys(definition.schema).length === 0 ? ["fields: none"] : ["fields:", ...fieldLines(definition.schema, "  ")]),
-    ...(definition.form === "fenced" && hasTextField(definition.schema) ? [`data: ${REFERENCE_HELP}`] : []),
+    ...fieldsSection(definition),
     `variants: ${definition.variants.join(", ")}`,
     ...Object.entries(definition.variantHelp ?? {}).map(([variant, help]) => `  ${variant}: ${help}`),
     "example:",

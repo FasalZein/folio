@@ -82,10 +82,15 @@ function plainStatShape(name: string, item: StatItem, box: GridBox, ctx: TileCon
  * under the label. A block in a card that is not a paragraph or a heading is
  * plain body text, with a notice.
  */
+/** The runs of each line of a card's child: a paragraph or heading keeps its formatting; any other block is plain text, with a notice. */
+function cardChildLines(child: Nodes, ctx: TileContext, line: number): TextRun[][] {
+  if (child.type === "paragraph" || child.type === "heading") return [paragraphRuns(child)];
+  return plainLines(child, ctx.style.variants, ctx.notice, child.position?.start.line ?? line, "card").map(plainRuns);
+}
+
 function cardShape(name: string, node: Nodes, box: GridBox, ctx: TileContext, line: number): TextShape {
   const { style, theme, grid } = ctx;
-  const fields = node.type === "folioComponent" ? node.content.fields : {};
-  const body = node.type === "folioComponent" ? node.content.body : [];
+  const { fields, body } = node.type === "folioComponent" ? node.content : { fields: {}, body: [] };
   const fill = (fields.fill as Fill | undefined) ?? "card";
   const panel = fill === "panel";
   const ink: ThemeColour = panel ? ROLE_COLOUR["panel-ink"] : ROLE_COLOUR.ink;
@@ -104,8 +109,7 @@ function cardShape(name: string, node: Nodes, box: GridBox, ctx: TileContext, li
     // deck's region rule (.region-body h3, src/deck-render.ts) comes after the
     // card's heading rule and wins.
     const type = roleType("body", style, theme);
-    const lines: TextRun[][] = child.type === "paragraph" || child.type === "heading" ? [paragraphRuns(child)] : plainLines(child, style.variants, ctx.notice, child.position?.start.line ?? line, "card").map(plainRuns);
-    for (const runs of lines.filter((r) => r.length > 0)) {
+    for (const runs of cardChildLines(child, ctx, line).filter((r) => r.length > 0)) {
       paragraphs.push(paragraph(runs, type, ink, paragraphs.length === 0 ? 0 : before));
       before = gapPt;
     }
@@ -114,32 +118,47 @@ function cardShape(name: string, node: Nodes, box: GridBox, ctx: TileContext, li
 }
 
 
+/** The source line of a block, or the fallback for a block with no position. */
+const sourceLine = (block: Nodes, fallback: number) => block.position?.start.line ?? fallback;
+
+/** A stat row's shapes in its box: one tile per item, or one plain stat per item. */
+function statRowShapes(items: readonly StatTile[], box: GridBox, name: string, gutter: number, ctx: TileContext): TextShape[] {
+  const { style, grid } = ctx;
+  const tiles = style.variants.get(statRow.name) === "tiles";
+  const boxes = statRowBoxes(box, items.length, tiles, gutter);
+  // The bento pads its tiles by space-6, a row of tiles by space-5 (src/deck-render.ts, src/components/stat-row.ts).
+  const bento = tiles && items.length === BENTO_TILES;
+  const padding = grid(style.roles[bento ? "space-6" : "space-5"]);
+  const feet = items.map((item, i) => captionRoomPt(item, boxes[i]!, padding, ctx));
+  const rowFoot = Math.max(0, ...feet);
+  if (!tiles) return items.map((item, i) => plainStatShape(`${name}-stat-${i + 1}`, item, boxes[i]!, ctx));
+  return items.map((item, i) => tileShape(`${name}-tile-${i + 1}`, item, boxes[i]!, padding, bento ? feet[i]! : rowFoot, ctx));
+}
+
+/** A card grid's shapes in its box: one card shape per card, placed by its span. */
+function gridShapes(content: { fields: Record<string, unknown>; body: Nodes[] }, box: GridBox, name: string, gutter: number, line: number, ctx: TileContext): TextShape[] {
+  const cards = content.body.filter((child) => child.type === "folioComponent" && child.name === card.name);
+  const spans = cards.map((node) => Number((node.type === "folioComponent" ? node.content.fields.span : undefined) ?? "1"));
+  const boxes = cardGridBoxes(box, Number(content.fields.columns), spans, gutter);
+  return cards.map((node, i) => cardShape(`${name}-card-${i + 1}`, node, boxes[i]!, ctx, line));
+}
+
 /** The shapes of one block of the tiles region in its box: a stat row's tiles, a grid's cards, or a text shape. */
 function tileBlockShapes(block: Nodes, box: GridBox, index: number, region: FilledRegion<SlideLayoutName>, ctx: TileContext): TextShape[] {
   const { style, grid } = ctx;
   const gutter = grid(style.roles["grid-gutter"]);
   const name = `block-${index + 1}`;
-  const line = block.position?.start.line ?? region.line;
-  if (block.type === "folioComponent" && block.name === statRow.name) {
-    const items = (block.content.fields as { items: StatTile[] }).items;
-    const tiles = style.variants.get(statRow.name) === "tiles";
-    const boxes = statRowBoxes(box, items.length, tiles, gutter);
-    // The bento pads its tiles by space-6, a row of tiles by space-5 (src/deck-render.ts, src/components/stat-row.ts).
-    const bento = tiles && items.length === BENTO_TILES;
-    const padding = grid(style.roles[bento ? "space-6" : "space-5"]);
-    const feet = items.map((item, i) => captionRoomPt(item, boxes[i]!, padding, ctx));
-    const rowFoot = Math.max(0, ...feet);
-    return items.map((item, i) => (tiles ? tileShape(`${name}-tile-${i + 1}`, item, boxes[i]!, padding, bento ? feet[i]! : rowFoot, ctx) : plainStatShape(`${name}-stat-${i + 1}`, item, boxes[i]!, ctx)));
-  }
-  if (block.type === "folioComponent" && block.name === gridComponent.name) {
-    const cards = block.content.body.filter((child) => child.type === "folioComponent" && child.name === card.name);
-    const spans = cards.map((node) => Number((node.type === "folioComponent" ? node.content.fields.span : undefined) ?? "1"));
-    const boxes = cardGridBoxes(box, Number(block.content.fields.columns), spans, gutter);
-    return cards.map((node, i) => cardShape(`${name}-card-${i + 1}`, node, boxes[i]!, ctx, line));
-  }
-  const body = roleType("body", style, ctx.theme);
-  const lines: TextRun[][] = block.type === "paragraph" ? [paragraphRuns(block)] : plainLines(block, style.variants, ctx.notice, line, `region "${region.name}"`).map(plainRuns);
-  return [{ name, box: inches(box), card: undefined, align: "left", paragraphs: lines.filter((r) => r.length > 0).map((runs) => paragraph(runs, body, ROLE_COLOUR.ink, 0)) }];
+  const line = sourceLine(block, region.line);
+  if (block.type === "folioComponent" && block.name === statRow.name) return statRowShapes((block.content.fields as { items: StatTile[] }).items, box, name, gutter, ctx);
+  if (block.type === "folioComponent" && block.name === gridComponent.name) return gridShapes(block.content, box, name, gutter, line, ctx);
+  return [textBlockShape(block, box, name, `region "${region.name}"`, line, ctx)];
+}
+
+/** Any other block of the tiles region as one text shape: a paragraph keeps its formatting; any other block is plain text, with a notice. */
+function textBlockShape(block: Nodes, box: GridBox, name: string, where: string, line: number, ctx: TileContext): TextShape {
+  const body = roleType("body", ctx.style, ctx.theme);
+  const lines: TextRun[][] = block.type === "paragraph" ? [paragraphRuns(block)] : plainLines(block, ctx.style.variants, ctx.notice, line, where).map(plainRuns);
+  return { name, box: inches(box), card: undefined, align: "left", paragraphs: lines.filter((r) => r.length > 0).map((runs) => paragraph(runs, body, ROLE_COLOUR.ink, 0)) };
 }
 
 
