@@ -110,13 +110,13 @@ export function nestedArcsTexts(fields: NestedArcsFields): string[] {
 
 const element = (tagName: string, className: string, children: ElementContent[]): Element => ({ type: "element", tagName, properties: { className: [className] }, children });
 const text = (value: string): ElementContent => ({ type: "text", value });
-const circle = (radius: number, colour: string, share?: number): Element => ({
+const circle = (radius: number, colour: string, share?: number, keepClear?: string): Element => ({
   type: "element",
   tagName: "circle",
   // pathLength 100 makes the dash length the percent; the rotation starts the arc at 12 o'clock and runs it clockwise.
   properties:
     share === undefined
-      ? { cx: String(CENTRE), cy: String(CENTRE), r: String(radius), style: `stroke: var(--${colour});` }
+      ? { cx: String(CENTRE), cy: String(CENTRE), r: String(radius), style: `stroke: var(--${colour});`, ...(keepClear === undefined ? {} : { [DIAGRAM_DRAWING_ATTRIBUTE]: keepClear }) }
       : { cx: String(CENTRE), cy: String(CENTRE), r: String(radius), pathLength: String(FULL_RING), transform: `rotate(-90 ${CENTRE} ${CENTRE})`, style: `stroke: var(--${colour}); stroke-dasharray: ${share} ${FULL_RING};` },
   children: [],
 });
@@ -129,10 +129,10 @@ function renderNestedArcs(fields: NestedArcsFields): Element {
     type: "element",
     tagName: "svg",
     // The names and values are the text of the diagram; the drawing repeats them, so it is hidden from assistive technology.
-    // #86: the drawing attribute makes the diagram fit check fail a name that runs under the rings.
-    properties: { className: ["nested-arcs-rings"], [DIAGRAM_DRAWING_ATTRIBUTE]: "rings", viewBox: `0 0 ${BOX} ${BOX}`, ariaHidden: "true", fill: "none", strokeLinecap: "round", strokeWidth: String(stroke) },
+    properties: { className: ["nested-arcs-rings"], viewBox: `0 0 ${BOX} ${BOX}`, ariaHidden: "true", fill: "none", strokeLinecap: "round", strokeWidth: String(stroke) },
     children: [
-      ...radii.map((r) => circle(r, "paper")),
+      // #86: the outer ring keeps the names clear: the diagram fit check fails a name that runs under it. The square around it is empty in its corners.
+      ...radii.map((r, i) => circle(r, "paper", undefined, i === 0 ? "rings" : undefined)),
       ...fields.arcs.flatMap((arc, i) => (arc.value.value === 0 ? [] : [circle(radii[i]!, arc.takeaway === true ? "panel" : "tile", sweeps[i]!)])),
     ],
   };

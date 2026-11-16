@@ -56,9 +56,10 @@ export function diagramTexts(diagram: GridDiagram): DiagramText[] {
 export const DIAGRAM_ATTRIBUTE = "data-diagram";
 
 /**
- * Marks a drawing inside a diagram that its text must stay clear of (#86:
- * the nested arcs' rings); the value names it in the problem. The diagram
- * fit check (src/fixed-pages.ts) fails a text that runs under it.
+ * Marks an SVG circle inside a diagram that its text must stay clear of
+ * (#86: the nested arcs' outer ring); the value names it in the problem. The
+ * diagram fit check (src/fixed-pages.ts) fails a text whose box runs into the
+ * circle, its stroke included.
  */
 export const DIAGRAM_DRAWING_ATTRIBUTE = "data-diagram-drawing";
 

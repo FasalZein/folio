@@ -205,6 +205,18 @@ describe("nested arcs", () => {
   );
 
   test(
+    "#86: a name in the empty corner of the rings' square, clear of the outer ring, builds",
+    () => {
+      // One arc has only the top name row; in the narrow card it reaches into the rings' square, left of the circle, and stays clear of the ring's ink.
+      const source = fixtureSource("narrow-card-one-arc");
+      const run = folio("build", source, "--style", join(styleFixtures, "gulf-px-spacing", "style.json"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "a deck slide with nested arcs builds: the PowerPoint file holds them as plain text, and the text parity check passes",
     async () => {
       const source = fixtureSource("deck");
