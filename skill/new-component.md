@@ -16,7 +16,7 @@ Done when the need names the real content, the reader's task, and a reason for e
 
 ### 2. Check `folio describe` once more
 
-Run `folio describe`, then `folio describe <component>` for each near component of step 1. Read its fields and each of its variants.
+Run `folio describe`, then `folio describe <component>` for each near component of step 1. Read its fields and each of its variants. The variant the style picks is under variants in the style's style.json.
 
 - A component or a variant fits, and the style picks that variant: use it, and go back to SKILL.md step 3.
 - A variant fits, but the style picks another one: the request asks for the style to pick it (a **variant choice**).
@@ -33,7 +33,7 @@ Done when every section of the request shape is filled from step 1 or holds "not
 
 ### 4. Keep the document whole
 
-Put the content in the source in the nearest listed component, or in plain Markdown paragraphs and lists, so every fact stays in the build. Then go back to the SKILL.md steps; the step 7 report names the request kind and the path of the request file.
+Put the content in the source in the nearest listed component, or in plain Markdown paragraphs and lists, so every fact stays in the build. Then go back to SKILL.md step 4 (build); the step 7 report names the request kind and the path of the request file.
 
 Done when the source holds every fact of step 1.
 
