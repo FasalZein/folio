@@ -5,7 +5,7 @@
 // there as a subprocess, and inspect only the exit code, the output and the
 // temp folders. The real tree's test set never runs inside them.
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -96,6 +96,23 @@ describe("CRAP script", () => {
       expect(run.stderr).toContain("crap: warning: lizard lost its place in src/nested-template.ts: it lists no function nestedAfter (line 6)");
       expect(run.stderr).toContain("crap: warning: lizard lost its place in src/regex-backtick.ts: it lists no function regexAfter (line 6)");
       expect(run.stderr).not.toContain("src/plain.ts");
+    },
+    RUN_TIMEOUT_MS,
+  );
+
+  test(
+    "a failed test run exits 2 and keeps its whole output in a log file that names the failing test",
+    async () => {
+      const failing = `import { expect, test } from "bun:test";
+test("the named failure", () => expect(1).toBe(2));
+`;
+      const dir = smallRepository("folio-crap-repo-", { "fail.test.ts": failing });
+      const run = await crapResult(dir, ["src/plain.ts"]);
+      // The script names its root by its real path (/private/var/... on macOS, not /var/...).
+      const log = join(realpathSync(dir), "reports", "crap", "test-run.log");
+      expect(run.exitCode).toBe(2);
+      expect(run.stderr).toContain(`whole output: ${log}`);
+      expect(readFileSync(log, "utf8")).toContain("(fail) the named failure");
     },
     RUN_TIMEOUT_MS,
   );

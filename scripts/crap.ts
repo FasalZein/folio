@@ -16,13 +16,16 @@
 // How the coverage is taken: `bun test` runs with a `bun` shim first on PATH.
 // The shim runs every src/ or scripts/ TypeScript file under Node with V8
 // coverage (NODE_V8_COVERAGE) and sends every other call to the real bun.
-// Node runs folio's Bun-flavoured TypeScript only with four workarounds:
+// Node runs folio's Bun-flavoured TypeScript only with five workarounds:
 // --experimental-transform-types (a parameter property in src/data-file.ts),
 // a resolver for relative imports with no file extension, a stand-in for
 // import.meta.dir (Bun only) in src/style.ts and src/sample.ts, rewritten at the same length so
 // that coverage offsets still match the file on disk, and the ES module build
 // of opentype.js: its "main" is a UMD file whose named exports Node cannot
-// see, so `import { parse }` in src/text-fit.ts fails there (Bun reads it).
+// see, so `import { parse }` in src/text-fit.ts fails there (Bun reads it),
+// and a stand-in for the two Bun globals that src/doctor.ts calls (Bun.which,
+// Bun.spawnSync): without it `folio doctor` stops with "Bun is not defined"
+// and tests/skill.test.ts fails its setup.
 //
 // Tools fetched on demand, pinned, not dependencies of the package:
 // c8 through `bun x` (the Bun install age gate applies) turns the V8 coverage
@@ -53,6 +56,27 @@ const C8_HEAP_MB = 8192;
 /** Node module hooks for folio's TypeScript; the shim loads them with --import. */
 const HOOKS = `
 import { register } from "node:module";
+import { spawnSync } from "node:child_process";
+import { accessSync, constants } from "node:fs";
+import { delimiter, join } from "node:path";
+// Only what src/doctor.ts uses: the first executable on PATH, and a run's exit code, timeout and output.
+globalThis.Bun ??= {
+  which(name) {
+    for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+      try {
+        accessSync(join(dir, name), constants.X_OK);
+        return join(dir, name);
+      } catch {}
+    }
+    return null;
+  },
+  spawnSync(command, options = {}) {
+    const io = (kind) => (kind === "pipe" ? "pipe" : "ignore");
+    const run = spawnSync(command[0], command.slice(1), { cwd: options.cwd, env: options.env, timeout: options.timeout, stdio: ["ignore", io(options.stdout ?? "pipe"), io(options.stderr ?? "pipe")] });
+    const empty = Buffer.alloc(0);
+    return { exitCode: run.status, exitedDueToTimeout: run.error?.code === "ETIMEDOUT", stdout: run.stdout ?? empty, stderr: run.stderr ?? empty };
+  },
+};
 register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -86,6 +110,8 @@ type LizardRow = { file: string; name: string; ccn: number; start: number; end: 
 type Scored = LizardRow & { chrome: boolean; cov?: number; crap?: number; loaded: boolean };
 
 const root = resolve(import.meta.dir, "..");
+/** The whole output of the last coverage test run, kept after the run (reports/ is not in git): a failure names its test there. */
+const TEST_LOG = join(root, "reports", "crap", "test-run.log");
 const USAGE = "usage: bun scripts/crap.ts <file>...";
 /** Exit code for each stop signal: 128 plus the signal number, as a shell reports it. */
 const STOP_EXIT = { SIGINT: 130, SIGTERM: 143 } as const;
@@ -108,7 +134,7 @@ const shellWord = (word: string) => "'" + word.replaceAll("'", "'\\''") + "'";
  * group, so a stop signal reaches every process under it (the test run starts
  * a folio build per test); none is left writing to the temp folder.
  */
-async function run(command: string[], env?: Record<string, string>): Promise<string> {
+async function run(command: string[], env?: Record<string, string>, log?: string): Promise<string> {
   let child: Bun.Subprocess<"ignore", "pipe", "pipe">;
   try {
     child = Bun.spawn(command, { cwd: root, env: { ...process.env, ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: true });
@@ -121,7 +147,12 @@ async function run(command: string[], env?: Record<string, string>): Promise<str
   // Stopped: the step ended because of the signal, which is not a failure to report.
   if (stopExit !== undefined) process.exit(stopExit);
   const out = stdout + stderr;
-  if (exitCode !== 0) fail(`${command.slice(0, 3).join(" ")} ... exited ${exitCode}:\n${out.split("\n").slice(-30).join("\n")}`);
+  if (log !== undefined) {
+    mkdirSync(join(log, ".."), { recursive: true });
+    writeFileSync(log, out);
+  }
+  const whole = log === undefined ? "" : `\nwhole output: ${log}`;
+  if (exitCode !== 0) fail(`${command.slice(0, 3).join(" ")} ... exited ${exitCode}:\n${out.split("\n").slice(-30).join("\n")}${whole}`);
   return out;
 }
 
@@ -154,7 +185,7 @@ esac
 `,
     { mode: 0o755 },
   );
-  const tests = await run([process.execPath, "test", "--timeout", String(TEST_TIMEOUT_MS)], { NODE_V8_COVERAGE: join(work, "v8"), PATH: `${bin}:${process.env.PATH}` });
+  const tests = await run([process.execPath, "test", "--timeout", String(TEST_TIMEOUT_MS)], { NODE_V8_COVERAGE: join(work, "v8"), PATH: `${bin}:${process.env.PATH}` }, TEST_LOG);
   console.error(tests.match(/^ *\d+ pass\n *\d+ fail$/m)?.[0].replace(/\s+/g, " ").trim() ?? "test counts not found");
   // The V8 coverage of a whole test run is hundreds of megabytes: c8 runs out of Node's default heap on it.
   await run([process.execPath, "x", C8, "report", "--all", "--temp-directory", join(work, "v8"), "--reports-dir", join(work, "c8"), "--reporter=json", "--include", "src/**", "--include", "scripts/**"], { NODE_OPTIONS: `--max-old-space-size=${C8_HEAP_MB}` });
