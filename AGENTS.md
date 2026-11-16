@@ -23,6 +23,7 @@ Markdown to designed documents and decks: a command-line pipeline and an agent s
 - When a script must clean up on SIGTERM: use `Bun.spawn`, not `Bun.spawnSync`, which blocks signal handlers (see `run()` in `scripts/crap.ts`).
 - When you read YAML: go through `src/yaml-values.ts`. The yaml package throws a ReferenceError from `toJS()` on an alias fault, with an empty errors list.
 - When a test runs with a temp HOME: set `PLAYWRIGHT_BROWSERS_PATH=~/Library/Caches/ms-playwright`. heavy keeps its slot state under HOME, so run heavy with the real HOME and set the temp HOME inside the command (see `tests/doctor.test.ts`).
+- When you copy spacing into or out of a style: the `space-*` steps in `styles/gulf/style.json` are in rem of the 9.5 pt body (1rem is about 12.67 px), so px values with the same numbers draw larger.
 - When you change the `playwright` version: keep it exact (no `^`), then rerun the install command.
 - `typescript` is the native Go `tsc`, pinned at `7.1.0-beta`: the owner asked for the 7.1 line (13 Nov 2026). When you bump it, stay on 7.1.
 - Tests run `folio build` as a subprocess on sources in `tests/fixtures/` and inspect only the outputs (T1). Do not assert on HTML, class names or internal modules. A test calls a module directly only when no allowed input reaches the behaviour through the command, and its header comment says why (see `tests/offline.test.ts`).
