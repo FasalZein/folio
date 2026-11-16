@@ -181,7 +181,7 @@ describe("deck", () => {
   });
 
   test(
-    "a three-slide deck builds to three 16:9 PDF pages and three page images, with no speaker notes in any output",
+    "a three-slide deck builds to three 16:9 PDF pages and three page images, with no speaker notes in the PDF, the HTML or the page images",
     async () => {
       const source = fixtureSource("three-slides");
       const slides = fixtureLines("three-slides").filter((line) => line.startsWith("::slide{")).length;
@@ -217,6 +217,30 @@ describe("deck", () => {
         expect(pages.join("\n")).not.toContain(note);
         expect(html).not.toContain(note);
       }
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  // #66: the PowerPoint file carries each slide's :::notes text in that slide's speaker notes.
+  test(
+    "each :::notes block is the speaker notes of its own slide in the .pptx; a slide with no notes block has none",
+    () => {
+      const run = folio("build", fixtureSource("three-slides"));
+      expectOnlyPlainTextNotices(run.stderr);
+      expect(run.exitCode).toBe(0);
+      const pptx = unzipSync(new Uint8Array(readFileSync(join(workDir, "three-slides", "three-slides", "three-slides.pptx"))));
+      /** The text of the notes slide that slide n links to, or "" when it links to none. */
+      const notesText = (n: number): string => {
+        const rels = strFromU8(pptx[`ppt/slides/_rels/slide${n}.xml.rels`]!);
+        const target = /Target="\.\.\/notesSlides\/([^"]+)"/.exec(rels)?.[1];
+        if (target === undefined) return "";
+        return [...strFromU8(pptx[`ppt/notesSlides/${target}`]!).matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(([, text]) => text).join("\n");
+      };
+      const [first = "", third = ""] = notesOf("three-slides");
+      expect(notesText(1)).toContain(first);
+      expect(notesText(2)).not.toContain(first);
+      expect(notesText(2)).not.toContain(third);
+      expect(notesText(3)).toContain(third);
     },
     BUILD_TIMEOUT_MS,
   );

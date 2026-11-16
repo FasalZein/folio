@@ -21,7 +21,7 @@ import { label } from "./components/label";
 //   :::title                    a region of the slide's layout, as a named block
 //   Harbour Lantern Review
 //   :::
-//   :::notes                    speaker notes: kept as plain data, never rendered
+//   :::notes                    speaker notes: written only to the PowerPoint file's notes (#66)
 //   Welcome the board.
 //   :::
 //

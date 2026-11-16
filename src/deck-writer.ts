@@ -195,7 +195,8 @@ export interface DeckWriter {
    * Adds a slide on a defined layout. Keys are placeholder names; each value
    * is the placeholder's paragraphs. Shapes before come ahead of the
    * placeholder text, shapes after follow it; charts are drawn last, in order.
+   * notes, if any, are the slide's speaker notes as written (D11, #66).
    */
-  addSlide(layout: string, text: Readonly<Record<string, readonly SlideParagraph[]>>, charts?: readonly BarChartSpec[], shapes?: SlideShapes): void;
+  addSlide(layout: string, text: Readonly<Record<string, readonly SlideParagraph[]>>, charts?: readonly BarChartSpec[], shapes?: SlideShapes, notes?: string): void;
   toBytes(): Promise<Uint8Array>;
 }
