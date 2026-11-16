@@ -9,6 +9,7 @@ Direction: calm and exact. One deep teal card per page on grey paper, white card
 - After the approval, two values were set to roles with no other change: the cover title uses the `display` role (the prototype showed 64 px; now 57 px), and the lead tile number on the tile grid slide uses 1.5 times `number` (the prototype showed 1.9 times). The sheet as approved is kept in `final/approved-as-seen/`.
 - Decisions this note follows: D26, D27, D32, D48, D52, D65 to D71.
 - Scope: the light tone of Gulf (D52). The dark and accent tones are not designed yet.
+- Tables, pictures and heading levels (#89, #88, D126): the owner chose in round 1 on 16 Nov 2026. His words: "Headings: A Step down", "Table: A Open rules", "Table slide: A Title on top", "Layout name: data-table", "Picture: A Round, grey caption", "Image slides: B Inset card", "Slide text: Top", and for the rules "Numbers right, Header repeats, Source line, Slide caption, Centre crop". Approved page images: `~/.pi/artifacts/design/folio-89-gulf-tables-pictures/final/` (`shots/`, the prototype `index.html`, contact images `contact-pages.png` and `contact-slides.png`). The round with every option: `~/.pi/artifacts/design/folio-89-gulf-tables-pictures/rounds/round-1/`. He approved this note as written: "Yes, approve".
 
 ## Design tree
 
@@ -32,6 +33,11 @@ Direction: calm and exact. One deep teal card per page on grey paper, white card
 - Diagram / timeline -> pill bars in one card (round 2)
 - Diagram / nested arcs -> as shown, at most 4 arcs (round 2)
 - Images -> the sample sheet has no pictures. On folio documents, a picture comes from the user or is made with the imagegen skill (owner, 13 Nov 2026).
+- Text / heading levels -> step down: `##` heading, `###` bold body, `####` grey label (#89 round 1, 16 Nov 2026)
+- Table / data table on a page -> open rules (#89 round 1)
+- Slide layout / data table -> title on top, named `data-table` (#89 round 1)
+- Picture / frame -> card corner, grey caption under it (#89 round 1)
+- Slide layout / image left, image right, full image -> inset card, text at the top (#89 round 1)
 
 ## Roles that change
 
@@ -121,6 +127,70 @@ These rules apply to every diagram that folio draws (D66), grid diagrams and flo
   - The top item is filled `panel`; the others `tile`. Rows spread evenly over the card.
 - **Contrast of marks.** Tint marks on a white card are 1.39:1. This passes because every mark carries its value as text (WCAG 1.4.11 exception). A chart must never drop its value labels in Gulf.
 
+## Heading levels (#88)
+
+Owner choice in the #89 round on 16 Nov 2026: "Headings: A Step down". No type role is added; D27 stays as it is. Image: `~/.pi/artifacts/design/folio-89-gulf-tables-pictures/final/shots/page-7.png`.
+
+| Level | Role | Weight | Colour | Space above | Space below |
+|---|---|---|---|---|---|
+| `#` (h1) | `title` | role | `ink` | 0 | `space-5` |
+| `##` (h2) | `heading` | role (500) | `ink` | `space-6` | `space-3` |
+| `###` (h3) | `body` | 650 | `ink` | `space-5` | `space-2` |
+| `####` (h4), `#####`, `######` | `label` | role (650) | `muted` | `space-4` | `space-1` |
+
+- On A4 the sizes are 14.25pt, 9.5pt and 7.7pt, so each level is smaller than the one above it. A heading is never smaller than the label role.
+- `muted` on `paper` is 5.52:1 (passes 4.5:1). On a white card a level 4 heading is 6.08:1.
+- Card headings, the endnote list heading, cover, chart and decision tree text keep their roles (D70, D88, D124).
+- Contents list, running header and PDF bookmarks do not change: they read the levels, not the look.
+
+## Data table (D103 to D108)
+
+Owner choice in the #89 round on 16 Nov 2026: "Table: A Open rules", with the rules "Numbers right", "Header repeats" and "Source line". Images: `~/.pi/artifacts/design/folio-89-gulf-tables-pictures/final/shots/page-7.png` (the table starts) and `page-8.png` (it continues with its header row).
+
+- **Place.** On the paper, no card. The table takes the column width. `space-4` above it, `space-3` below it.
+- **Header row.** `label` role, `muted`, bottom-aligned. A `line-weight` rule in `ink` under the header row.
+- **Body rows.** `body` role, `ink`, cells top-aligned. A `line-weight` rule in `line` under every body row, the last one too. No fills, no zebra rows, no vertical rules.
+- **Cell space.** `space-2` above and below the text. `space-4` between columns. No space at the outer left and right edges, so the table lines up with the text column.
+- **Number columns.** Right-aligned, the header cell too. Digits of equal width (D27). A number cell does not wrap; a text cell wraps.
+- **Across pages (D106).** The table breaks between rows. The header row repeats at the top of the next page with the same look. No "continued" text.
+- **Source line (D107).** The plain line under a table that gives its source is `body` role, `muted`.
+- **On a slide.** The same look, with every role at the slide type scale (D73), and `space-3` above and below the cell text.
+- **PowerPoint (D108).** A native table: no cell fills, a bottom border in `ink` under the header row, a bottom border in `line` under each body row, no other borders. The fonts and colours come from the roles.
+
+## Picture frame (D109 to D111)
+
+Owner choice in the #89 round on 16 Nov 2026: "Picture: A Round, grey caption". Image: `~/.pi/artifacts/design/folio-89-gulf-tables-pictures/final/shots/page-8.png`.
+
+- **Corner.** `radius-card` (20 px). No border, no shadow.
+- **On a page.** The picture takes the column width; its height follows its proportions (D111). `space-4` above it, `space-3` below the caption.
+- **Caption.** Under the picture, `space-3` below its edge. `body` role, `muted`.
+- **In a slide region.** The whole picture shows inside the region (D111), with the same corner, and the caption under it.
+- **PowerPoint.** A picture with the rounded rectangle shape, its corner set as in "Radius values".
+
+## Slide layouts for tables and pictures
+
+Owner choices in the #89 round on 16 Nov 2026: "Table slide: A Title on top", "Layout name: data-table", "Image slides: B Inset card", "Slide text: Top", and the rules "Slide caption" and "Centre crop". Boxes are in stage pixels on the 1920 by 1080 stage (D13): x, y, width, height. Images with the boxes drawn: `~/.pi/artifacts/design/folio-89-gulf-tables-pictures/final/shots/slide-*-regions.png`; without: `~/.pi/artifacts/design/folio-89-gulf-tables-pictures/final/shots/slide-*.png`.
+
+| Layout | Region | Role | Box |
+|---|---|---|---|
+| `data-table` | title (a label may stand above it; up to two lines) | `title` | 84, 66, 1752, 250 |
+| `data-table` | table | `body` | 84, 340, 1752, 680 |
+| `image-left` | picture | none | 84, 66, 846, 954 |
+| `image-left` | title (a label may stand above it) | `title` | 996, 66, 840, 290 |
+| `image-left` | body | `body` | 996, 380, 840, 520 |
+| `image-left` | caption | `body`, `muted` | 996, 940, 840, 80 |
+| `image-right` | picture | none | 990, 66, 846, 954 |
+| `image-right` | title (a label may stand above it) | `title` | 84, 66, 840, 290 |
+| `image-right` | body | `body` | 84, 380, 840, 520 |
+| `image-right` | caption | `body`, `muted` | 84, 940, 840, 80 |
+| `full-image` | picture | none | 84, 66, 1752, 770 |
+| `full-image` | title (a label may stand above it; one line) | `title` | 84, 872, 1752, 148 |
+
+- **Data table slide.** The table sits at the top of its region; its height comes from its rows. A table that does not fit fails the overflow check (D106). The layout is not named "table": LibreOffice draws a layout of that name with a white background (spike finding 21; the spike's `dataTable` drew the paper colour).
+- **Crop area.** The picture region is the crop area. The picture fills it and is cropped from the centre (D111). Its corner is `radius-card`.
+- **Text.** The label and the title sit at the top of the title region. The body sits at the top of its region. The caption sits at the foot of the text column, on the line of the picture's lower edge. The full image layout has no caption; its title sits at the foot of its region, under the picture.
+- **Gaps.** 66 px between the picture and the text column, as between the two columns of the chart slide.
+
 ## Measured contrast pairs (T3)
 
 Rule used, because T3 names no threshold: WCAG 2.x. Text needs 4.5:1. Large text (24 px and over, or 18.66 px bold) needs 3:1. Lines and marks that carry meaning need 3:1. The text pairs were measured on the rendered prototype, on every element with text: 8 pairs, 0 failures (`final/contrast-probe.json`).
@@ -153,3 +223,4 @@ Do not set `muted` text on `tile`: 4.36:1 fails for small text. Text on tint car
 - The dark and accent tones of Gulf (D52).
 - The slide type scale is D73 in the specification. The contrast thresholds are in T3.
 - Status and evidence colours do not appear on the sample sheet; their values are unchanged.
+- The source line under a table (D107) is a plain line in the source. How the build tells it from other text is not decided here.
