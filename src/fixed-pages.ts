@@ -359,7 +359,8 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
  * fit its text (a flex item with min-width auto, such as a plain stat) holds
  * it, and passes the page content edge instead: measureFixedPages finds that
  * on fixed pages; in a flow document (flow true) this function compares the
- * text with the page's content column, outside the cover pages. Call it
+ * text with the page's content column, outside the cover pages. The text of
+ * a table cell is compared with the column on every document type. Call it
  * after measureFixedPages, which waits for the fonts.
  */
 async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit, "file">[]> {
@@ -396,8 +397,10 @@ async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit,
           range.selectNodeContents(node);
           const ink = range.getBoundingClientRect();
           const pastBox = Math.max(start - ink.left, ink.right - end);
-          const pastLeft = flow && el.closest(cover) === null ? column.left - ink.left : 0;
-          const pastRight = flow && el.closest(cover) === null ? ink.right - column.right : 0;
+          // A table cell grows to fit its text and pushes its table past the page edge (D106), on fixed pages too: compare its text with the column, so the problem names the text.
+          const againstColumn = el.closest(cover) === null && (flow || el.closest("td, th") !== null);
+          const pastLeft = againstColumn ? column.left - ink.left : 0;
+          const pastRight = againstColumn ? ink.right - column.right : 0;
           const [edge, past] = pastRight > kit.SUBPIXEL_PX ? (["right margin", pastRight] as const) : pastLeft > kit.SUBPIXEL_PX ? (["left margin", pastLeft] as const) : (["padding", pastBox] as const);
           if (ink.width === 0 || past <= kit.SUBPIXEL_PX) continue;
           // The closer of the two names the text: a table in a card names its cell.

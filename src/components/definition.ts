@@ -84,9 +84,10 @@ export type FieldValues<S extends Schema> = {
  * holds Markdown text; a fenced block (a code fence tagged with the component
  * name) holds a YAML data body. Ticket #29: an inline component is a text
  * directive of the same family as the data reference (:name[words]); it holds
- * the words in its brackets, and each says where it may stand.
+ * the words in its brackets, and each says where it may stand. D103: a
+ * Markdown pipe table is the data table.
  */
-export type ComponentForm = "named-block" | "fenced" | "inline";
+export type ComponentForm = "named-block" | "fenced" | "inline" | "pipe-table";
 
 /** Markdown inside a named block, kept as a Markdown tree. A fenced block has none. */
 export type MarkdownBody = Array<BlockContent | DefinitionContent>;
@@ -126,7 +127,9 @@ type FormAndExample<S extends Schema> =
   | { form: "named-block"; example: { fields: NoInfer<FieldValues<S>>; body: string } }
   | { form: "fenced"; example: { fields: NoInfer<FieldValues<S>> } }
   // The body is Markdown that shows the component in its place, such as above a heading.
-  | { form: "inline"; example: { fields: NoInfer<FieldValues<S>>; body: string } };
+  | { form: "inline"; example: { fields: NoInfer<FieldValues<S>>; body: string } }
+  // D103: the body is the Markdown pipe table itself.
+  | { form: "pipe-table"; example: { fields: NoInfer<FieldValues<S>>; body: string } };
 
 export type ComponentDefinition<S extends Schema, V extends string = string> = FormAndExample<S> & {
   name: string;

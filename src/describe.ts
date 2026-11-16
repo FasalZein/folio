@@ -20,6 +20,7 @@ const FORM_TEXT: Record<ComponentForm, string> = {
   "named-block": "named block: :::name{field=\"value\"} Markdown text :::",
   fenced: "fenced block: a code fence tagged with the name, holding a YAML data body",
   inline: "inline: :name[words], placed as the purpose says; no {attributes}",
+  "pipe-table": "pipe table: a Markdown pipe table; the first row is the header row, and :---, :---: or ---: under a header sets the alignment of its column",
 };
 
 /** D97: names the install check, so an agent that reads only describe finds it. */
@@ -104,6 +105,7 @@ function exampleSource(definition: ComponentDefinition<Schema>): string {
       return `${fence}${definition.name}{${attributes}}\n${body}\n${fence}`;
     }
     case "inline":
+    case "pipe-table":
       return definition.example.body;
     case "fenced":
       // A checked number (#35) is written back as its number; one with group separators (D82) as its text, which YAML reads back as the same text.

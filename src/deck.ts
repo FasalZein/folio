@@ -5,6 +5,7 @@ import type { MarkdownBody } from "./components/definition";
 import { DataFileError, type DataFile } from "./data-file";
 import { rejectNotes } from "./notes";
 import { rejectCovers } from "./components/cover";
+import { rejectTables } from "./components/data-table";
 import { contents } from "./components/contents";
 import { findRawHtml } from "./raw-html";
 import { findAddressProblems } from "./source-addresses";
@@ -231,6 +232,8 @@ function checkRegionBody(node: ContainerDirective, name: RegionName<SlideLayoutN
   structure.push(...rejectNotes(node, markdown, file, "deck"));
   // D19: slides are not derived from a document, so a deck has no sections to list.
   structure.push(...rejectContents(node, file));
+  // D108: no table slide layout yet.
+  structure.push(...rejectTables(node, file));
   // D22, D24: a cover is a page of a flow document; a slide takes none. As in
   // parseSource, that is the one reason: the region's components are not checked (#81).
   const covers = rejectCovers(node, file, "deck");
