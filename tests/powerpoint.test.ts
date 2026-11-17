@@ -342,9 +342,14 @@ describe("PowerPoint output", () => {
 
   // #80: the style check reads only the tables it needs. The EOT wrap reads
   // OS/2, head and name; the line count prediction reads the font through
-  // opentype.js, which needs cmap.
-  for (const [tag, reader] of [["OS/2", "the EOT wrap"], ["cmap", "opentype.js"]] as const) {
-    test(`#80: a style font file with no ${tag} table, which ${reader} cannot read, fails the deck build with a folio line naming the font file; nothing is written`, () => {
+  // opentype.js, which needs cmap. D127: the whole message is folio's, with no
+  // text from the library.
+  const damagedReasons = {
+    "OS/2": (path: string) => `folio: font file ${path} cannot be embedded in the PowerPoint file: the EOT wrap cannot read it: it has no OS/2, head or name table\n`,
+    cmap: (path: string) => `folio: font file ${path} cannot be read to measure text: it has no "cmap" table (D31)\n`,
+  };
+  for (const [tag, reader] of [["OS/2", "the EOT wrap"], ["cmap", "the text measure"]] as const) {
+    test(`#80, D127: a style font file with no ${tag} table, which ${reader} cannot read, fails the deck build with folio's reason naming the font file; nothing is written`, () => {
       const style = join(workDir, "styles", `no-${tag.replace("/", "")}`);
       cpSync(harbourStyle, style, { recursive: true });
       const fontPath = join(style, "fonts", "SpaceMono-Regular.ttf");
@@ -355,8 +360,7 @@ describe("PowerPoint output", () => {
       copyFileSync(join(fixtures, "three-slides.md"), source);
       const run = folio("build", source, "--style", style);
       expect(run.exitCode).toBe(1);
-      expect(run.stderr).toStartWith(`folio: font file ${fontPath} cannot be embedded in the PowerPoint file: ${reader} cannot read it: `);
-      expect(run.stderr.trimEnd().split("\n")).toHaveLength(1);
+      expect(run.stderr).toBe(damagedReasons[tag](fontPath));
       expect(existsSync(join(dir, "source"))).toBe(false);
     });
   }

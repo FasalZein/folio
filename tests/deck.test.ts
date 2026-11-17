@@ -542,4 +542,14 @@ describe("deck plain-text copy", () => {
     const line = lineOf("empty-callout", ":::callout");
     expect(run.stderr).toBe(`folio: ${source}:${line}: component "callout": the body is empty (write the note or warning between the opening and closing ::: lines)\n`);
   }, BUILD_TIMEOUT_MS);
+
+  // D127: a character no style font holds fails the fonts embedded check at its source line, naming the character.
+  test("an emoji in a slide region fails the fonts embedded check with the file, the line and the character; nothing is written", () => {
+    const source = fixtureSource("emoji");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const line = lineOf("emoji", "✅");
+    expect(run.stderr).toBe(`folio: build check "fonts embedded" failed: ${source}:${line}: the character "✅" (U+2705) is in no font file of style "Gulf", so Chrome draws it with a host font; remove it or use a style whose fonts hold it\n`);
+    expect(existsSync(join(workDir, "emoji", "emoji"))).toBe(false);
+  }, BUILD_TIMEOUT_MS);
 });
