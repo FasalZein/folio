@@ -125,9 +125,7 @@ a { color: var(--accent); }
 blockquote { padding-left: var(--space-4); border-left: var(--line-weight) solid var(--line); color: var(--muted); }
 hr { border: 0; border-top: var(--line-weight) solid var(--line); margin: var(--space-5) 0; }
 table { border-collapse: collapse; font-variant-numeric: tabular-nums lining-nums; }
-th { text-align: left; ${typeRole("label")} color: var(--muted); border-bottom: var(--line-weight) solid var(--ink); }
-th, td { padding: var(--space-2) var(--space-3) var(--space-2) 0; vertical-align: top; }
-td { border-bottom: var(--line-weight) solid var(--line); }
+th { text-align: left; ${typeRole("label")} color: var(--muted); }
 /* Chrome's own monospace font is not a style font, so the fonts embedded build check (T3) fails on it. No role names a monospace family yet. */
 code, pre { font-family: inherit; }
 /* Endnotes (D63), plain variant (D23): the marker at each place of citation and the notes list at the end. */
@@ -187,12 +185,15 @@ ${coverPageRule(style, frontMatter)}`;
 // Ticket #31 (D22, D23): the cover is a fixed full page of a flow document,
 // on a named page with no running header, footer or page number. It is as
 // tall as the page's content area, written in as values like the @page rule.
+// D129: the body holds that height as --page-content-height; a flow diagram
+// on a page, and a card that holds one, fits it (src/flow-diagram.ts).
 function coverPageRule(style: Style, frontMatter: FrontMatter): string {
   const r = style.roles;
   return `@page ${COVER_CLASS} {
 ${NO_FURNITURE_CSS}
 }
-.${COVER_CLASS} { box-sizing: border-box; height: calc(${frontMatter.type.pageSize.heightMm}mm - ${r["page-margin-top"]} - ${r["page-margin-bottom"]}); }`;
+body { --page-content-height: calc(${frontMatter.type.pageSize.heightMm}mm - ${r["page-margin-top"]} - ${r["page-margin-bottom"]}); }
+.${COVER_CLASS} { box-sizing: border-box; height: var(--page-content-height); }`;
 }
 
 // Ticket #17: in a browser window the HTML file shows the page as a paper

@@ -198,7 +198,18 @@ const diagramFit: BuildCheck = {
   },
 };
 
-const BUILD_CHECKS: readonly BuildCheck[] = [pageSize, fontsEmbedded, overflow, pageCount, diagramText, diagramFit];
+// D129: no flow diagram on a page is taller than the page content height with its text at the smallest type role: it would be split over pages.
+const diagramHeight: BuildCheck = {
+  name: "diagram height",
+  run(_pdf, _type, _style, layout) {
+    return (layout.diagramHeight ?? []).map(
+      (t) =>
+        `${t.file}:${t.line ?? "?"}: component "${t.component}": the diagram needs ${mm(t.neededMm)} mm of height with its text at the smallest type role "${t.smallestRole}", and the page has room for ${mm(t.availableMm)} mm; cut nodes or lines so that it fits on one page`,
+    );
+  },
+};
+
+const BUILD_CHECKS: readonly BuildCheck[] = [pageSize, fontsEmbedded, overflow, pageCount, diagramText, diagramFit, diagramHeight];
 
 const SLIDE_PART = /^ppt\/slides\/slide(\d+)\.xml$/;
 const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };

@@ -10,6 +10,7 @@ Direction: calm and exact. One deep teal card per page on grey paper, white card
 - Decisions this note follows: D26, D27, D32, D48, D52, D65 to D71.
 - Scope: the light tone of Gulf (D52). The dark and accent tones are not designed yet.
 - Tables, pictures and heading levels (#89, #88, D126): the owner chose in round 1 on 16 Nov 2026. His words: "Headings: A Step down", "Table: A Open rules", "Table slide: A Title on top", "Layout name: data-table", "Picture: A Round, grey caption", "Image slides: B Inset card", "Slide text: Top", and for the rules "Numbers right, Header repeats, Source line, Slide caption, Centre crop". Approved page images: `~/.pi/artifacts/design/folio-89-gulf-tables-pictures/final/` (`shots/`, the prototype `index.html`, contact images `contact-pages.png` and `contact-slides.png`). The round with every option: `~/.pi/artifacts/design/folio-89-gulf-tables-pictures/rounds/round-1/`. He approved this note as written: "Yes, approve".
+- Logo places and the endnote marker (#90, D119, D125, D126): the owner chose in the GII round on 17 Nov 2026. His words: "Cover: A Top right", "Pages: A Header right", "Slide: C Top right", "Size: As shown", "Chip: A Rounded, blue tint". He approved the look and this note as written: "Yes, approve". Approved images: `~/.pi/artifacts/design/folio-90-gii-kit-look/final/shots/` (`page-cover-gulf.png`, `page-header-gulf.png`, `slide-cover-gulf.png`; the GII images are in the same folder), prototype `~/.pi/artifacts/design/folio-90-gii-kit-look/final/index.html`. The round with every option: `~/.pi/artifacts/design/folio-90-gii-kit-look/rounds/round-1/`.
 
 ## Design tree
 
@@ -38,10 +39,13 @@ Direction: calm and exact. One deep teal card per page on grey paper, white card
 - Slide layout / data table -> title on top, named `data-table` (#89 round 1)
 - Picture / frame -> card corner, grey caption under it (#89 round 1)
 - Slide layout / image left, image right, full image -> inset card, text at the top (#89 round 1)
+- Kit logo / page cover, other pages, slide cover -> top right in all three (#90 round 1, 17 Nov 2026)
+- Endnote marker -> Gulf keeps the number variant; the chip variant is drawn in Gulf values too (#90 round 1)
+- Primitive / accent tint -> new colour role `accent-tint`, #dde4e6 in Gulf (#90 round 1)
 
 ## Roles that change
 
-All other roles keep the values in `style.json`. No new role is added.
+All other roles keep the values in `style.json`. The #90 round adds one colour role, `accent-tint`; see "Endnote marker".
 
 | Role | Old value | New value | Reason |
 |---|---|---|---|
@@ -79,6 +83,7 @@ Rejected new role: a grey `mark` colour for chart marks. The owner chose the tin
 | chip | pill-filled | A full pill, `label` role. Used for line labels in diagrams. |
 | big number tile | label-top | Label at the top (`label` role), the number (`number` role), then the caption (`body` role). The label sits at the top edge and the caption at the foot; in a tile of natural height the number sits right above the caption. Lead tiles set their number at 1.5 times `number`: the panel tile of a tile grid, and the top row of a stats page. |
 | title highlight | grey-part | The second part of a title in `muted` (`panel-muted` on a panel). PowerPoint draws it as a second text run. |
+| data table | open-rules | The table on the paper, no card: see "Data table". The other variant, white-card (#89 round option B), puts the same rules in a white card; Gulf does not use it. |
 | bar chart, ranked bar list | title-takeaway | The takeaway, the title of the chart block, in the `title` role (D124). |
 | cover | panel | The panel card fills the page above a row of three tiles. The label sits at the top of the panel; the title (`display`) and a meta line (`body`, `panel-muted`) sit at its foot. The tiles: one tint, two white. |
 
@@ -192,6 +197,37 @@ Owner choices in the #89 round on 16 Nov 2026: "Table slide: A Title on top", "L
 - **Text.** The label and the title sit at the top of the title region. The body sits at the top of its region. The caption sits at the foot of the text column, on the line of the picture's lower edge. The full image layout has no caption; its title sits at the foot of its region, under the picture.
 - **Gaps.** 66 px between the picture and the text column, as between the two columns of the chart slide.
 
+## Logo places (D119)
+
+Owner choice in the #90 round on 17 Nov 2026: "Cover: A Top right", "Pages: A Header right", "Slide: C Top right", "Size: As shown". The places and sizes are the same in Gulf and in the GII style. Images: `~/.pi/artifacts/design/folio-90-gii-kit-look/final/shots/page-cover-gulf.png`, `page-header-gulf.png`, `slide-cover-gulf.png`.
+
+- **Which file.** The dark logo goes on light grounds (paper, card, tile). The light logo goes on the panel colour. Without a kit there is no logo, and the page does not change.
+- **Size.** Each place fixes the logo height. The width follows the logo's proportions (the GII logo is 285 by 111, so 2.57 times its height).
+
+| Place | File | Height | Position |
+|---|---|---|---|
+| Page cover | light (on the panel) | 40 px on A4 (10.6 mm) | Inside the panel at its top right. Its top and right edges sit at the panel padding (`space-7`). Its top is level with the top of the cover label, which stays at the top left. |
+| Other pages: report pages 2 on, and the one page of a one-pager | dark | 16 px on A4 (4.2 mm) | In the top margin, at the right. Its right edge is on the right page margin. It is centred on the header line, opposite the running header. The footer does not change. |
+| Slide cover | dark (the cover slide is on paper) | 96 stage px (0.667 in) | Top right. Right edge at x 1760 (the right edge of the title region), top at y 110. For the GII logo the box is 1514, 110, 246, 96. |
+
+- A4 values are CSS pixels at 96 px per inch; stage values are on the 1920 by 1080 stage (D13).
+- The slide cover keeps its regions (title at y 300, subtitle at y 700). The logo does not take a region.
+
+## Endnote marker (D63, D125)
+
+Owner choice in the #90 round on 17 Nov 2026: "Chip: A Rounded, blue tint". A style picks one of two variants of the endnote marker. **Gulf picks `number`**, and its output does not change. Images: `~/.pi/artifacts/design/folio-90-gii-kit-look/final/shots/chip-gii.png` (the chip in GII values); every variant in Gulf and GII values: `~/.pi/artifacts/design/folio-90-gii-kit-look/rounds/round-1/shots/q4.png` and `q4z.png`.
+
+- **`number` (today).** The note number is raised (superscript, line height 0) at the place of citation, a link in `accent` with no underline. The notes list is a numbered list. The list starts under a `line` rule (`line-weight`), with the heading "Notes".
+- **`chip`.** The number sits in a small chip right after the cited word.
+  - Shape: a rounded rectangle, 17 px high on A4, at least 18 px wide, 5 px of space at each side of the number. Its corner is a quarter of its height (4 px). The variant fixes the shape; it uses no radius role. (GII's screen chip is 24 px high with a 6 px corner; the print chip is scaled to the body text.)
+  - Fill `accent-tint`. Number in `accent`, `label` role size and weight, digits of equal width, centred.
+  - It sits 3 px after the cited word, 1 px above the text baseline, and never starts a line: the word and its chip stay together.
+  - It is a link to its note, as the number is.
+  - Notes list: no list numbers. Each note starts with the same chip (not a link) in a 28 px column; the note text is `body`.
+- **New colour role `accent-tint`.** The fill of the chip. Value: 10% `accent` mixed over `paper` in OKLAB. Gulf: **#dde4e6**. GII style: #e0e4e3. A style that picks `number` still holds a value, because every style holds every role (D26).
+- Contrast: `accent` on `accent-tint` is text and needs 4.5:1. Gulf: 5.91:1. The chip fill against the paper carries no meaning on its own (the number does), so it has no contrast pair.
+- On a slide: notes are not built on decks (D63), so the chip has no slide size.
+
 ## Measured contrast pairs (T3)
 
 Rule used, because T3 names no threshold: WCAG 2.x. Text needs 4.5:1. Large text (24 px and over, or 18.66 px bold) needs 3:1. Lines and marks that carry meaning need 3:1. The text pairs were measured on the rendered prototype, on every element with text: 8 pairs, 0 failures (`final/contrast-probe.json`).
@@ -206,6 +242,7 @@ Rule used, because T3 names no threshold: WCAG 2.x. Text needs 4.5:1. Large text
 | panel-ink #ffffff | panel #0d4f5b | 9.18 | panel text |
 | panel-muted #a7ccd1 | panel #0d4f5b | 5.34 | panel labels and captions, grey part on the cover |
 | paper #f3f4f5 | ink #172024 | 15.03 | "Yes" and "No" line labels |
+| accent #0d5c6b | accent-tint #dde4e6 | 5.91 | chip number (chip variant only; Gulf uses the number variant) |
 | ink line #172024 | paper #f3f4f5 | 15.03 | diagram lines (non-text, 3:1) |
 | panel #0d4f5b | card #ffffff | 9.18 | highlight bar, top ranked bar, takeaway arc |
 | panel #0d4f5b | paper #f3f4f5 | 8.34 | start node |
