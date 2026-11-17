@@ -11,7 +11,9 @@
   "variants": {
     "stat-row": "plain",
     "label": "bracket",
-    "mark": "marker"
+    "mark": "marker",
+    "bar-chart": "title-takeaway",
+    "ranked-bar-list": "title-takeaway"
   },
   "roles": {
     "paper": "#fff8e7",
