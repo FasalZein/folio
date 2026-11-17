@@ -37,13 +37,14 @@ export async function build(sourcePath: string, styleOverride: string | undefine
   const place = outputPlace(source, sourcePath);
 
   // Check the front matter, the style and every component before anything is rendered or written.
-  const { frontMatter, body, keyLines } = splitSource(readFileSync(source, "utf8"), sourcePath);
+  const text = readFileSync(source, "utf8");
+  const { frontMatter, body, keyLines } = splitSource(text, sourcePath);
   // A style path in front matter is relative to the source; one from --style to the working folder.
   const style = styleOverride === undefined ? loadStyle(frontMatter.style, dirname(source)) : loadStyle(styleOverride);
   const data = loadFrontMatterData(frontMatter, keyLines, source, sourcePath);
   const { html, pptx, notices } = await renderBody(body, sourcePath, data, style, frontMatter, keyLines);
 
-  const pdfPath = await writeOutputs(html, place, frontMatter.type, style, pptx, sourcePath);
+  const pdfPath = await writeOutputs(html, place, frontMatter.type, style, pptx, { file: sourcePath, text });
   // Content the PowerPoint file holds only as plain text is named, not
   // dropped; only a build that wrote its outputs names it.
   for (const notice of notices) console.error(`folio: ${notice}`);

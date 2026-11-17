@@ -3,9 +3,12 @@ import { readFileSync, statSync } from "node:fs";
 // D31: a style carries SIL OFL font files from the Google Fonts repository:
 // TrueType or OpenType (sfnt) files. folio reads three facts from each when
 // the style is loaded: its format, for the @font-face rule; its PostScript
-// name, to match it with a font in the PDF; and its embedding flag.
+// name, to match it with a font in the PDF; and its embedding flag. It keeps
+// the file's bytes too (D127): every later step of the build (the @font-face
+// rule, the PowerPoint file, text measuring) uses them, so each font file is
+// read once per build.
 export type FontFormat = "truetype" | "opentype";
-export type FontFileFacts = { format: FontFormat; postScriptName: string | undefined; fsType: number };
+export type FontFileFacts = { format: FontFormat; postScriptName: string | undefined; fsType: number; data: Uint8Array };
 
 /** A style font file that is not a usable TrueType or OpenType font; the message is the reason. */
 export class NotAFontError extends Error {}
@@ -42,8 +45,8 @@ const SIGNATURES: Record<string, FontFormat | string> = {
 type Table = { offset: number; length: number };
 
 /**
- * Reads the format, the PostScript name (name table, ID 6) and the OS/2
- * fsType of a TrueType or OpenType font file. Throws NotAFontError when the
+ * Reads the bytes, the format, the PostScript name (name table, ID 6) and the
+ * OS/2 fsType of a TrueType or OpenType font file. Throws NotAFontError when the
  * file is another kind of file or its tables run past its end.
  */
 export function readFontFile(path: string): FontFileFacts {
@@ -54,8 +57,11 @@ export function readFontFile(path: string): FontFileFacts {
   const tables = tableDirectory(data);
   // The OS/2 table is checked before the name table, so a font damaged in both reports OS/2.
   const flags = fsType(data, tables.get("OS/2"));
-  return { format: signature, postScriptName: postScriptName(data, tables.get("name")), fsType: flags };
+  return { format: signature, postScriptName: postScriptName(data, tables.get("name")), fsType: flags, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
 }
+
+/** The tag of every table of a font file that readFontFile read. */
+export const tableTags = (data: Uint8Array): string[] => [...tableDirectory(Buffer.from(data.buffer, data.byteOffset, data.byteLength)).keys()];
 
 /** Every table of the font by its tag. Throws when the header, the directory or a table runs past the end of the file. */
 function tableDirectory(data: Buffer): Map<string, Table> {

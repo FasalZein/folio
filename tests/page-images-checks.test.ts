@@ -224,12 +224,18 @@ describe("build checks", () => {
   );
 
   test(
-    "a character that no style font has makes Chrome use a host font, which fails the fonts embedded check",
+    "a character that no style font has makes Chrome use a host font, which fails the fonts embedded check at its source line, naming the character",
     () => {
       const source = copyFixture("build-checks/missing-glyph.md", "glyph");
       const run = folio("build", source);
       expect(run.exitCode).toBe(1);
-      expect(run.stderr).toMatch(/^folio: build check "fonts embedded" failed: font "[^"]+" is not from a font file of style "Gulf"/m);
+      // D127: the problem names the source line and the character, not only the host font.
+      const lines = readFileSync(source, "utf8").split("\n");
+      const lineOf = (character: string) => lines.findIndex((line) => line.includes(character)) + 1;
+      const note = 'is in no font file of style "Gulf", so Chrome draws it with a host font; remove it or use a style whose fonts hold it';
+      expect(run.stderr).toBe(
+        [`folio: build check "fonts embedded" failed: ${source}:${lineOf("☃")}: the character "☃" (U+2603) ${note}`, `folio: build check "fonts embedded" failed: ${source}:${lineOf("✅")}: the character "✅" (U+2705) ${note}`, ""].join("\n"),
+      );
       expect(existsSync(join(workDir, "glyph", "missing-glyph"))).toBe(false);
     },
     BUILD_TIMEOUT_MS,
@@ -253,7 +259,7 @@ describe("build checks", () => {
       const report = builtDocumentType("report");
       if (report === undefined) throw new Error("report is a built document type");
       // US Letter is 8.5 x 11 in: 612 x 792 pt.
-      await expect(checkPdf(new Uint8Array(pdf), report, loadStyle("gulf"), { model: "flow", pages: [] }, [])).rejects.toThrow(/^build check "page size" failed: page 1 is 61\d\.\d\d x 79\d\.\d\d pt, expected A4 portrait \(595\.28 x 841\.89 pt\) for document type report$/);
+      await expect(checkPdf(new Uint8Array(pdf), report, loadStyle("gulf"), { model: "flow", pages: [] }, [], { file: "made.md", text: "" })).rejects.toThrow(/^build check "page size" failed: page 1 is 61\d\.\d\d x 79\d\.\d\d pt, expected A4 portrait \(595\.28 x 841\.89 pt\) for document type report$/);
     },
     BUILD_TIMEOUT_MS,
   );

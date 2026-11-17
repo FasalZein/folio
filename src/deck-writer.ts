@@ -183,7 +183,7 @@ export type DiagramGroup = { readonly name: string; readonly box: Box; readonly 
 export type SlideShapes = { readonly before: readonly TextShape[]; readonly after: readonly TextShape[]; readonly groups?: readonly DiagramGroup[] | undefined; readonly filledRegions?: readonly string[] | undefined };
 
 /** D42: a font file embedded in the package, in one face slot of its family. */
-export type EmbeddedFont = { readonly family: string; readonly slot: "regular" | "italic"; readonly data: Uint8Array };
+export type EmbeddedFont = { readonly family: string; readonly slot: "regular" | "italic"; readonly path: string; readonly data: Uint8Array };
 
 export type LayoutSpec = { name: string; background: ThemeColour; placeholders: readonly TextPlaceholder[] };
 
