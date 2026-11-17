@@ -1,0 +1,49 @@
+{
+  "name": "Larkspur",
+  "style": "gulf",
+  "colours": {
+    "paper": "#f7f1e6",
+    "ink": "#2a1a33",
+    "accent": "#6a2c70",
+    "panel": "#4a2352",
+    "panel-muted": "#e3cfe6"
+  },
+  "type": {
+    "display": {
+      "family": "Space Mono",
+      "weight": 400
+    },
+    "title": {
+      "family": "Space Mono",
+      "weight": 400
+    },
+    "heading": {
+      "family": "Space Mono",
+      "weight": 400
+    },
+    "body": {
+      "family": "Space Mono",
+      "weight": 400
+    },
+    "label": {
+      "family": "Space Mono",
+      "weight": 400
+    },
+    "number": {
+      "family": "Space Mono",
+      "weight": 400
+    }
+  },
+  "fonts": [
+    {
+      "family": "Space Mono",
+      "file": "fonts/SpaceMono-Regular.ttf",
+      "weight": "400",
+      "style": "normal"
+    }
+  ],
+  "logos": {
+    "light": "logo-light.svg",
+    "dark": "logo-dark.png"
+  }
+}

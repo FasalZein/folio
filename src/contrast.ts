@@ -129,7 +129,11 @@ const COLOUR_ROLES = ROLE_NAMES.filter((role) => ROLES[role] === "colour");
 function roleLabel(colour: Rgba, style: Style): string {
   const hex = toHex(colour);
   const roles = COLOUR_ROLES.filter((role: RoleName) => String(style.roles[role]).toLowerCase() === hex);
-  return roles.length === 0 ? `${hex} (no colour role)` : `${roles.join(" or ")} (${hex})`;
+  if (roles.length === 0) return `${hex} (no colour role)`;
+  // D115: a colour the kit set names the kit, so its owner knows where to fix it.
+  const kit = style.kit;
+  const fromKit = kit !== undefined && roles.some((role) => kit.roles.has(role)) ? ` from kit "${kit.name}"` : "";
+  return `${roles.join(" or ")} (${hex})${fromKit}`;
 }
 
 /** Where a shown colour is, as the end of a problem line: " (at line 4, component "card")", or nothing. */
