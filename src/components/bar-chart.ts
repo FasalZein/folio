@@ -1,5 +1,5 @@
-import { BAR_CHART_CSS, barChartTexts, renderBarChartHtml, type BarChart } from "../chart";
-import { takeawayMarkProblems } from "../chart-text";
+import { barChartCss, barChartTexts, renderBarChartHtml, type BarChart } from "../chart";
+import { TAKEAWAY_VARIANTS, takeawayMarkProblems, takeawayVariantCss } from "../chart-text";
 import { defineComponent, type FieldProblem, type FieldValues } from "./definition";
 import { mark } from "./mark";
 
@@ -101,10 +101,11 @@ export const barChart = defineComponent({
     },
   },
   schema: SCHEMA,
-  variants: ["plain"],
+  variants: TAKEAWAY_VARIANTS,
   variantHelp: {
-    plain:
-      `horizontal bars ranked largest first by the first series; one value per category in each series, printed after the bar's end with the unit after it; a single series' name is the line above the plot, several series are each named on their first bar; highlight draws that category's bar in the panel colour, the other bars take the tile colour; the takeaway is the title of the chart block, its :${mark.name}[words] drawn as the title's second part; the highlight (labelled by highlight-label, else the category name) and the total are tiles beside the chart`,
+    "title-takeaway":
+      `horizontal bars ranked largest first by the first series; one value per category in each series, printed after the bar's end with the unit after it; a single series' name is the line above the plot, several series are each named on their first bar; highlight draws that category's bar in the panel colour, the other bars take the tile colour; the takeaway is the title of the chart block, set in the title role, its :${mark.name}[words] drawn as the title's second part; the highlight (labelled by highlight-label, else the category name) and the total are tiles beside the chart`,
+    "heading-takeaway": `as title-takeaway, with the takeaway set in the heading role`,
   },
   check: checkChart,
   // A chart's text in the order its HTML drawing prints (src/chart.ts), as plain lines: the PowerPoint copy of a chart that is not native (#45 draws a single-series chart on a chart slide natively).
@@ -112,7 +113,7 @@ export const barChart = defineComponent({
   renderers: {
     html: {
       render: (content, _markdown, place, bodyWidth) => renderBarChartHtml(barChartData(content.fields), bodyWidth, place?.box),
-      css: { plain: BAR_CHART_CSS },
+      css: takeawayVariantCss(barChartCss),
     },
   },
 });
