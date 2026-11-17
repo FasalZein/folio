@@ -284,21 +284,22 @@ async function measureDiagramHeight(page: Page): Promise<Omit<TallDiagram, "file
     page,
     (kit, { diagrams, componentAttribute, flowLineAttribute, typeRoles, card }) => {
       type El = { firstElementChild: El | null; lastElementChild: El | null; parentElement: El | null; style: { cssText: string }; getAttribute(name: string): string | null; closest(selector: string): El | null; matches(selector: string): boolean; appendChild(child: El): void; remove(): void; getBoundingClientRect(): { top: number; bottom: number; height: number } };
-      type Style = { fontSize: string; paddingTop: string; paddingBottom: string; borderTopWidth: string; borderBottomWidth: string };
+      type Style = { paddingTop: string; paddingBottom: string; borderTopWidth: string; borderBottomWidth: string };
       const { document, getComputedStyle } = globalThis as unknown as { document: { querySelectorAll(selector: string): Iterable<El>; createElement(tag: "div"): El }; getComputedStyle(el: El): Style };
       /** The height a card's padding, border and blocks other than the diagram take: their blocks run from its first child's top to its last child's bottom. */
       const cardOther = (holder: El, diagram: El) => {
         const style = getComputedStyle(holder);
-        const edges = ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"] as const;
-        const blocks = (holder.lastElementChild?.getBoundingClientRect().bottom ?? 0) - (holder.firstElementChild?.getBoundingClientRect().top ?? 0);
-        return edges.reduce((sum, edge) => sum + parseFloat(style[edge]), 0) + blocks - diagram.getBoundingClientRect().height;
+        const edges = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+        const first = holder.firstElementChild ?? diagram;
+        const last = holder.lastElementChild ?? diagram;
+        return edges + last.getBoundingClientRect().bottom - first.getBoundingClientRect().top - diagram.getBoundingClientRect().height;
       };
-      /** A CSS length in px, read in the diagram's place. */
-      const probe = (diagram: El, css: string, read: (el: El) => number) => {
+      /** A CSS length in px, read in the diagram's place (as a box height, so a role size reads too). */
+      const lengthPx = (diagram: El, length: string) => {
         const el = document.createElement("div");
-        el.style.cssText = `position: absolute; visibility: hidden; ${css}`;
+        el.style.cssText = `position: absolute; visibility: hidden; height: ${length};`;
         diagram.appendChild(el);
-        const px = read(el);
+        const px = el.getBoundingClientRect().height;
         el.remove();
         return px;
       };
@@ -307,10 +308,10 @@ async function measureDiagramHeight(page: Page): Promise<Omit<TallDiagram, "file
         const stage = diagram.firstElementChild;
         if (stage === null) continue;
         const holder = diagram.parentElement;
-        const available = probe(diagram, "height: var(--page-content-height);", (el) => el.getBoundingClientRect().height) - (holder !== null && holder.matches(card) ? cardOther(holder, diagram) : 0);
+        const available = lengthPx(diagram, "var(--page-content-height)") - (holder !== null && holder.matches(card) ? cardOther(holder, diagram) : 0);
         const needed = stage.getBoundingClientRect().height;
         if (available <= 0 || needed - available <= kit.SUBPIXEL_PX) continue;
-        const smallest = typeRoles.map((role) => ({ role, px: probe(diagram, `font-size: var(--${role}-size);`, (el) => parseFloat(getComputedStyle(el).fontSize)) })).reduce((a, b) => (b.px < a.px ? b : a));
+        const smallest = typeRoles.map((role) => ({ role, px: lengthPx(diagram, `var(--${role}-size)`) })).reduce((a, b) => (b.px < a.px ? b : a));
         const component = diagram.closest(`[${componentAttribute}]`);
         const flowLine = Number(diagram.getAttribute(flowLineAttribute));
         found.push({ component: component?.getAttribute(componentAttribute) ?? "diagram", line: Number.isInteger(flowLine) && flowLine > 0 ? flowLine : kit.sourceLine(component), smallestRole: smallest.role, neededMm: needed / kit.PX_PER_MM, availableMm: available / kit.PX_PER_MM });
