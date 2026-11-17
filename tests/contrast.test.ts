@@ -118,6 +118,20 @@ describe("contrast build check", () => {
   );
 
   test(
+    "the chip endnote marker's number is held to 4.5:1 on its fill",
+    () => {
+      // Style contrast-chip (#111, D125): Harbour with the chip variant;
+      // accent #c2410c on accent-tint #e8a07a is 2.40:1.
+      const run = build("chip-low");
+      expect(run.exitCode).toBe(1);
+      expect(contrastLines(run.stderr)).toEqual([
+        `folio: build check "contrast" failed: text in accent (#c2410c) on accent-tint (#e8a07a) is 2.40:1, under 4.5:1 for small text (at line ${lineOf("chip-low", "trimmed the wick")})`,
+      ]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "a line that carries meaning in colour alone is held to 3:1 against the colours next to it",
     () => {
       // Style contrast-mark: the warning callout's border, status-caution
