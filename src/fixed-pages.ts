@@ -270,8 +270,9 @@ async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "f
 
 /**
  * D129: the flow diagrams on a page that are taller than the room a page
- * gives them (--page-room, src/render.ts: the page content height, less the
- * padding of a card around it). The drawing shrinks to that
+ * gives them: the page content height (--page-content-height,
+ * src/render.ts), and in a card that height less the card's padding, border
+ * and other blocks. The drawing shrinks to that
  * height (src/flow-diagram.ts FLOW_DIAGRAM_CSS) but its node text no further
  * than the smallest type role, so a diagram that is still taller would be
  * split over pages. The line is its flow field's (FLOW_LINE_ATTRIBUTE), else
@@ -281,9 +282,17 @@ async function measureDiagramHeight(page: Page): Promise<Omit<TallDiagram, "file
   // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
   return measureInChrome(
     page,
-    (kit, { diagrams, componentAttribute, flowLineAttribute, typeRoles }) => {
-      type El = { firstElementChild: El | null; style: { cssText: string }; getAttribute(name: string): string | null; closest(selector: string): El | null; appendChild(child: El): void; remove(): void; getBoundingClientRect(): { height: number } };
-      const { document, getComputedStyle } = globalThis as unknown as { document: { querySelectorAll(selector: string): Iterable<El>; createElement(tag: "div"): El }; getComputedStyle(el: El): { fontSize: string } };
+    (kit, { diagrams, componentAttribute, flowLineAttribute, typeRoles, card }) => {
+      type El = { firstElementChild: El | null; lastElementChild: El | null; parentElement: El | null; style: { cssText: string }; getAttribute(name: string): string | null; closest(selector: string): El | null; matches(selector: string): boolean; appendChild(child: El): void; remove(): void; getBoundingClientRect(): { top: number; bottom: number; height: number } };
+      type Style = { fontSize: string; paddingTop: string; paddingBottom: string; borderTopWidth: string; borderBottomWidth: string };
+      const { document, getComputedStyle } = globalThis as unknown as { document: { querySelectorAll(selector: string): Iterable<El>; createElement(tag: "div"): El }; getComputedStyle(el: El): Style };
+      /** The height a card's padding, border and blocks other than the diagram take: their blocks run from its first child's top to its last child's bottom. */
+      const cardOther = (holder: El, diagram: El) => {
+        const style = getComputedStyle(holder);
+        const edges = ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"] as const;
+        const blocks = (holder.lastElementChild?.getBoundingClientRect().bottom ?? 0) - (holder.firstElementChild?.getBoundingClientRect().top ?? 0);
+        return edges.reduce((sum, edge) => sum + parseFloat(style[edge]), 0) + blocks - diagram.getBoundingClientRect().height;
+      };
       /** A CSS length in px, read in the diagram's place. */
       const probe = (diagram: El, css: string, read: (el: El) => number) => {
         const el = document.createElement("div");
@@ -297,9 +306,10 @@ async function measureDiagramHeight(page: Page): Promise<Omit<TallDiagram, "file
       for (const diagram of document.querySelectorAll(diagrams)) {
         const stage = diagram.firstElementChild;
         if (stage === null) continue;
-        const available = probe(diagram, "height: var(--page-room);", (el) => el.getBoundingClientRect().height);
+        const holder = diagram.parentElement;
+        const available = probe(diagram, "height: var(--page-content-height);", (el) => el.getBoundingClientRect().height) - (holder !== null && holder.matches(card) ? cardOther(holder, diagram) : 0);
         const needed = stage.getBoundingClientRect().height;
-        if (available === 0 || needed - available <= kit.SUBPIXEL_PX) continue;
+        if (available <= 0 || needed - available <= kit.SUBPIXEL_PX) continue;
         const smallest = typeRoles.map((role) => ({ role, px: probe(diagram, `font-size: var(--${role}-size);`, (el) => parseFloat(getComputedStyle(el).fontSize)) })).reduce((a, b) => (b.px < a.px ? b : a));
         const component = diagram.closest(`[${componentAttribute}]`);
         const flowLine = Number(diagram.getAttribute(flowLineAttribute));
@@ -307,7 +317,7 @@ async function measureDiagramHeight(page: Page): Promise<Omit<TallDiagram, "file
       }
       return found;
     },
-    { diagrams: FLOW_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, flowLineAttribute: FLOW_LINE_ATTRIBUTE, typeRoles: TYPE_ROLES },
+    { diagrams: FLOW_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, flowLineAttribute: FLOW_LINE_ATTRIBUTE, typeRoles: TYPE_ROLES, card: ".card" },
   );
   // Stryker restore all
 }

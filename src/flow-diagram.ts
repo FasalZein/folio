@@ -117,14 +117,18 @@ const LINE_TUCK = 4;
  * takes the column width, but its node text is never larger than the node
  * text role: a small tree drawn to the full column would print its text far
  * larger than any heading. D129: on a page it also fits the page content
- * height, less the padding of a card around it (--page-room, src/render.ts),
- * but its node text shrinks
+ * height (--page-content-height, src/render.ts), but its node text shrinks
  * no further than the smallest type role (--flow-text-min-size); a tree that
  * is still taller fails the diagram height check (src/fixed-pages.ts), so it
- * is never split over pages. Its bottom margin has no weight, so a card's
- * rule that its children have no margin (src/components/card.ts) holds and
- * the card fits the page with the diagram. Where no page height is set (a deck), the
+ * is never split over pages. Where no page height is set (a deck), the
  * height term falls back to the node text role term and changes nothing.
+ * In a card (src/components/card.ts, a flex column) the card is never
+ * taller than the page content height: its other blocks keep their height,
+ * and the diagram takes the room they leave, from its natural height
+ * (flex-basis) down to the height at the smallest type role (min-height);
+ * the stage then fills the diagram box as in a slide region. Its bottom
+ * margin has no weight, so the card's rule that its children have no
+ * margin holds. A card in a card is not counted twice (not built).
  * Every text size is its Pele size in units, so the
  * text scales with the diagram; the diagram text check (D66) fails the build
  * when it falls under the smallest type role. The diagram sits on the paper,
@@ -134,8 +138,12 @@ export const FLOW_DIAGRAM_CSS = `
 .flow-diagram { container-type: inline-size; break-inside: avoid; }
 :where(.flow-diagram) { margin: 0 0 var(--space-5); }
 [data-region] > .flow-diagram { container-type: size; height: 100%; margin: 0; }
-.flow-stage { --flow-unit: min(100cqw / var(--flow-width), var(--flow-text-role-size) / var(--flow-text-units), max(var(--page-room, calc(var(--flow-text-role-size) * var(--flow-height) / var(--flow-text-units))) / var(--flow-height), var(--flow-text-min-size) / var(--flow-text-units))); position: relative; margin: 0 auto; width: calc(var(--flow-width) * var(--flow-unit)); height: calc(var(--flow-height) * var(--flow-unit)); }
+.flow-stage { --flow-unit: min(100cqw / var(--flow-width), var(--flow-text-role-size) / var(--flow-text-units), max(var(--page-content-height, calc(var(--flow-text-role-size) * var(--flow-height) / var(--flow-text-units))) / var(--flow-height), var(--flow-text-min-size) / var(--flow-text-units))); position: relative; margin: 0 auto; width: calc(var(--flow-width) * var(--flow-unit)); height: calc(var(--flow-height) * var(--flow-unit)); }
 [data-region] > .flow-diagram > .flow-stage { --flow-unit: min(100cqw / var(--flow-width), 100cqh / var(--flow-height)); margin: 0 auto; top: calc((100cqh - var(--flow-height) * var(--flow-unit)) / 2); }
+.card:has(> .flow-diagram) { container-type: inline-size; box-sizing: border-box; max-height: var(--page-content-height); }
+.card:has(> .flow-diagram) > :not(.flow-diagram) { flex-shrink: 0; }
+.card > .flow-diagram { container-type: size; flex: 0 1 calc(var(--flow-height) * min(100cqw / var(--flow-width), var(--flow-text-role-size) / var(--flow-text-units))); min-height: calc(var(--flow-height) * min(100cqw / var(--flow-width), var(--flow-text-min-size) / var(--flow-text-units))); }
+.card > .flow-diagram > .flow-stage { --flow-unit: min(100cqw / var(--flow-width), 100cqh / var(--flow-height)); }
 .flow-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .flow-lines path { fill: none; stroke: var(--flow-line); stroke-width: var(--line-weight); vector-effect: non-scaling-stroke; }
 .flow-arrow { position: absolute; --flow-arrow-length: calc(4 * var(--flow-unit) + 2.2 * var(--line-weight)); width: var(--flow-arrow-length); height: calc(1.2 * var(--flow-arrow-length)); background: var(--flow-line); clip-path: polygon(0 0, 100% 50%, 0 100%); transform-origin: 100% 50%; transform: translate(-100%, -50%) rotate(var(--flow-arrow-turn)); }

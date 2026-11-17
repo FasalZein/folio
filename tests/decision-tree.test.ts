@@ -6,7 +6,7 @@
 // The fill test reads the statement region's box from src/slide-layouts.ts:
 // the box is layout data (D13), and no build output prints it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
@@ -377,6 +377,43 @@ describe("decision tree", () => {
       BUILD_TIMEOUT_MS,
     );
   }
+
+  test(
+    "a tree in a card with a label, a heading and text fits the room they leave on one page: the card is not split (D129, card case)",
+    async () => {
+      const source = fixtureSource("procedure-card");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const pages = await pageTexts(join(workDir, "procedure-card", "procedure-card.pdf"));
+      // The opening page and one card page: no page holds only the head of the card.
+      expect(pages.length).toBe(2);
+      const card = pages[1]!;
+      for (const words of ["Procedure 2 of 5", "Password and MFA reset", "keep the evidence of each check", "Receive reset request", "Reset password", "Send acknowledgement and keep evidence"]) expect(card).toContain(words);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a tree in a card that cannot fit the room the card's other content leaves, even at the smallest type role, fails at its flow line (D129, card case)",
+    () => {
+      const source = join(workDir, "procedure-card-too-tall.md");
+      const tall = readFileSync(join(fixtures, "too-tall.md"), "utf8");
+      const tree = tall.slice(tall.indexOf("```decision-tree"));
+      const head = readFileSync(join(fixtures, "procedure-card.md"), "utf8");
+      const text = head.slice(0, head.indexOf("```decision-tree")) + tree + ":::\n";
+      writeFileSync(source, text);
+      const flowLine = text.split("\n").findIndex((line) => line.startsWith("flow: |")) + 1;
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toMatch(new RegExp(`^folio: build check "diagram height" failed: ${escape(source)}:${flowLine}: component "decision-tree": the diagram needs [\\d.]+ mm of height with its text at the smallest type role "label", and the page has room for [\\d.]+ mm; cut nodes or lines`, "m"));
+      const room = Number(run.stderr.match(/room for ([\d.]+) mm/)![1]);
+      // The room is the page content height (267 mm) less the card padding and the card's label, heading and text.
+      expect(room).toBeLessThan(267 - 20);
+      expect(existsSync(join(workDir, "procedure-card-too-tall"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
 
   test(
     "no node of the tall tree is cut by a page edge: only one page image shows the outcome fill",

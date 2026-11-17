@@ -339,6 +339,7 @@ Process
 ### Added for #119 (16 Nov 2026)
 
 - **D129. Flow diagram on a page.** A flow diagram on a page is limited by the page content height as well as the column width. Its node text shrinks down to the smallest type role. A diagram that still does not fit fails the build at its `flow` line. It is never split over pages.
+  In a card, the diagram fits the room that the card's padding and its other blocks (a label, a heading, text) leave on one page, with the same smallest type role and the same failure.
 
 ## Testing Decisions
 
