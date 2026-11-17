@@ -6,7 +6,7 @@
 // The fill test reads the statement region's box from src/slide-layouts.ts:
 // the box is layout data (D13), and no build output prints it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
@@ -53,6 +53,12 @@ function lineOf(name: string, marker: string): number {
 async function pdfText(path: string): Promise<string> {
   const pdf = await getDocumentProxy(new Uint8Array(readFileSync(path)));
   return (await extractText(pdf, { mergePages: true })).text.replace(/\s+/g, " ");
+}
+
+/** The text of each page of a PDF, in page order. */
+async function pageTexts(path: string): Promise<string[]> {
+  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(path)));
+  return (await extractText(pdf, { mergePages: false })).text.map((page) => page.replace(/\s+/g, " "));
 }
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -339,6 +345,109 @@ describe("decision tree", () => {
   test("two decision trees on a Gulf report page equal their stored reference image", () => expectReferenceImages("decision-tree/report", "decision-tree-report-gulf"), BUILD_TIMEOUT_MS);
   test("the worst-case decision tree in Gulf equals its stored reference image", () => expectReferenceImages("decision-tree/worst-case", "decision-tree-worst-case-gulf"), BUILD_TIMEOUT_MS);
 
+  // D129 (#119): a tree on a page fits the page content height, its node text shrinking down to the smallest type role.
+  // The fixtures hold a question chain of 10 questions: at the heading role it is taller than the A4 content height (267 mm in Gulf), at the label role it is shorter.
+  const TALL_NODES = ["Access request", "Is the requester known?", "Is the review date set?", "Grant the access", ...Array.from({ length: 10 }, (_, i) => `Stop and log reason ${i + 1}`)];
+  const TALL_LABELS = 10;
+
+  /** The pages of a built PDF that hold any text of the tall tree, and their texts. */
+  async function treePages(pdf: string): Promise<string[]> {
+    return (await pageTexts(pdf)).filter((page) => TALL_NODES.some((node) => page.includes(node)));
+  }
+
+  for (const name of ["tall", "tall-card"]) {
+    test(
+      `a tree taller than the page at its natural size shrinks to fit the page height: every node text and line label sits on one page (D129, ${name})`,
+      async () => {
+        const source = fixtureSource(name);
+        const run = folio("build", source);
+        // The diagram text check (D66) passes: no node text falls under the smallest type role.
+        expect(run.stderr).toBe("");
+        expect(run.exitCode).toBe(0);
+        const pdf = join(workDir, name, `${name}.pdf`);
+        const pages = await treePages(pdf);
+        expect(pages.length).toBe(1);
+        // The heading page and the tree page: a card around the tree fits the page with it, so no page holds an empty part of the card.
+        expect((await pageTexts(pdf)).length).toBe(2);
+        const [page] = pages as [string];
+        for (const node of TALL_NODES) expect(page).toContain(node);
+        expect(count(page, "yes")).toBe(TALL_LABELS);
+        expect(count(page, "no")).toBe(TALL_LABELS);
+      },
+      BUILD_TIMEOUT_MS,
+    );
+  }
+
+  test(
+    "a tree in a card with a label, a heading and text fits the room they leave on one page: the card is not split (D129, card case)",
+    async () => {
+      const source = fixtureSource("procedure-card");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const pages = await pageTexts(join(workDir, "procedure-card", "procedure-card.pdf"));
+      // The opening page and one card page: no page holds only the head of the card.
+      expect(pages.length).toBe(2);
+      const card = pages[1]!;
+      for (const words of ["Procedure 2 of 5", "Password and MFA reset", "keep the evidence of each check", "Receive reset request", "Reset password", "Send acknowledgement and keep evidence"]) expect(card).toContain(words);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a tree in a card that cannot fit the room the card's other content leaves, even at the smallest type role, fails at its flow line (D129, card case)",
+    () => {
+      const source = join(workDir, "procedure-card-too-tall.md");
+      const tall = readFileSync(join(fixtures, "too-tall.md"), "utf8");
+      const tree = tall.slice(tall.indexOf("```decision-tree"));
+      const head = readFileSync(join(fixtures, "procedure-card.md"), "utf8");
+      const text = head.slice(0, head.indexOf("```decision-tree")) + tree + ":::\n";
+      writeFileSync(source, text);
+      const flowLine = text.split("\n").findIndex((line) => line.startsWith("flow: |")) + 1;
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toMatch(new RegExp(`^folio: build check "diagram height" failed: ${escape(source)}:${flowLine}: component "decision-tree": the diagram needs [\\d.]+ mm of height with its text at the smallest type role "label", and the page has room for [\\d.]+ mm; cut nodes or lines`, "m"));
+      const room = Number(run.stderr.match(/room for ([\d.]+) mm/)![1]);
+      // The room is the page content height (267 mm) less the card padding and the card's label, heading and text.
+      expect(room).toBeLessThan(267 - 20);
+      expect(existsSync(join(workDir, "procedure-card-too-tall"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "no node of the tall tree is cut by a page edge: only one page image shows the outcome fill",
+    () => {
+      const source = fixtureSource("tall");
+      expect(folio("build", source).exitCode).toBe(0);
+      const tile = rgbOf((JSON.parse(readFileSync(gulfStyle, "utf8")) as { roles: Record<string, string> }).roles.tile!);
+      const withTile = readdirSync(join(workDir, "tall"))
+        .filter((file) => file.endsWith(".png"))
+        .filter((file) => {
+          const image = decodePng(join(workDir, "tall", file));
+          for (let at = 0; at < image.rgba.length; at += 4) if (near([image.rgba[at]!, image.rgba[at + 1]!, image.rgba[at + 2]!], tile, PAPER_TOLERANCE)) return true;
+          return false;
+        });
+      expect(withTile.length).toBe(1);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a tree too tall for the page even at the smallest type role fails at the line of its flow field, with the needed and the available height in mm (D129)",
+    () => {
+      const source = fixtureSource("too-tall");
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toMatch(new RegExp(`^folio: build check "diagram height" failed: ${escape(source)}:${lineOf("too-tall", "flow: |")}: component "decision-tree": the diagram needs ([\\d.]+) mm of height with its text at the smallest type role "label", and the page has room for 267\\.0 mm; cut nodes or lines so that it fits on one page`, "m"));
+      const needed = Number(run.stderr.match(/needs ([\d.]+) mm/)![1]);
+      expect(needed).toBeGreaterThan(267);
+      expect(existsSync(join(workDir, "too-tall"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+  test("the tall tree on a Gulf page equals its stored reference image", () => expectReferenceImages("decision-tree/tall", "decision-tree-tall-gulf"), BUILD_TIMEOUT_MS);
+
   test("folio describe documents the decision tree: its flow field, the rules of the source and an example", () => {
     const run = folio("describe", "decision-tree");
     expect(run.exitCode).toBe(0);
@@ -346,5 +455,6 @@ describe("decision tree", () => {
     expect(run.stdout).toContain("flow: text, required");
     expect(run.stdout).toContain('"end" cannot name a node');
     expect(run.stdout).toContain("flowchart LR");
+    expect(run.stdout).toContain("on a page the tree also fits the page height");
   });
 });

@@ -66,6 +66,21 @@ function boxOf(boxes: TextBox[], text: string): TextBox {
   return box;
 }
 
+// The page-margin-top role of the gulf style: text above it is the running header, which repeats section titles.
+const MARGIN_TOP_PT = (14 * 72) / 25.4;
+
+/** The text items of each page below the top page margin, in the order the PDF holds them. */
+async function bodyItems(pdf: Awaited<ReturnType<typeof getDocumentProxy>>): Promise<string[][]> {
+  const pages: string[][] = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n);
+    const top = (page.view[3] ?? 0) - MARGIN_TOP_PT;
+    const { items } = await page.getTextContent();
+    pages.push(items.flatMap((item) => ("str" in item && item.str.trim() !== "" && item.transform[5] <= top ? [item.str.trim()] : [])));
+  }
+  return pages;
+}
+
 /** The spread of one edge over the cells of a column: 0 when they line up. */
 function spread(values: number[]): number {
   return Math.max(...values) - Math.min(...values);
@@ -110,30 +125,43 @@ describe("a pipe table on a page", () => {
   );
 
   test(
-    "a report breaks a long table between rows, never inside one, and repeats the header row on each page (D106)",
+    "a report breaks a 60-row table between rows, never inside one; each page's part starts with the header row; contents numbers stay right (D106, D9)",
     async () => {
       const source = fixtureSource("long-report");
       const run = folio("build", source);
       expect(run.stderr).toBe("");
       expect(run.exitCode).toBe(0);
       const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(workDir, "long-report", "long-report", "long-report.pdf"))));
+      const pages = await bodyItems(pdf);
       const pagesOfRow = new Map<string, Set<number>>();
       let tablePages = 0;
-      for (let p = 1; p <= pdf.numPages; p++) {
-        const { items } = await (await pdf.getPage(p)).getTextContent();
-        const text = items.map((item) => ("str" in item ? item.str : "")).join(" ");
-        const rowsHere = [...text.matchAll(/\b(?:ID(\d+)|r(\d+)w\d+)\b/g)].map((m) => m[1] ?? m[2]!);
-        if (rowsHere.length === 0) continue;
+      pages.forEach((items, i) => {
+        const first = items.findIndex((item) => /\b(?:ID\d+|r\d+w\d+)\b/.test(item));
+        if (first < 0) return;
         tablePages += 1;
-        expect(text).toContain("Lamp");
-        expect(text).toContain("Log");
-        for (const row of rowsHere) pagesOfRow.set(row, (pagesOfRow.get(row) ?? new Set()).add(p));
-      }
+        // The header row comes just before the first row of the table on this page.
+        expect(items.slice(first - 2, first), `page ${i + 1}`).toEqual(["Lamp", "Log"]);
+        for (const m of items.join(" ").matchAll(/\b(?:ID(\d+)|r(\d+)w\d+)\b/g)) {
+          const row = m[1] ?? m[2]!;
+          pagesOfRow.set(row, (pagesOfRow.get(row) ?? new Set()).add(i + 1));
+        }
+      });
       // The fixture needs more than one page, or it proves nothing about breaks.
       expect(tablePages).toBeGreaterThan(1);
-      expect(pagesOfRow.size).toBe(30);
-      const split = [...pagesOfRow].filter(([, pages]) => pages.size > 1).map(([row]) => row);
+      expect(pagesOfRow.size).toBe(60);
+      const split = [...pagesOfRow].filter(([, at]) => at.size > 1).map(([row]) => row);
       expect(split).toEqual([]);
+      // D9: each contents entry prints the page where its heading is found. The entry comes first, the heading second.
+      const text = pages.map((items) => items.join(" "));
+      const titles = [...readFileSync(source, "utf8").matchAll(/^## (.+)$/gm)].map((m) => m[1]!);
+      const found = titles.map((title) => {
+        const at = text.flatMap((page, i) => [...page.matchAll(new RegExp(`${escape(title)}(?: (\\d+))?`, "g"))].map((m) => ({ page: i + 1, printed: m[1] })));
+        expect(at.length, title).toBe(2);
+        return { title, printed: Number(at[0]!.printed), heading: at[1]!.page };
+      });
+      for (const { title, printed, heading } of found) expect(printed, title).toBe(heading);
+      // The table pushes the sections after it onto later pages, so a number that ignores it cannot pass.
+      expect(found.at(-1)!.heading).toBeGreaterThan(tablePages);
     },
     BUILD_TIMEOUT_MS,
   );
@@ -171,6 +199,23 @@ describe("a pipe table on a page", () => {
     },
     BUILD_TIMEOUT_MS,
   );
+
+  for (const name of ["report-many-columns", "one-pager-many-columns"]) {
+    test(
+      `a table with too many columns for the column fails once, at its source line, with how far it runs past the margin (D106): ${name}`,
+      () => {
+        const source = fixtureSource(name);
+        const run = folio("build", source);
+        expect(run.exitCode).toBe(1);
+        // Fourteen columns: the cells of the last columns pass the margin; the line names the furthest one and counts the rest.
+        const line = lineOf(name, "| Lantern0 |");
+        const table = run.stderr.split("\n").filter((l) => l.includes("table cell: text"));
+        expect(table).toHaveLength(1);
+        expect(table[0]).toMatch(new RegExp(`^folio: build check "overflow" failed: ${escape(source)}:${line}: table cell: text "Lantern13" runs [1-9][\\d.]* mm past the right margin \\(and \\d+ more cells\\): the table is wider than its column; give it fewer columns or shorter cell texts$`));
+      },
+      BUILD_TIMEOUT_MS,
+    );
+  }
 });
 
 test(

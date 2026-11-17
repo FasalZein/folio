@@ -52,6 +52,8 @@ export type TextPlaceholder = {
   lineSpacingPt: number;
   /** The role's tracking as letter spacing in points, written on every run of the placeholder. */
   charSpacingPt: number;
+  /** D123: every run of the placeholder is bold, because its role's weight is 600 or more. */
+  bold: boolean;
   colour: ThemeColour;
   /** A filled box with round corners behind the text, and the text's insets in it; none: no fill and zero insets (D42). */
   card?: Card | undefined;

@@ -56,7 +56,13 @@ export function fencedComponent(node: Code, definition: ComponentDefinition<Sche
     problems.push(...checked.problems.map(({ fieldLine, ...problem }) => ({ file, line: problemLine(doc.contents, problem.path, fieldLine, lineCounter, sourceLine) ?? start, ...problem })));
     return node;
   }
-  const result: ComponentNode = { type: "folioComponent", name: component, content: { fields: checked.values, body: [] }, position: node.position };
+  const fieldLines = Object.fromEntries(
+    Object.keys(checked.values).flatMap((name) => {
+      const offset = entryOffset(doc.contents, [name]);
+      return offset === undefined ? [] : [[name, sourceLine(lineCounter.linePos(offset).line)]];
+    }),
+  );
+  const result: ComponentNode = { type: "folioComponent", name: component, content: { fields: checked.values, body: [], fieldLines }, position: node.position };
   return result;
 }
 
