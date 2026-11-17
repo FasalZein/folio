@@ -36,6 +36,9 @@ function sizedLogoUrl(logo: Logo, heightPx: number): string {
  * top margin, its right edge on the page margin, centred on the header line.
  * Line height 0: else the image sits on a text baseline and the line box's
  * room under it lifts the logo above the middle of the margin.
+ * No alternative text: Chrome 158 does not tag a margin box image in the PDF.
+ * Owner decision (17 Nov 2026, #109): the header logo stays in the margin box
+ * with no alternative text; the cover logo carries the kit name (D58).
  */
 export function headerLogoCss(style: Style): string {
   const logos = style.kit?.logos;
