@@ -8,6 +8,10 @@ declare module "opentype.js" {
     getKerningValue(left: Glyph, right: Glyph): number;
     glyphs: { get(index: number): Glyph };
     substitution: { getLigatures(feature: string, script: string, language: string): { sub: number[]; by: number }[] };
+    /** The variation tables: fvar names the axes, hvar holds the advance width changes. */
+    tables: { fvar?: { axes: { tag: string }[] }; hvar?: unknown };
+    /** A variable font's variation support: the advance width change of a glyph at an axis setting. */
+    variation?: { process: { getVariableAdjustment(glyph: number, table: "hvar", field: "advanceWidth", coords: Record<string, number>): number } };
   };
   export function parse(buffer: ArrayBuffer): Font;
 }
