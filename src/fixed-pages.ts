@@ -60,13 +60,6 @@ export type SmallDiagramText = { file: string; component: string; line: number |
 export type DiagramMisfit = { file: string; component: string; line: number | undefined; text: string; reason: string };
 
 /**
- * T3, D22, #60: one text wider than the box it sits in: a tile, a card, a
- * table cell. where names the component (`component "stat-row"`) or the
- * table cell; line is its source line; byMm is how far the text runs past
- * edge: the content edge of its box (inside the padding) or, in a flow
- * document, the page margin. The text keeps the size of its role: the build fails.
- */
-/**
  * D129: a flow diagram on a page that is taller than the page content height
  * with its node text at the smallest type role: the component, the source
  * line of its flow field, the role, its height there and the room the page
@@ -74,7 +67,16 @@ export type DiagramMisfit = { file: string; component: string; line: number | un
  */
 export type TallDiagram = { file: string; component: string; line: number | undefined; smallestRole: string; neededMm: number; availableMm: number };
 
-export type BoxMisfit = { file: string; where: string; line: number | undefined; text: string; edge: "padding" | "left margin" | "right margin"; byMm: number };
+/**
+ * T3, D22, #60: one text wider than the box it sits in: a tile, a card, a
+ * table cell. where names the component (`component "stat-row"`) or the
+ * table cell; line is its source line; byMm is how far the text runs past
+ * edge: the content edge of its box (inside the padding) or, in a flow
+ * document, the page margin. The text keeps the size of its role: the build fails.
+ * D106: a table wider than its column gives one misfit, its cell text that runs
+ * furthest past the margin; otherCells counts the other cells past it.
+ */
+export type BoxMisfit = { file: string; where: string; line: number | undefined; text: string; edge: "padding" | "left margin" | "right margin"; byMm: number; otherCells?: number };
 
 /** What the build checks know about the page layout: flow pages are not measured. */
 /** A flow document is not measured, except its fixed full pages (D22): the cover (#31). */
@@ -427,7 +429,8 @@ async function measureDiagramFit(page: Page): Promise<Omit<DiagramMisfit, "file"
  * fit its text (a flex item with min-width auto, such as a plain stat) holds
  * it, and passes the page content edge instead: measureFixedPages finds that
  * on fixed pages; in a flow document (flow true) this function compares the
- * text with the page's content column, outside the cover pages. Call it
+ * text with the page's content column, outside the cover pages. The text of
+ * a table cell is compared with the column on every document type. Call it
  * after measureFixedPages, which waits for the fonts.
  */
 async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit, "file">[]> {
@@ -447,6 +450,8 @@ async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit,
       const found: Omit<BoxMisfit, "file">[] = [];
       // One margin problem per owner: when one value passes the margin, the texts after it in its row do too.
       const pastMargin = new Set<El>();
+      // D106: one margin problem per table: the cell text that runs furthest past, and how many other cells do too.
+      const pastTables = new Map<El, Omit<BoxMisfit, "file"> & { otherCells: number }>();
       for (const el of document.querySelectorAll(`[${componentAttribute}], [${componentAttribute}] *, td, th, td *, th *`)) {
         // A drawn diagram's text is measureDiagramFit's, except the text of a box marked as its fit box (a flow diagram node): that text is checked against its box here.
         const fitBox = el.closest(drawn) === null ? null : el.closest(`[${fitBoxAttribute}]`);
@@ -464,8 +469,10 @@ async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit,
           range.selectNodeContents(node);
           const ink = range.getBoundingClientRect();
           const pastBox = Math.max(start - ink.left, ink.right - end);
-          const pastLeft = flow && el.closest(cover) === null ? column.left - ink.left : 0;
-          const pastRight = flow && el.closest(cover) === null ? ink.right - column.right : 0;
+          // A table cell grows to fit its text and pushes its table past the page edge (D106), on fixed pages too: compare its text with the column, so the problem names the text.
+          const againstColumn = el.closest(cover) === null && (flow || el.closest("td, th") !== null);
+          const pastLeft = againstColumn ? column.left - ink.left : 0;
+          const pastRight = againstColumn ? ink.right - column.right : 0;
           const [edge, past] = pastRight > kit.SUBPIXEL_PX ? (["right margin", pastRight] as const) : pastLeft > kit.SUBPIXEL_PX ? (["left margin", pastLeft] as const) : (["padding", pastBox] as const);
           if (ink.width === 0 || past <= kit.SUBPIXEL_PX) continue;
           // The closer of the two names the text: a table in a card names its cell.
@@ -475,10 +482,18 @@ async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit,
             pastMargin.add(owner);
           }
           const component = owner?.getAttribute(componentAttribute);
-          found.push({ where: component === null || component === undefined ? "table cell" : `component "${component}"`, line: kit.sourceLine(owner), text, edge, byMm: past / kit.PX_PER_MM });
+          const misfit = { where: component === null || component === undefined ? "table cell" : `component "${component}"`, line: kit.sourceLine(owner), text, edge, byMm: past / kit.PX_PER_MM };
+          const table = edge !== "padding" && owner !== null && ["TD", "TH"].includes(owner.tagName) ? owner.closest("table") : null;
+          if (table === null) {
+            found.push(misfit);
+            continue;
+          }
+          const furthest = pastTables.get(table);
+          if (furthest === undefined) pastTables.set(table, { ...misfit, otherCells: 0 });
+          else pastTables.set(table, misfit.byMm > furthest.byMm ? { ...misfit, otherCells: furthest.otherCells + 1 } : { ...furthest, otherCells: furthest.otherCells + 1 });
         }
       }
-      return found;
+      return [...found, ...pastTables.values()];
     },
     { drawn: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, flow, cover: COVER_ROOTS, fitBoxAttribute: FIT_BOX_ATTRIBUTE },
   );

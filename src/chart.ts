@@ -1,8 +1,9 @@
 import type { Element, ElementContent, Properties } from "hast";
 import * as echarts from "echarts";
-import { CHART_ATTRIBUTE, takeawayElement, takeawayText, withUnit } from "./chart-text";
-import type { PlaceBox, WrittenNumber } from "./components/definition";
-import type { RoleName, SpaceRoleName } from "./roles";
+import { CHART_ATTRIBUTE, takeawayElement, takeawayText, takeawayType, withUnit } from "./chart-text";
+import type { BodyTextWidth, PlaceBox, WrittenNumber } from "./components/definition";
+import type { RoleName, SpaceRoleName, TypeRoleName } from "./roles";
+import { wrappedLines } from "./text-fit";
 
 // D39: an HTML chart is SVG drawn by a chart library, ECharts, themed from
 // roles. The build draws it on the server side (ECharts' SSR mode, no DOM, no
@@ -121,14 +122,14 @@ export function barChartTexts(source: BarChart): string[] {
 // ECharts lays the plot out in user units. Its SSR mode has no font metrics:
 // it estimates text widths at LAYOUT_TEXT_SIZE, and the SVG text keeps that
 // size in user units. The CSS then sets the plot's width to
-// DRAWING_WIDTH / LAYOUT_TEXT_SIZE body sizes (BAR_CHART_CSS), so one user unit
+// DRAWING_WIDTH / LAYOUT_TEXT_SIZE body sizes (barChartCss), so one user unit
 // prints at body-size / LAYOUT_TEXT_SIZE and the chart text prints at the body
 // role size (D66), in a page and in a deck (D73). Where the place is narrower,
 // the plot shrinks and the diagram text check (src/fixed-pages.ts
 // measureDiagramText) fails the build.
 const DRAWING_WIDTH = 420;
 const LAYOUT_TEXT_SIZE = 14;
-/** The plot's printed width in body sizes; BAR_CHART_CSS writes it as a unitless factor of --body-size. */
+/** The plot's printed width in body sizes; barChartCss writes it as a unitless factor of --body-size. */
 const BODY_SIZES_WIDE = DRAWING_WIDTH / LAYOUT_TEXT_SIZE;
 const ROW_HEIGHT = 44;
 const BAR_THICKNESS = 20;
@@ -137,23 +138,36 @@ const LABEL_GAP = 10;
 // A category name wraps at this width (Craft floor: wrap before truncating); its row grows by a line per wrap.
 const NAME_WIDTH = 130;
 const NAME_LINE_HEIGHT = 18;
-// The SSR text estimate of zrender for a sans face, per character, in text sizes; used only to count wrapped name lines.
+// The SSR text estimate of zrender for a sans face, per character, in text sizes; used only for the value labels' room.
 const CHARACTER_WIDTH = 0.56;
 
 /** A text's estimated width in user units at LAYOUT_TEXT_SIZE. */
 const textWidth = (text: string): number => text.length * CHARACTER_WIDTH * LAYOUT_TEXT_SIZE;
 
-/** The lines a category name takes at NAME_WIDTH, by the character estimate. */
-const nameLines = (name: string): number => Math.max(1, Math.ceil(textWidth(name) / NAME_WIDTH));
+/** The category names as drawn: each name's lines, and the name column's width, in user units. */
+type Names = { readonly lines: ReadonlyMap<string, readonly string[]>; readonly width: number };
+
+/**
+ * #118: the names measured as Chrome draws them, in the style's body font
+ * file (ECharts' SSR mode has only a per-letter estimate, which missed wide
+ * letters such as "Gamma"). folio wraps each name at NAME_WIDTH with that
+ * measure and gives ECharts the lines, so the drawing, the row height and
+ * the name column all follow the one measure.
+ */
+function measuredNames(chart: BarChart, bodyWidth: BodyTextWidth): Names {
+  const width = (line: string) => bodyWidth(line, LAYOUT_TEXT_SIZE);
+  const lines = new Map(chart.categories.map((name) => [name, wrappedLines(name, (line) => width(line) <= NAME_WIDTH)]));
+  return { lines, width: Math.min(NAME_WIDTH, Math.max(...[...lines.values()].flat().map(width))) };
+}
 
 // D81: on the chart slide layout the card fills the box the layout gives it
 // (src/deck-render.ts), and the plot is drawn to fill the card: as wide as the
 // card's inside at one body size per LAYOUT_TEXT_SIZE user units, so its text
 // stays at the body role size, with the rows sharing the card's height. The
 // card's padding there is the approved slide's, as spacing roles (D14, #73;
-// Gulf: 2rem 2rem 1.5rem) in BAR_CHART_CSS.
+// Gulf: 2rem 2rem 1.5rem) in barChartCss.
 export const PLACED_PADDING = { top: "space-6", side: "space-6", bottom: "space-5" } as const satisfies Record<string, SpaceRoleName>;
-/** The margin under the unit line in a placed card, a spacing role (BAR_CHART_CSS .bar-chart-unit; Gulf: 1rem). */
+/** The margin under the unit line in a placed card, a spacing role (barChartCss .bar-chart-unit; Gulf: 1rem). */
 export const UNIT_MARGIN: SpaceRoleName = "space-4";
 /** A placed single-series bar is this share of its row, as on the approved slide (40 of 92 px); the PowerPoint chart's gap width follows it. */
 export const PLACED_BAR_SHARE = 0.43;
@@ -166,8 +180,8 @@ const PLACED_CLASS = "bar-chart-placed";
 type PlotSize = { width: number; height: number; bar: number };
 
 /** The plot size: fixed rows on a page; rows that share a placed card's height. */
-function plotSize(chart: BarChart, place: PlaceBox | undefined): PlotSize {
-  const natural = rowHeight(chart);
+function plotSize(chart: BarChart, names: Names, place: PlaceBox | undefined): PlotSize {
+  const natural = rowHeight(chart, names);
   if (place === undefined) return { width: DRAWING_WIDTH, height: chart.categories.length * natural + 2 * PLOT_PADDING, bar: BAR_THICKNESS };
   const unit = unitLine(chart) === undefined ? 0 : place.lineHeight + place.space[UNIT_MARGIN];
   const insideHigh = place.height - place.space[PLACED_PADDING.top] - place.space[PLACED_PADDING.bottom] - unit - PLACED_SLACK;
@@ -179,8 +193,8 @@ function plotSize(chart: BarChart, place: PlaceBox | undefined): PlotSize {
 }
 
 /** One bar row's height: room for the bars of every series and for the wrapped category name. */
-function rowHeight(chart: BarChart): number {
-  const lines = Math.max(...chart.categories.map(nameLines));
+function rowHeight(chart: BarChart, names: Names): number {
+  const lines = Math.max(...[...names.lines.values()].map((name) => name.length));
   return Math.max(ROW_HEIGHT * chart.series.length, lines * NAME_LINE_HEIGHT + 2 * LABEL_GAP);
 }
 
@@ -197,11 +211,11 @@ function widestLabel(chart: BarChart, negative: boolean): number {
  * smallest one, by the room its value label needs left of the bar end; the
  * labels of the other bars sit in the right margin, as before.
  */
-function valueRange(chart: BarChart, width: number): { left: number; right: number; axis: { min?: number; max?: number } } {
+function valueRange(chart: BarChart, names: Names, width: number): { left: number; right: number; axis: { min?: number; max?: number } } {
   const values = chart.series.flatMap((series) => series.values.map((value) => value.value));
   const largest = Math.max(...values);
   const smallest = Math.min(...values);
-  const left = PLOT_PADDING + LABEL_GAP + Math.min(NAME_WIDTH, Math.max(...chart.categories.map(textWidth)));
+  const left = PLOT_PADDING + LABEL_GAP + names.width;
   const right = PLOT_PADDING + LABEL_GAP + widestLabel(chart, false);
   const max = largest > 0 ? { max: largest } : smallest < 0 ? { max: 0 } : {};
   if (smallest >= 0) return { left, right, axis: max };
@@ -211,7 +225,7 @@ function valueRange(chart: BarChart, width: number): { left: number; right: numb
 }
 
 /** The category axis: names in one column at the left edge of the plot (D101: never beside a zero line inside it). */
-function categoryAxis(chart: BarChart, crossesBelowZero: boolean) {
+function categoryAxis(chart: BarChart, names: Names, crossesBelowZero: boolean) {
   return {
     type: "category",
     inverse: true,
@@ -219,7 +233,8 @@ function categoryAxis(chart: BarChart, crossesBelowZero: boolean) {
     axisTick: { show: false },
     // The axis line is muted at the line weight (CSS: .bar-chart-plot path stroke width). Below zero it is drawn by the zero line axis instead.
     axisLine: crossesBelowZero ? { show: false, onZero: false } : { lineStyle: { color: role("muted") } },
-    axisLabel: { color: role("ink"), fontSize: LAYOUT_TEXT_SIZE, margin: LABEL_GAP, width: NAME_WIDTH, overflow: "break", lineHeight: NAME_LINE_HEIGHT },
+    // #118: the name's lines as folio wrapped them (measuredNames), one per text line.
+    axisLabel: { color: role("ink"), fontSize: LAYOUT_TEXT_SIZE, margin: LABEL_GAP, lineHeight: NAME_LINE_HEIGHT, formatter: (name: string) => names.lines.get(name)!.join("\n") },
     splitLine: { show: false },
   };
 }
@@ -236,8 +251,8 @@ const zeroLineAxis = (chart: BarChart) => ({
 });
 
 /** The ECharts option of the Gulf drawing: horizontal bars, ranked top to bottom, values outside the bar ends. */
-function chartOption(chart: BarChart, size: PlotSize): echarts.EChartsCoreOption {
-  const range = valueRange(chart, size.width);
+function chartOption(chart: BarChart, names: Names, size: PlotSize): echarts.EChartsCoreOption {
+  const range = valueRange(chart, names, size.width);
   const crossesBelowZero = range.axis.min !== undefined;
   return {
     animation: false,
@@ -252,7 +267,7 @@ function chartOption(chart: BarChart, size: PlotSize): echarts.EChartsCoreOption
     },
     // D68: no value axis, no grid lines, no legend box.
     xAxis: { type: "value", show: false, splitLine: { show: false }, ...range.axis },
-    yAxis: crossesBelowZero ? [categoryAxis(chart, true), zeroLineAxis(chart)] : categoryAxis(chart, false),
+    yAxis: crossesBelowZero ? [categoryAxis(chart, names, true), zeroLineAxis(chart)] : categoryAxis(chart, names, false),
     legend: { show: false },
     series: chart.series.map((series) => ({
       type: "bar",
@@ -337,11 +352,11 @@ function svgToHast(node: SvgNode, root: { width: number; height: number } | unde
 }
 
 /** The chart plot as SVG, drawn by ECharts on the server side. */
-function plotSvg(chart: BarChart, size: PlotSize): Element {
+function plotSvg(chart: BarChart, names: Names, size: PlotSize): Element {
   const { width, height } = size;
   const instance = echarts.init(null, null, { renderer: "svg", ssr: true, width, height });
   try {
-    instance.setOption(chartOption(chart, size));
+    instance.setOption(chartOption(chart, names, size));
     const painter = instance.getZr().painter as unknown as SvgPainter;
     const svg = svgToHast(painter.renderToVNode({ animation: false, willUpdate: false, compress: true }), { width, height });
     // The painter's root node is the <svg> element.
@@ -363,8 +378,9 @@ const tile = (className: string, label: string, value: string): Element =>
  * takeaway as its title, the highlight (tint) and total (white) tiles beside
  * the chart, and the chart card with its unit line and plot.
  */
-export function renderBarChartHtml(source: BarChart, place?: PlaceBox): Element {
+export function renderBarChartHtml(source: BarChart, bodyWidth: BodyTextWidth, place?: PlaceBox): Element {
   const chart = ranked(source);
+  const names = measuredNames(chart, bodyWidth);
   const unit = unitLine(chart);
   const highlight = highlightTexts(chart);
   const tiles = [
@@ -378,22 +394,23 @@ export function renderBarChartHtml(source: BarChart, place?: PlaceBox): Element 
     children: [
       takeawayElement("bar-chart-takeaway", chart.takeaway),
       ...(tiles.length === 0 ? [] : [element("div", "bar-chart-tiles", tiles)]),
-      element("div", "bar-chart-card", [...(unit === undefined ? [] : [paragraph("bar-chart-unit", unit)]), plotSvg(chart, plotSize(chart, place))]),
+      element("div", "bar-chart-card", [...(unit === undefined ? [] : [paragraph("bar-chart-unit", unit)]), plotSvg(chart, names, plotSize(chart, names, place))]),
     ],
   };
 }
 
 /**
- * The Gulf look: roles only (D14). The takeaway takes the title role; the
+ * The Gulf look: roles only (D14). The takeaway takes the role of the
+ * style's variant (D124: title or heading; Gulf: title); the
  * tiles follow the stat tiles (label, then the number role); the card is the
  * one card of the style. Plot text takes the body face; values weight 650
  * (DESIGN "Chart rules"). With tiles, the chart block is two columns: the
  * tiles beside the chart card, as on the approved slide.
  */
-export const BAR_CHART_CSS = `
+export const barChartCss = (takeawayRole: TypeRoleName): string => `
 .bar-chart { margin: 0 0 var(--space-5); break-inside: avoid; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); grid-template-areas: "title title" "tiles card"; gap: var(--space-4) var(--grid-gutter); align-items: start; }
 .bar-chart:not(:has(.bar-chart-tiles)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "card"; }
-.bar-chart-takeaway { grid-area: title; margin: 0; font-family: var(--title-family); font-size: var(--title-size); font-weight: var(--title-weight); line-height: var(--title-line-height); letter-spacing: var(--title-tracking); text-wrap: balance; }
+.bar-chart-takeaway { grid-area: title; margin: 0; ${takeawayType(takeawayRole)} text-wrap: balance; }
 .bar-chart-tiles { grid-area: tiles; display: grid; gap: var(--grid-gutter); }
 .bar-chart-tile { border-radius: var(--radius-card); padding: var(--space-5); background: var(--card); color: var(--ink); }
 .bar-chart-tile-highlight { background: var(--tile); }

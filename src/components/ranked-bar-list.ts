@@ -1,5 +1,6 @@
 import type { Element, ElementContent } from "hast";
-import { CHART_ATTRIBUTE, takeawayMarkProblems, takeawayElement, takeawayText } from "../chart-text";
+import { CHART_ATTRIBUTE, TAKEAWAY_VARIANTS, takeawayMarkProblems, takeawayElement, takeawayText, takeawayType, takeawayVariantCss } from "../chart-text";
+import type { TypeRoleName } from "../roles";
 import { defineComponent, type FieldProblem, type FieldValues, type WrittenNumber } from "./definition";
 import { mark } from "./mark";
 
@@ -96,17 +97,18 @@ function renderRankedBarList(fields: RankedBarListFields): Element {
 }
 
 /**
- * The Gulf look: roles only (D14). The takeaway takes the title role, as the
- * bar chart's; the card is the one card of the style. The total takes the
+ * The Gulf look: roles only (D14). The takeaway takes the role of the
+ * style's variant, as the bar chart's (D124: title or heading; Gulf:
+ * title); the card is the one card of the style. The total takes the
  * number role, its caption body and muted. A row: the label (body), the pill
  * track (paper, space-4 plus space-1 high: 16 px on A4), the fill (the top
  * row panel, the others tile), the value (body, weight 650). Labels wrap
  * (Craft floor); values stay whole. In a deck region the block takes the
  * region's height and the rows spread evenly over the card.
  */
-const RANKED_BAR_LIST_CSS = `
+const rankedBarListCss = (takeawayRole: TypeRoleName): string => `
 .ranked-bar-list { margin: 0 0 var(--space-5); break-inside: avoid; display: flex; flex-direction: column; gap: var(--space-4); }
-.ranked-bar-list-takeaway { margin: 0; font-family: var(--title-family); font-size: var(--title-size); font-weight: var(--title-weight); line-height: var(--title-line-height); letter-spacing: var(--title-tracking); text-wrap: balance; }
+.ranked-bar-list-takeaway { margin: 0; ${takeawayType(takeawayRole)} text-wrap: balance; }
 .ranked-bar-list-card { flex: 1; display: flex; flex-direction: column; gap: var(--space-4); border-radius: var(--radius-card); padding: var(--space-5); background: var(--card); color: var(--ink); }
 .ranked-bar-list-total { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-3); }
 .ranked-bar-list-total-value { font-family: var(--number-family); font-size: var(--number-size); font-weight: var(--number-weight); line-height: var(--number-line-height); letter-spacing: var(--number-tracking); font-variant-numeric: tabular-nums lining-nums; }
@@ -136,9 +138,10 @@ export const rankedBarList = defineComponent({
     },
   },
   schema: SCHEMA,
-  variants: ["plain"],
+  variants: TAKEAWAY_VARIANTS,
   variantHelp: {
-    plain: `the takeaway is the title of the block, its :${mark.name}[words] drawn as the title's second part; in the card the total comes first in the number role, its caption after it; then one row per value, largest first whatever the source order (equal values keep their order): the label, a pill whose length is the value's share of the largest, the value as written; the top row's pill takes the panel colour, the others the tile colour`,
+    "title-takeaway": `the takeaway is the title of the block, set in the title role, its :${mark.name}[words] drawn as the title's second part; in the card the total comes first in the number role, its caption after it; then one row per value, largest first whatever the source order (equal values keep their order): the label, a pill whose length is the value's share of the largest, the value as written; the top row's pill takes the panel colour, the others the tile colour`,
+    "heading-takeaway": `as title-takeaway, with the takeaway set in the heading role`,
   },
   check: checkList,
   // Until native charts (#45), plain lines.
@@ -146,7 +149,7 @@ export const rankedBarList = defineComponent({
   renderers: {
     html: {
       render: (content) => renderRankedBarList(content.fields),
-      css: { plain: RANKED_BAR_LIST_CSS },
+      css: takeawayVariantCss(rankedBarListCss),
     },
   },
 });

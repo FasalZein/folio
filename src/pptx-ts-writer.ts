@@ -153,17 +153,18 @@ function fixedColour(theme: DeckTheme | undefined, role: string): string {
 /**
  * The runs of the paragraphs: the last run of each paragraph but the last
  * ends its paragraph. A coloured paragraph's run carries its fixed colour; a
- * run with formatting carries its bold, italic and link target.
+ * run with formatting carries its bold, italic and link target. In a bold
+ * placeholder (D123) every run is bold.
  */
-const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme | undefined, charSpacing: number) =>
+const paragraphRuns = (paragraphs: readonly SlideParagraph[], theme: DeckTheme | undefined, charSpacing: number, bold: boolean) =>
   paragraphs.flatMap((p, i) => {
     // !== and not <: lizard 1.24.1 (scripts/crap.ts) reads `i < expr` as a generic type and loses the function end.
     const breakLine = i !== paragraphs.length - 1;
-    if (typeof p === "string") return [{ text: p, options: { breakLine, charSpacing, kerning: KERN_FROM_PT } }];
-    if ("colour" in p) return [{ text: p.text, options: { breakLine, charSpacing, kerning: KERN_FROM_PT, color: fixedColour(theme, p.colour) } }];
+    if (typeof p === "string") return [{ text: p, options: { breakLine, charSpacing, kerning: KERN_FROM_PT, bold } }];
+    if ("colour" in p) return [{ text: p.text, options: { breakLine, charSpacing, kerning: KERN_FROM_PT, bold, color: fixedColour(theme, p.colour) } }];
     return p.runs.map((run, j) => ({
       text: run.text,
-      options: { breakLine: breakLine && j === p.runs.length - 1, softBreakBefore: run.lineBreakBefore, charSpacing, kerning: KERN_FROM_PT, bold: run.bold, italic: run.italic, ...(run.colour === undefined ? {} : { color: run.colour }), ...(run.link === undefined ? {} : { hyperlink: { url: run.link } }) },
+      options: { breakLine: breakLine && j === p.runs.length - 1, softBreakBefore: run.lineBreakBefore, charSpacing, kerning: KERN_FROM_PT, bold: bold || run.bold, italic: run.italic, ...(run.colour === undefined ? {} : { color: run.colour }), ...(run.link === undefined ? {} : { hyperlink: { url: run.link } }) },
     }));
   });
 
@@ -356,6 +357,8 @@ export function createPptxTsWriter(): DeckWriter {
   const fonts: Promise<void>[] = [];
   // The letter spacing of each placeholder, by layout and placeholder name: every run of a slide carries it.
   const charSpacing = new Map<string, number>();
+  // The placeholders whose runs are all bold (D123), by layout and placeholder name.
+  const boldPlaceholders = new Set<string>();
   const chartSpecs: BarChartSpec[] = [];
   const filledRegions: (readonly string[])[] = [];
   // The card of each placeholder that has one, by layout and placeholder name: a slide's shape repeats its geometry, or it would be a plain rectangle.
@@ -373,6 +376,7 @@ export function createPptxTsWriter(): DeckWriter {
     defineLayout(layout: LayoutSpec) {
       for (const p of layout.placeholders) {
         charSpacing.set(`${layout.name}/${p.name}`, p.charSpacingPt);
+        if (p.bold) boldPlaceholders.add(`${layout.name}/${p.name}`);
         if (p.card !== undefined) cards.set(`${layout.name}/${p.name}`, p.card);
       }
       pptx.defineSlideMaster({
@@ -383,7 +387,7 @@ export function createPptxTsWriter(): DeckWriter {
     },
     addSlide(layout, text, charts = [], shapes = { before: [], after: [] }, notes = undefined) {
       // Resolve every colour first, so a rejected colour adds no slide.
-      const runs = Object.entries(text).map(([name, paragraphs]) => [name, paragraphRuns(paragraphs, deckTheme, charSpacing.get(`${layout}/${name}`) ?? 0)] as const);
+      const runs = Object.entries(text).map(([name, paragraphs]) => [name, paragraphRuns(paragraphs, deckTheme, charSpacing.get(`${layout}/${name}`) ?? 0, boldPlaceholders.has(`${layout}/${name}`))] as const);
       filledRegions.push(shapes.filledRegions ?? []);
       const slide = pptx.addSlide({ masterTitle: layout });
       const addShape = (shape: TextShape) => {

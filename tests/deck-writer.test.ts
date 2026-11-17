@@ -26,7 +26,7 @@ const harbourRoles = (JSON.parse(readFileSync(join(harbourDir, "style.json"), "u
 const LAYOUT: LayoutSpec = {
   name: "plain",
   background: "bg1",
-  placeholders: [{ name: "title", kind: "title", idx: 0, box: { x: 1, y: 1, w: 8, h: 2 }, font: "heading", sizePt: 24, lineSpacingPt: 28, charSpacingPt: 0, colour: "tx1" }],
+  placeholders: [{ name: "title", kind: "title", idx: 0, box: { x: 1, y: 1, w: 8, h: 2 }, font: "heading", sizePt: 24, lineSpacingPt: 28, charSpacingPt: 0, bold: false, colour: "tx1" }],
 };
 
 function writer(): DeckWriter {

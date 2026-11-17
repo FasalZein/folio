@@ -5,9 +5,9 @@ import { createPptxTsWriter } from "./pptx-ts-writer";
 import { checkMeasurable, predictLines, type TextBox, type TextBoxLines } from "./text-fit";
 import { toEot } from "./eot";
 import { regionsOf, STAGE, type RegionName, type SlideLayoutName } from "./slide-layouts";
-import { bodySizePt, lengthPt, type Style } from "./style";
+import { bodySizePt, holdsWeight, lengthPt, type Style } from "./style";
 import { paragraphRuns } from "./deck-pptx-text";
-import { GRID_PER_INCH, inches, POINTS_PER_INCH, PowerPointError, ROLE_COLOUR, SLIDE_WIDTH_IN, themeFontOf, themeFromStyle, trackingPt, type Measure, type Notice, type SlideContent, type TextBoxSpec } from "./deck-pptx-type";
+import { BOLD_FROM_WEIGHT, GRID_PER_INCH, inches, POINTS_PER_INCH, PowerPointError, ROLE_COLOUR, SLIDE_WIDTH_IN, themeFontOf, themeFromStyle, trackingPt, type Measure, type Notice, type SlideContent, type TextBoxSpec } from "./deck-pptx-type";
 import { chartLayout, chartSlide, chartTextMeasure } from "./deck-pptx-chart";
 import { tileGridSlide } from "./deck-pptx-tiles";
 import { regionSlide } from "./deck-pptx-diagrams";
@@ -49,11 +49,6 @@ const TITLE_REGION = { cover: "title", statement: "statement", "tile-grid": "tit
 /** The weight every slide region is drawn in: no region type role of a shipped style is bold. */
 const REGULAR_WEIGHT = 400;
 
-/** True when a style weight ("400", or a variable font's range "100 900") holds the weight. */
-function holdsWeight(weight: string, wanted: number): boolean {
-  const [low = NaN, high = low] = weight.split(/\s+/).map(Number);
-  return low <= wanted && wanted <= high;
-}
 
 /**
  * D42, D31: the font files of the two theme fonts, one per face slot: the
@@ -122,6 +117,7 @@ function layoutSpec(layout: SlideLayoutName, style: Style, theme: DeckTheme): La
       sizePt,
       lineSpacingPt: sizePt * role["line-height"],
       charSpacingPt: trackingPt(role.tracking, sizePt, remPt, style.roles["slide-type-scale"]),
+      bold: role.weight >= BOLD_FROM_WEIGHT,
       colour: region.colour,
       card: region.card,
     };
@@ -147,10 +143,12 @@ function textBoxes(deck: Deck, layouts: ReadonlyMap<string, { placeholders: read
   return deck.slides.flatMap((slide) =>
     (slide.regions as FilledRegion<SlideLayoutName>[]).flatMap((region) => {
       if (!region.body.every((block) => block.type === "paragraph")) return [];
-      // A hard break is a line break in the prediction too ("\n" ends a line in src/text-fit.ts).
-      const paragraphs = region.body.map((block) => paragraphRuns(block).map((run) => (run.lineBreakBefore ? "\n" : "") + run.text).join("")).filter((p) => p !== "");
       const placeholder = layouts.get(slide.layout)?.placeholders.find((p) => p.name === region.name);
-      if (paragraphs.length === 0 || placeholder === undefined) return [];
+      if (placeholder === undefined) return [];
+      // A hard break is a line break in the prediction too ("\n" ends a line in src/text-fit.ts).
+      // D123: a run is bold in PowerPoint when it is markdown bold or its placeholder is bold.
+      const paragraphs = region.body.map((block) => paragraphRuns(block).map((run) => ({ text: (run.lineBreakBefore ? "\n" : "") + run.text, bold: run.bold || placeholder.bold }))).filter((p) => p.length > 0);
+      if (paragraphs.length === 0) return [];
       const family = placeholder.family;
       const font = fontFile(family);
       if (font === undefined) return [];

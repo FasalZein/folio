@@ -92,6 +92,8 @@
   "variants": {
     "stat-row": "ruled",
     "label": "bracket",
-    "mark": "grey-part"
+    "mark": "grey-part",
+    "bar-chart": "title-takeaway",
+    "ranked-bar-list": "title-takeaway"
   }
 }
