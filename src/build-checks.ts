@@ -6,7 +6,7 @@ import { FolioError } from "./errors";
 import type { Overflow, PageLayout } from "./fixed-pages";
 import { embeddingForbidden } from "./font-file";
 import type { Style } from "./style";
-import type { TextBoxLines } from "./text-fit";
+import { holdsCharacter, type TextBoxLines } from "./text-fit";
 
 /** What the PowerPoint checks (T4) read: the file, and the line count of each text box predicted from its font file. */
 export type PowerPointOutput = { bytes: Uint8Array; lineCounts: readonly TextBoxLines[] };
@@ -25,8 +25,11 @@ type PdfFont = { name: string; embedded: boolean };
 /** What the build checks read from a printed PDF. */
 export type PrintedPdf = { pages: { width: number; height: number; text: string }[]; fonts: PdfFont[] };
 
-/** A build check reads the printed PDF and, for fixed pages, the measured page layout. */
-type BuildCheck = { name: string; run(pdf: PrintedPdf, type: DocumentType, style: Style, layout: PageLayout): string[] };
+/** The source a build printed: its path as the command was given it, and its text. */
+export type SourceText = { file: string; text: string };
+
+/** A build check reads the printed PDF, for fixed pages the measured page layout, and the source to locate a problem. */
+type BuildCheck = { name: string; run(pdf: PrintedPdf, type: DocumentType, style: Style, layout: PageLayout, source: SourceText): string[] };
 
 /** Fails a build. Its message holds one line per problem, each naming the failed build check. */
 export class BuildCheckError extends FolioError {
@@ -65,16 +68,16 @@ const SUBSET_PREFIX = /^[A-Z]{6}\+/;
 
 const fontsEmbedded: BuildCheck = {
   name: "fonts embedded",
-  run(pdf, _type, style) {
+  run(pdf, _type, style, _layout, source) {
     const files = style.fonts;
     const problems: string[] = [];
+    const hostFonts: string[] = [];
     for (const font of pdf.fonts) {
       const name = font.name.replace(SUBSET_PREFIX, "");
       if (!font.embedded) problems.push(`font "${name}" is not embedded in the PDF`);
       const file = files.find((f) => f.postScriptName !== undefined && (name === f.postScriptName || name.startsWith(`${f.postScriptName}_`)));
       if (file === undefined) {
-        // Chrome falls back to a host font for a character that no font of the style has.
-        problems.push(`font "${name}" is not from a font file of style "${style.name}" (Chrome uses a host font for characters the style's fonts do not have)`);
+        hostFonts.push(name);
         continue;
       }
       const forbidden = embeddingForbidden(file.fsType);
@@ -82,9 +85,42 @@ const fontsEmbedded: BuildCheck = {
         problems.push(`font "${name}" from ${file.path} may not be embedded: its embedding flag (OS/2 fsType 0x${file.fsType.toString(16).padStart(4, "0")}) says ${forbidden}`);
       }
     }
-    return problems;
+    if (hostFonts.length === 0) return problems;
+    // Chrome falls back to a host font for a character that no font of the
+    // style has. D127: the problem names each source line and character; a
+    // character folio adds itself (none in the source) keeps the font's name.
+    const unheld = unheldCharacters(source, style);
+    const hostFont = (name: string) => `font "${name}" is not from a font file of style "${style.name}" (Chrome uses a host font for characters the style's fonts do not have)`;
+    return [...problems, ...(unheld.length > 0 ? unheld : hostFonts.map(hostFont))];
   },
 };
+
+// Characters no font needs to draw: spaces, control characters and the
+// default-ignorable marks (soft hyphen, zero-width marks, word joiner,
+// variation selectors, byte order mark).
+const NOT_DRAWN = /[\p{White_Space}\p{Cc}\u00AD\u200B-\u200F\u2060\uFE00-\uFE0F\uFEFF]/u;
+
+/** U+2705 for ✅: the code point in four or more hex digits. */
+const codePoint = (character: string) => "U+" + character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
+
+/**
+ * D127: one problem for each source line and each character on it that no
+ * font file of the style holds, located as `<source>:<line>:`.
+ */
+function unheldCharacters(source: SourceText, style: Style): string[] {
+  const held = new Map<string, boolean>();
+  const isHeld = (character: string): boolean => {
+    const known = held.get(character);
+    if (known !== undefined) return known;
+    const found = style.fonts.some((file) => holdsCharacter(file, character));
+    held.set(character, found);
+    return found;
+  };
+  const hostFontNote = `is in no font file of style "${style.name}", so Chrome draws it with a host font; remove it or use a style whose fonts hold it`;
+  return source.text.split("\n").flatMap((line, index) =>
+    [...new Set(line)].filter((character) => !NOT_DRAWN.test(character) && !isHeld(character)).map((character) => `${source.file}:${index + 1}: the character "${character}" (${codePoint(character)}) ${hostFontNote}`),
+  );
+}
 
 const EDGE_WORDS: Record<Overflow["edge"], string> = {
   top: "passes the top margin",
@@ -320,10 +356,10 @@ async function readPdf(pdfBytes: Uint8Array): Promise<PrintedPdf> {
  * colour pairs its page shows (contrast, src/contrast.ts), and for a deck the PowerPoint checks on its PowerPoint file (T4); throws one
  * BuildCheckError that lists every failed check.
  */
-export async function checkPdf(pdfBytes: Uint8Array, type: DocumentType, style: Style, layout: PageLayout, shown: readonly ShownColours[], pptx?: PowerPointOutput): Promise<void> {
+export async function checkPdf(pdfBytes: Uint8Array, type: DocumentType, style: Style, layout: PageLayout, shown: readonly ShownColours[], source: SourceText, pptx?: PowerPointOutput): Promise<void> {
   if ((layout.model === "fixed") !== (type.pageModel === "fixed")) throw new Error(`document type ${type.name} has the ${type.pageModel} page model, but the layout is ${layout.model}`);
   const pdf = await readPdf(pdfBytes);
-  const problems = BUILD_CHECKS.flatMap((check) => check.run(pdf, type, style, layout).map((problem) => ({ check: check.name, problem })));
+  const problems = BUILD_CHECKS.flatMap((check) => check.run(pdf, type, style, layout, source).map((problem) => ({ check: check.name, problem })));
   problems.push(...contrastProblems(shown, style).map((problem) => ({ check: "contrast", problem })));
   if (pptx !== undefined) {
     problems.push(...textParity(pdf.pages.map((page) => page.text), slideTexts(pptx.bytes)).map((problem) => ({ check: "text parity", problem })));

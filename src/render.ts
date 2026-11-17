@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import type { Root } from "mdast";
 import rehypeStringify from "rehype-stringify";
 import remarkRehype from "remark-rehype";
@@ -86,7 +85,11 @@ export const BASE_CSS = `
 html { background: var(--paper); color: var(--ink); font-size: var(--body-size); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; ${typeRole("body")} font-variant-numeric: lining-nums; }
 h1 { margin: 0 0 var(--space-5); ${typeRole("title")} }
-h2, h3, h4, h5, h6 { margin: var(--space-6) 0 var(--space-3); ${typeRole("heading")} break-after: avoid; }
+/* Heading levels (#88, styles/gulf/DESIGN.md): each level a step down, roles only. Level 3 is the body role at the label role's weight. */
+h2, h3, h4, h5, h6 { break-after: avoid; }
+h2 { margin: var(--space-6) 0 var(--space-3); ${typeRole("heading")} }
+h3 { margin: var(--space-5) 0 var(--space-2); ${typeRole("body")} font-weight: var(--label-weight); }
+h4, h5, h6 { margin: var(--space-4) 0 var(--space-1); ${typeRole("label")} color: var(--muted); }
 p, ul, ol, table, blockquote { margin: 0 0 var(--space-3); }
 ul, ol { padding-left: var(--space-5); }
 li > ul, li > ol { margin: 0; }
@@ -128,7 +131,7 @@ export function roleVariables(style: Style): string {
 export function fontFaces(style: Style): string {
   return style.fonts
     .map((font) => {
-      const data = readFileSync(font.path).toString("base64");
+      const data = Buffer.from(font.data.buffer, font.data.byteOffset, font.data.byteLength).toString("base64");
       const media = font.format === "opentype" ? "font/otf" : "font/ttf";
       return `@font-face { font-family: ${JSON.stringify(font.family)}; src: url(data:${media};base64,${data}) format("${font.format}"); font-weight: ${font.weight}; font-style: ${font.style}; }`;
     })

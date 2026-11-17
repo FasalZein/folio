@@ -2,6 +2,11 @@
 // PowerPoint chart with an embedded workbook. These tests run `folio build`
 // on deck fixtures and read the PowerPoint file as a package: the slide, its
 // chart part and the workbook embedded in the chart part.
+//
+// This file imports the text parity check (T4, D127) on purpose: one test
+// changes a value in the chart cache of a built PowerPoint file by hand and
+// proves the check names the slide. No source given to `folio build` can make
+// that file, so the test calls the check directly on the edited package.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

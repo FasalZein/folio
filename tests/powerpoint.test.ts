@@ -2,6 +2,11 @@
 // and report sources and read the PowerPoint file as a package (a zip of XML
 // parts): the theme, the master, the layouts and the slides (D41). LibreOffice
 // (`soffice`) must be installed: one test converts the file to a PDF.
+//
+// This file imports the text parity check (T4, D127) on purpose: one test
+// changes the text of a slide in a built PowerPoint file by hand and proves
+// the check names that slide. No source given to `folio build` can make that
+// file, so the test calls the check directly on the edited package.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -342,9 +347,14 @@ describe("PowerPoint output", () => {
 
   // #80: the style check reads only the tables it needs. The EOT wrap reads
   // OS/2, head and name; the line count prediction reads the font through
-  // opentype.js, which needs cmap.
-  for (const [tag, reader] of [["OS/2", "the EOT wrap"], ["cmap", "opentype.js"]] as const) {
-    test(`#80: a style font file with no ${tag} table, which ${reader} cannot read, fails the deck build with a folio line naming the font file; nothing is written`, () => {
+  // opentype.js, which needs cmap. D127: the whole message is folio's, with no
+  // text from the library.
+  const damagedReasons = {
+    "OS/2": (path: string) => `folio: font file ${path} cannot be embedded in the PowerPoint file: the EOT wrap cannot read it: it has no OS/2, head or name table\n`,
+    cmap: (path: string) => `folio: font file ${path} cannot be read to measure text: it has no "cmap" table (D31)\n`,
+  };
+  for (const [tag, reader] of [["OS/2", "the EOT wrap"], ["cmap", "the text measure"]] as const) {
+    test(`#80, D127: a style font file with no ${tag} table, which ${reader} cannot read, fails the deck build with folio's reason naming the font file; nothing is written`, () => {
       const style = join(workDir, "styles", `no-${tag.replace("/", "")}`);
       cpSync(harbourStyle, style, { recursive: true });
       const fontPath = join(style, "fonts", "SpaceMono-Regular.ttf");
@@ -355,8 +365,7 @@ describe("PowerPoint output", () => {
       copyFileSync(join(fixtures, "three-slides.md"), source);
       const run = folio("build", source, "--style", style);
       expect(run.exitCode).toBe(1);
-      expect(run.stderr).toStartWith(`folio: font file ${fontPath} cannot be embedded in the PowerPoint file: ${reader} cannot read it: `);
-      expect(run.stderr.trimEnd().split("\n")).toHaveLength(1);
+      expect(run.stderr).toBe(damagedReasons[tag](fontPath));
       expect(existsSync(join(dir, "source"))).toBe(false);
     });
   }
@@ -461,23 +470,51 @@ describe("PowerPoint output", () => {
     SOFFICE_TIMEOUT_MS,
   );
 
-  test("a style whose slide text uses a third font fails, naming the role and the theme font; nothing is written", () => {
-    const style = join(workDir, "styles", "third-font");
-    cpSync(harbourStyle, style, { recursive: true });
-    const data = JSON.parse(readFileSync(join(style, "style.json"), "utf8")) as { name: string; fonts: { family: string }[]; roles: Record<string, { family: string }> };
-    // A second family name for the same font file: the display role no longer uses the heading font.
-    data.fonts.push({ ...data.fonts[0]!, family: "Harbour Display" });
-    data.roles.display!.family = "Harbour Display";
-    writeFileSync(join(style, "style.json"), JSON.stringify(data, null, 2));
-    const dir = join(workDir, "third-font");
-    mkdirSync(dir, { recursive: true });
-    const source = join(dir, "source.md");
-    copyFileSync(join(fixtures, "three-slides.md"), source);
-    const run = folio("build", source, "--style", style);
-    expect(run.exitCode).toBe(1);
-    expect(run.stderr).toBe(`folio: style ${data.name}: role display uses the font "Harbour Display", but the PowerPoint heading font is "Space Mono" (from role title); a slide can use only those two\n`);
-    expect(existsSync(join(dir, "source"))).toBe(false);
-  });
+  // D122: a type role uses the theme heading font when its family is the title
+  // family and the body font when it is the body family. two-families.md draws
+  // every type role: display (tile-grid title), title (statement), heading
+  // (decision tree node names), body, label and number (stat row).
+  const twoFamilies = join(fixtures, "two-families.md");
+
+  test(
+    "a style with title in one family and heading, body, label and number in another builds; the heading runs use the theme body font, the title runs the theme heading font",
+    () => {
+      const { out } = buildCopy(twoFamilies, "two-families", "--style", join(import.meta.dir, "fixtures", "styles", "gulf-two-families"));
+      const pkg = readPackage(join(out, "source.pptx"));
+      expect(themeValues(pkg["ppt/theme/theme1.xml"]!)).toMatchObject({ heading: "Space Mono", body: "Hanken Grotesk" });
+      // Each run names a theme font, not a family, so a theme font change restyles it.
+      const runs = slideParts(pkg).map((part) => [...pkg[part]!.matchAll(/<a:r>([\s\S]*?)<\/a:r>/g)].map(([, run]) => [run!.match(/<a:t>([^<]*)<\/a:t>/)?.[1], run!.match(/<a:latin\b[^>]*typeface="([^"]*)"/)?.[1]]));
+      expect(runs).toEqual([
+        [["Pilots in 2026", "+mj-lt"], ["Pilots run", "+mn-lt"], ["12", "+mn-lt"], ["Pilots kept", "+mn-lt"], ["7", "+mn-lt"]],
+        [["Pilots start only with a budget.", "+mj-lt"], ["Pilot request", "+mn-lt"], ["Fits the roadmap?", "+mn-lt"], ["yes", "+mn-lt"], ["Run a pilot", "+mn-lt"]],
+      ]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  // Title and body give the two theme fonts, so a third family sits on one of the other four type roles.
+  test.each(["display", "heading", "label", "number"])(
+    "a style whose %s role uses a third family fails, naming the role, its family and the two allowed families; nothing is written",
+    (role) => {
+      const style = join(workDir, "styles", `third-font-${role}`);
+      mkdirSync(style, { recursive: true });
+      const data = JSON.parse(readFileSync(gulfStyle, "utf8")) as { name: string; fonts: { family: string; file: string }[]; roles: Record<string, { family: string }> };
+      for (const font of data.fonts) font.file = join(gulfStyle, "..", font.file);
+      // A second family name for the same font file, on one role only: the slides draw the same in Chrome.
+      data.fonts.push({ ...data.fonts[0]!, family: "Gulf Display" });
+      data.roles[role]!.family = "Gulf Display";
+      writeFileSync(join(style, "style.json"), JSON.stringify(data, null, 2));
+      const dir = join(workDir, `third-font-${role}`);
+      mkdirSync(dir, { recursive: true });
+      const source = join(dir, "source.md");
+      copyFileSync(twoFamilies, source);
+      const run = folio("build", source, "--style", style);
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe(`folio: style ${data.name}: role ${role} uses the font "Gulf Display", but a slide can use only the title family "Hanken Grotesk" (the PowerPoint heading font) or the body family "Hanken Grotesk" (the PowerPoint body font)\n`);
+      expect(existsSync(join(dir, "source"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
 
   // Ticket #29: the label and the mark are written as plain words until #43
   // styles them. A marked title stays whole; a label is kept, with a notice.
