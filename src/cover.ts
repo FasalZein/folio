@@ -7,6 +7,7 @@ import { plainText } from "./contents";
 import type { DataFile } from "./data-file";
 import type { FrontMatter } from "./front-matter";
 import { findRawHtml, type RawHtmlPlace } from "./raw-html";
+import { NOT_IN_TITLE } from "./picture";
 import { findAddressProblems } from "./source-addresses";
 
 // Ticket #31 (D18, D24, D78): the cover's text. The title comes from the
@@ -82,7 +83,7 @@ function checkText(text: string, asTitle: boolean, file: string, line: number, d
   return {
     tree,
     problems: atProblemLine(checked.problems, line),
-    references: atProblemLine([...checked.references, ...(raw === undefined ? [] : findAddressProblems(raw, file))], line),
+    references: atProblemLine([...checked.references, ...(raw === undefined ? [] : findAddressProblems(raw, file, NOT_IN_TITLE))], line),
     rawHtml: raw === undefined ? [] : atProblemLine(findRawHtml(raw, file), line),
   };
 }

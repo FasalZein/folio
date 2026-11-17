@@ -126,6 +126,10 @@ blockquote { padding-left: var(--space-4); border-left: var(--line-weight) solid
 hr { border: 0; border-top: var(--line-weight) solid var(--line); margin: var(--space-5) 0; }
 table { border-collapse: collapse; font-variant-numeric: tabular-nums lining-nums; }
 th { text-align: left; ${typeRole("label")} color: var(--muted); }
+/* Picture frame (D111, styles/gulf/DESIGN.md): the column width, height by its proportions, the card corner, a muted caption under it. */
+figure { margin: var(--space-4) 0 var(--space-3); break-inside: avoid; }
+figure img { display: block; width: 100%; height: auto; border-radius: var(--radius-card); }
+figcaption { margin-top: var(--space-3); ${typeRole("body")} color: var(--muted); }
 /* Chrome's own monospace font is not a style font, so the fonts embedded build check (T3) fails on it. No role names a monospace family yet. */
 code, pre { font-family: inherit; }
 /* Endnotes (D63), plain variant (D23): the marker at each place of citation and the notes list at the end. */
