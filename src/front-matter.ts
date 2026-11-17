@@ -11,11 +11,13 @@ const KEYS: readonly string[] = [...REQUIRED_KEYS, ...OPTIONAL_KEYS];
 const FENCE = "---";
 
 type TextKey = Exclude<(typeof REQUIRED_KEYS)[number], "type"> | (typeof OPTIONAL_KEYS)[number];
+/** D25, D117: a source with a kit may leave out the style; then the kit's default style is used. */
+type StyleOrKit = { style: string; kit?: string } | { style?: string; kit: string };
 
-/** Checked front matter. `style` is a style name or a path, as written. */
-export type FrontMatter = { type: DocumentType } & { [K in Exclude<TextKey, (typeof OPTIONAL_KEYS)[number]>]: string } & {
-  [K in (typeof OPTIONAL_KEYS)[number]]?: string;
-};
+/** Checked front matter. `style` is a style name or a path, as written; `kit` is a kit register name or a path. */
+export type FrontMatter = { type: DocumentType } & { [K in Exclude<TextKey, (typeof OPTIONAL_KEYS)[number] | "style">]: string } & {
+  [K in Exclude<(typeof OPTIONAL_KEYS)[number], "kit">]?: string;
+} & StyleOrKit;
 
 /**
  * A source split in two. `body` is the Markdown with every front matter line
@@ -82,9 +84,11 @@ export function splitSource(markdown: string, file: string): SplitSource {
     report(key, `${JSON.stringify(value)} is not text${typeof value === "number" || typeof value === "boolean" ? ` (write it in quotes: "${value}")` : ""}`);
     return undefined;
   };
+  const isEmpty = (value: unknown) => value === undefined || value === null || value === "";
   for (const key of REQUIRED_KEYS) {
-    const value = data[key];
-    if (value === undefined || value === null || value === "") report(key, `missing (${REQUIRED_LIST})`);
+    // D25, D117: with a kit, the style may come from the kit's default style.
+    if (key === "style" && !isEmpty(data.kit)) continue;
+    if (isEmpty(data[key])) report(key, `missing (${REQUIRED_LIST})`);
   }
   const type = documentType(data.type, report);
   const values = {
@@ -99,14 +103,16 @@ export function splitSource(markdown: string, file: string): SplitSource {
   };
   if (problems.length > 0) throw new FrontMatterError(file, problems);
 
-  const { style, title, date, status, confidentiality } = values;
-  // With no problems, the required keys hold text and the type is built.
-  if (type === undefined || style === undefined || title === undefined || date === undefined || status === undefined || confidentiality === undefined) {
+  const { style, kit, title, date, status, confidentiality } = values;
+  // With no problems, the required keys hold text, the style or the kit is set, and the type is built.
+  if (type === undefined || title === undefined || date === undefined || status === undefined || confidentiality === undefined) {
     throw new Error("front matter check passed with a required key unset");
   }
-  const optional = Object.fromEntries(OPTIONAL_KEYS.flatMap((key) => (values[key] === undefined ? [] : [[key, values[key]]])));
+  const styleOrKit: StyleOrKit | undefined = style !== undefined ? { style, ...(kit === undefined ? {} : { kit }) } : kit !== undefined ? { kit } : undefined;
+  if (styleOrKit === undefined) throw new Error("front matter check passed with neither a style nor a kit");
+  const optional = Object.fromEntries((["data", "version"] as const).flatMap((key) => (values[key] === undefined ? [] : [[key, values[key]]])));
   const body = lines.map((line, i) => (i <= close ? "" : line)).join("\n");
-  return { frontMatter: { type, style, title, date, status, confidentiality, ...optional }, body, keyLines };
+  return { frontMatter: { type, title, date, status, confidentiality, ...optional, ...styleOrKit }, body, keyLines };
 }
 
 /** The built document type that `type` names, or undefined after reporting a problem. */

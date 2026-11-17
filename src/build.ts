@@ -13,7 +13,7 @@ import { FolioError } from "./errors";
 import { splitSource, type FrontMatter } from "./front-matter";
 import { outputPlace, writeOutputs } from "./outputs";
 import { renderDocument } from "./render";
-import { applyKit, loadKit } from "./kit";
+import { applyKit, kitDefaultStyle, loadKit } from "./kit";
 import { loadStyle, type Style } from "./style";
 
 export class SourceNotFoundError extends FolioError {
@@ -40,9 +40,7 @@ export async function build(sourcePath: string, styleOverride: string | undefine
   // Check the front matter, the style and every component before anything is rendered or written.
   const text = readFileSync(source, "utf8");
   const { frontMatter, body, keyLines } = splitSource(text, sourcePath);
-  // A style path in front matter is relative to the source; one from --style to the working folder.
-  const baseStyle = styleOverride === undefined ? loadStyle(frontMatter.style, dirname(source)) : loadStyle(styleOverride);
-  const style = withKit(baseStyle, frontMatter, keyLines, source, sourcePath);
+  const style = styleWithKit(styleOverride, frontMatter, keyLines, source, sourcePath);
   const data = loadFrontMatterData(frontMatter, keyLines, source, sourcePath);
   const { html, pptx, notices } = await renderBody(body, sourcePath, data, style, frontMatter, keyLines);
 
@@ -55,11 +53,22 @@ export async function build(sourcePath: string, styleOverride: string | undefine
 
 type SourceData = Parameters<typeof parseSource>[2];
 
-/** D28, D115: the style with the kit that front matter names over it, if any. A kit path is relative to the source. */
-function withKit(style: Style, frontMatter: FrontMatter, keyLines: ReadonlyMap<string, number>, source: string, sourcePath: string): Style {
-  if (frontMatter.kit === undefined) return style;
+/**
+ * D28, D115, D117: the style with the kit that front matter names over it, if
+ * any. The style comes from --style, else the front matter style, else the
+ * kit's default style. A style path from --style is relative to the working
+ * folder, one in front matter to the source, and a kit's default to the kit folder.
+ */
+function styleWithKit(styleOverride: string | undefined, frontMatter: FrontMatter, keyLines: ReadonlyMap<string, number>, source: string, sourcePath: string): Style {
+  const named = styleOverride !== undefined ? loadStyle(styleOverride) : frontMatter.style !== undefined ? loadStyle(frontMatter.style, dirname(source)) : undefined;
+  if (frontMatter.kit === undefined) {
+    // The front matter check makes sure a source with no kit names a style.
+    if (named === undefined) throw new Error("front matter check passed with neither a style nor a kit");
+    return named;
+  }
   const at = { file: sourcePath, line: keyLines.get("kit") ?? 1 };
-  return applyKit(style, loadKit(frontMatter.kit, dirname(source), at), at);
+  const kit = loadKit(frontMatter.kit, dirname(source), at);
+  return applyKit(named ?? kitDefaultStyle(kit, at), kit, at);
 }
 
 /** The data file that front matter names, if any. keyLines gives the line of the data key for error messages. */
