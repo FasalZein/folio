@@ -284,6 +284,30 @@ describe("bar chart", () => {
     BUILD_TIMEOUT_MS,
   );
 
+  test(
+    "#118: a short name with wide letters gets a name column as wide as its measured width, and builds",
+    async () => {
+      const run = folio("build", fixtureSource("short-wide-name"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      expect(await pdfText(join(workDir, "short-wide-name", "short-wide-name.pdf"))).toContain("Alpha Beta Gamma");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  // #118: the names are measured in the body font file, as Chrome draws them, so a name that fits in Chrome builds.
+  // A per-letter estimate of a sans face measured this name narrower than Hanken Grotesk draws it, and the name ran past the edge.
+  test(
+    "#118: a name of letters wider in the body face than a sans estimate gets its measured width, and builds",
+    async () => {
+      const run = folio("build", fixtureSource("many-wide-letters"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      expect(await pdfText(join(workDir, "many-wide-letters", "many-wide-letters.pdf"))).toContain("Brrrrrrrrrrrrrrrrrrr Beta Gamma");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
   // T5: the Gulf drawing on an A4 page, with the approved slide's text (bars written out of rank order), and the worst case.
   test("the bar chart on an A4 page in Gulf equals its stored reference image", () => expectReferenceImages("bar-chart/page", "bar-chart-page-gulf"), BUILD_TIMEOUT_MS);
   test("the worst-case bar chart in Gulf equals its stored reference images", () => expectReferenceImages("bar-chart/worst-case", "bar-chart-worst-case-gulf"), BUILD_TIMEOUT_MS);

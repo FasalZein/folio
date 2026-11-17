@@ -257,3 +257,9 @@ function unitPt(unit: string, remPt: number): number {
 
 /** The print body size in points: what rem means on a deck (D73), for the PowerPoint text sizes and the HTML renderer's placed drawings. */
 export const bodySizePt = (style: Style): number => lengthPt(style.roles.body.size, CSS_INITIAL_FONT_PT);
+
+/** True when a style weight ("400", or a variable font's range "100 900") holds the weight. */
+export function holdsWeight(weight: string, wanted: number): boolean {
+  const [low = NaN, high = low] = weight.split(/\s+/).map(Number);
+  return low <= wanted && wanted <= high;
+}
