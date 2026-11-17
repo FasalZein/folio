@@ -4,6 +4,7 @@ import { card } from "./card";
 import { contents } from "./contents";
 import { decisionTree } from "./decision-tree";
 import { cover } from "./cover";
+import { dataTable } from "./data-table";
 import type { ComponentDefinition, ComponentForm, Schema } from "./definition";
 import { grid } from "./grid";
 import { label } from "./label";
@@ -15,7 +16,7 @@ import { timeline } from "./timeline";
 
 /** Every component folio knows, by name. Add a component here and nowhere else. */
 export const COMPONENTS: ReadonlyMap<string, ComponentDefinition<Schema>> = new Map(
-  [callout, statRow, contents, cover, card, grid, label, mark, timeline, nestedArcs, decisionTree, barChart, rankedBarList].map((definition) => [definition.name, definition as ComponentDefinition<Schema>]),
+  [callout, statRow, contents, cover, card, grid, label, mark, timeline, nestedArcs, decisionTree, barChart, rankedBarList, dataTable].map((definition) => [definition.name, definition as ComponentDefinition<Schema>]),
 );
 
 /** The component of one source form with this name, if folio knows one. */

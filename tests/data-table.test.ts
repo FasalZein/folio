@@ -1,0 +1,211 @@
+// D103, D105, D107: a Markdown pipe table builds as the data table on pages.
+// T1: the command is the test seam. These tests run `folio build` and
+// `folio describe` as a subprocess on fixture sources and inspect only the
+// PDF text and its measured boxes, stderr, stdout and the exit code.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { getDocumentProxy } from "unpdf";
+import { parse } from "yaml";
+
+const cli = join(import.meta.dir, "..", "src", "cli.ts");
+const fixtures = join(import.meta.dir, "fixtures", "data-table");
+const DATA_FILE = "ledger.yaml";
+const BUILD_TIMEOUT_MS = 90_000;
+/** How far two measured edges of one column may differ, in PDF points: the glyph boxes of the PDF text. */
+const EDGE_TOLERANCE_PT = 0.5;
+
+let workDir: string;
+
+beforeAll(() => {
+  workDir = mkdtempSync(join(tmpdir(), "folio-data-table-"));
+});
+
+afterAll(() => {
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+/** Copies a fixture and the data file into their own folder and returns the source copy's path. */
+function fixtureSource(name: string): string {
+  const dir = join(workDir, name);
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(join(fixtures, DATA_FILE), join(dir, DATA_FILE));
+  const source = join(dir, `${name}.md`);
+  copyFileSync(join(fixtures, `${name}.md`), source);
+  return source;
+}
+
+function folio(...args: string[]) {
+  const run = Bun.spawnSync(["bun", cli, ...args], { stdout: "pipe", stderr: "pipe" });
+  return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
+}
+
+/** The 1-based line of the fixture that holds the marker text. */
+function lineOf(name: string, marker: string): number {
+  const lines = readFileSync(join(fixtures, `${name}.md`), "utf8").split("\n");
+  const index = lines.findIndex((line) => line.includes(marker));
+  if (index < 0) throw new Error(`marker not in fixture ${name}: ${marker}`);
+  return index + 1;
+}
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+type TextBox = { text: string; left: number; right: number };
+
+/** Every text item of the first page with its left and right edge, in the order the PDF holds them. */
+async function pageBoxes(pdfPath: string): Promise<TextBox[]> {
+  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(pdfPath)));
+  const { items } = await (await pdf.getPage(1)).getTextContent();
+  return items.flatMap((item) => ("str" in item && item.str.trim() !== "" ? [{ text: item.str.trim(), left: item.transform[4] as number, right: (item.transform[4] as number) + item.width }] : []));
+}
+
+function boxOf(boxes: TextBox[], text: string): TextBox {
+  const box = boxes.find((b) => b.text === text);
+  if (box === undefined) throw new Error(`no text item "${text}" in: ${boxes.map((b) => b.text).join(" | ")}`);
+  return box;
+}
+
+/** The spread of one edge over the cells of a column: 0 when they line up. */
+function spread(values: number[]): number {
+  return Math.max(...values) - Math.min(...values);
+}
+
+describe("a pipe table on a page", () => {
+  test(
+    "builds as the data table: every cell in reading order, numbers right, marked columns as marked, a data value in its cell",
+    async () => {
+      const source = fixtureSource("report");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const boxes = await pageBoxes(join(workDir, "report", "report", "report.pdf"));
+      const oil = (parse(readFileSync(join(fixtures, DATA_FILE), "utf8"), { schema: "failsafe" }) as { oil: { south: string } }).oil.south;
+      const cells = [
+        ["Pier", "Lamps lit", "Keeper", "Oil used"],
+        ["North Pier", "14", "Ada", "litres"],
+        ["South Mole", "1,250", "Grace", oil],
+        ["West Quay", "-3.5", "Hedy", "none"],
+      ];
+      // Reading order: row by row, left to right.
+      const order = cells.flat().map((text) => boxes.indexOf(boxOf(boxes, text)));
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      const column = (i: number) => cells.map((row) => boxOf(boxes, row[i]!));
+      // D105: an unmarked text column aligns left; an unmarked column of numbers aligns right.
+      expect(spread(column(0).map((b) => b.left))).toBeLessThan(EDGE_TOLERANCE_PT);
+      expect(spread(column(1).map((b) => b.right))).toBeLessThan(EDGE_TOLERANCE_PT);
+      expect(spread(column(1).map((b) => b.left))).toBeGreaterThan(EDGE_TOLERANCE_PT);
+      // The :---: column centres its cells; the ---: column aligns right.
+      expect(spread(column(2).map((b) => (b.left + b.right) / 2))).toBeLessThan(EDGE_TOLERANCE_PT);
+      expect(spread(column(2).map((b) => b.left))).toBeGreaterThan(EDGE_TOLERANCE_PT);
+      expect(spread(column(3).map((b) => b.right))).toBeLessThan(EDGE_TOLERANCE_PT);
+      expect(spread(column(3).map((b) => b.left))).toBeGreaterThan(EDGE_TOLERANCE_PT);
+      // D103: only the GitHub table form is on: strikethrough, a task list and an autolink stay plain text.
+      const text = boxes.map((b) => b.text).join(" ");
+      expect(text).toContain("~~old lamp~~");
+      expect(text).toContain("www.harbour.example");
+      expect(text).toContain("[ ] trim the wick");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a report breaks a long table between rows, never inside one, and repeats the header row on each page (D106)",
+    async () => {
+      const source = fixtureSource("long-report");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(workDir, "long-report", "long-report", "long-report.pdf"))));
+      const pagesOfRow = new Map<string, Set<number>>();
+      let tablePages = 0;
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const { items } = await (await pdf.getPage(p)).getTextContent();
+        const text = items.map((item) => ("str" in item ? item.str : "")).join(" ");
+        const rowsHere = [...text.matchAll(/\b(?:ID(\d+)|r(\d+)w\d+)\b/g)].map((m) => m[1] ?? m[2]!);
+        if (rowsHere.length === 0) continue;
+        tablePages += 1;
+        expect(text).toContain("Lamp");
+        expect(text).toContain("Log");
+        for (const row of rowsHere) pagesOfRow.set(row, (pagesOfRow.get(row) ?? new Set()).add(p));
+      }
+      // The fixture needs more than one page, or it proves nothing about breaks.
+      expect(tablePages).toBeGreaterThan(1);
+      expect(pagesOfRow.size).toBe(30);
+      const split = [...pagesOfRow].filter(([, pages]) => pages.size > 1).map(([row]) => row);
+      expect(split).toEqual([]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a missing data key in a cell fails at its line, as elsewhere (D20)",
+    () => {
+      const source = fixtureSource("missing-key");
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe(`folio: ${source}:${lineOf("missing-key", ":data[oil.east]")}: data key "oil.east": not found in data file ledger.yaml\n`);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a cell that holds a link fails at its line: a cell holds plain text, bold, italic and :data[key] only (D105)",
+    () => {
+      const source = fixtureSource("cell-link");
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe(`folio: ${source}:${lineOf("cell-link", "[the log]")}: data table: a cell holds a link; a cell holds plain text, bold, italic and :data[key] only\n`);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a one-pager whose table runs off the page fails the overflow check and names the cell text (#60)",
+    () => {
+      const source = fixtureSource("one-pager-wide");
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      const line = lineOf("one-pager-wide", "Wickchecked");
+      expect(run.stderr).toMatch(new RegExp(`^folio: build check "overflow" failed: ${escape(source)}:${line}: table cell: text "Wickchecked\\w+" runs [\\d.]+ mm past the right margin`, "m"));
+    },
+    BUILD_TIMEOUT_MS,
+  );
+});
+
+test(
+  "a pipe table in a deck fails at its source line with its own reason (D108)",
+  () => {
+    const source = fixtureSource("deck");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toBe(
+      `folio: ${source}:${lineOf("deck", "| Pier |")}: component "data-table": a pipe table on a slide needs the table slide layout, which folio does not have yet; put the table in a report, summary, technical spec, one-pager or case study\n`,
+    );
+  },
+  BUILD_TIMEOUT_MS,
+);
+
+test(
+  "a pipe table in a deck's speaker notes fails at its source line with the same reason, not dropped (D108)",
+  () => {
+    const source = fixtureSource("deck-notes");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    // The table's own reason; its cells are not read, so its missing data key adds no line.
+    expect(run.stderr).toBe(
+      `folio: ${source}:${lineOf("deck-notes", "| Pier |")}: component "data-table": a pipe table on a slide needs the table slide layout, which folio does not have yet; put the table in a report, summary, technical spec, one-pager or case study\n`,
+    );
+  },
+  BUILD_TIMEOUT_MS,
+);
+
+test("folio describe lists the data table with its form and one example", () => {
+  const all = folio("describe");
+  expect(all.exitCode).toBe(0);
+  expect(all.stdout).toContain("\ndata-table (pipe-table): A table of data");
+  const one = folio("describe", "data-table");
+  expect(one.exitCode).toBe(0);
+  expect(one.stdout).toContain("\nform: pipe table: a Markdown pipe table; the first row is the header row");
+  expect(one.stdout).toMatch(/\nexample:\n\| Harbour \| Lamps lit \| Keeper \|\n\| --- \| --- \| :---: \|\n/);
+});

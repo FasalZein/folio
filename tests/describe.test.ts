@@ -165,6 +165,8 @@ describe("folio describe", () => {
         if (definition.form === "named-block") expected.push(...bodyText(definition.example.body));
         // An inline component prints its words: the text of the example with each :name[words] as its words.
         if (definition.form === "inline") expected.push(...bodyText(definition.example.body.replace(/:[a-z-]+\[([^\]]*)\]/g, "$1")));
+        // A data table (D103) prints each cell: every row but the alignment row, split at its bars.
+        if (definition.form === "pipe-table") expected.push(...definition.example.body.split("\n").filter((line) => !/^[|\s:-]+$/.test(line)).flatMap((line) => line.split("|").map((cell) => cell.trim()).filter((cell) => cell !== "")));
         // The cover also prints front matter values (#31), and only the cover prints the date.
         if (name === "cover") expected.push("2026-11-13");
         expect(expected.length).toBeGreaterThan(0);
