@@ -2,7 +2,7 @@ import { chromium, type Page } from "playwright";
 import { COVER_CLASS } from "./components/cover";
 import { CHART_ATTRIBUTE } from "./chart-text";
 import { DIAGRAM_ATTRIBUTE, DIAGRAM_DRAWING_ATTRIBUTE, DIAGRAM_LABEL_CLASS } from "./diagram";
-import { FIT_BOX_ATTRIBUTE } from "./flow-diagram";
+import { FIT_BOX_ATTRIBUTE, FLOW_LAYOUT_ATTRIBUTE, FLOW_LINE_ATTRIBUTE } from "./flow-diagram";
 import { measureInChrome } from "./chrome-measure";
 import { loadDocument } from "./offline-page";
 import { ROLES } from "./roles";
@@ -60,19 +60,29 @@ export type SmallDiagramText = { file: string; component: string; line: number |
 export type DiagramMisfit = { file: string; component: string; line: number | undefined; text: string; reason: string };
 
 /**
+ * D129: a flow diagram on a page that is taller than the page content height
+ * with its node text at the smallest type role: the component, the source
+ * line of its flow field, the role, its height there and the room the page
+ * gives it, in millimetres.
+ */
+export type TallDiagram = { file: string; component: string; line: number | undefined; smallestRole: string; neededMm: number; availableMm: number };
+
+/**
  * T3, D22, #60: one text wider than the box it sits in: a tile, a card, a
  * table cell. where names the component (`component "stat-row"`) or the
  * table cell; line is its source line; byMm is how far the text runs past
  * edge: the content edge of its box (inside the padding) or, in a flow
  * document, the page margin. The text keeps the size of its role: the build fails.
+ * D106: a table wider than its column gives one misfit, its cell text that runs
+ * furthest past the margin; otherCells counts the other cells past it.
  */
-export type BoxMisfit = { file: string; where: string; line: number | undefined; text: string; edge: "padding" | "left margin" | "right margin"; byMm: number };
+export type BoxMisfit = { file: string; where: string; line: number | undefined; text: string; edge: "padding" | "left margin" | "right margin"; byMm: number; otherCells?: number };
 
 /** What the build checks know about the page layout: flow pages are not measured. */
 /** A flow document is not measured, except its fixed full pages (D22): the cover (#31). */
 /** Every document's diagrams are measured for their text size (D66); absent when it has none. */
 /** Every document's components and table cells are measured for text wider than its box (#60). */
-export type PageLayout = ({ model: "flow"; pages: FixedPage[] } | { model: "fixed"; unit: FixedPageUnit; pages: FixedPage[] }) & { diagramText?: SmallDiagramText[]; diagramFit?: DiagramMisfit[]; boxFit?: BoxMisfit[] };
+export type PageLayout = ({ model: "flow"; pages: FixedPage[] } | { model: "fixed"; unit: FixedPageUnit; pages: FixedPage[] }) & { diagramText?: SmallDiagramText[]; diagramFit?: DiagramMisfit[]; diagramHeight?: TallDiagram[]; boxFit?: BoxMisfit[] };
 
 /**
  * The fixed pages of a document: every element that matches pageRoots holds
@@ -191,9 +201,11 @@ export async function measureLayout(html: string, type: DocumentType, style: Sty
     const diagramText = (await measureDiagramText(page)).map((small) => ({ ...small, file }));
     const diagramFit = (await measureDiagramFit(page)).map((misfit) => ({ ...misfit, file }));
     const boxFit = (await measureBoxFit(page, flow)).map((misfit) => ({ ...misfit, file }));
+    // A deck has no page height: its diagrams fill their slide regions (D66).
+    const diagramHeight = deck ? [] : (await measureDiagramHeight(page)).map((tall) => ({ ...tall, file }));
     checkRequests();
-    if (flow) return { model: "flow", pages, diagramText, diagramFit, boxFit };
-    return { model: "fixed", unit: deck ? "slide" : "page", pages, diagramText, diagramFit, boxFit };
+    if (flow) return { model: "flow", pages, diagramText, diagramFit, diagramHeight, boxFit };
+    return { model: "fixed", unit: deck ? "slide" : "page", pages, diagramText, diagramFit, diagramHeight, boxFit };
   } finally {
     await browser.close();
   }
@@ -201,6 +213,9 @@ export async function measureLayout(html: string, type: DocumentType, style: Sty
 
 /** The roots of drawn diagrams and charts (D66: the diagram text and fit checks read both). */
 const DRAWN_ROOTS = `[${DIAGRAM_ATTRIBUTE}], [${CHART_ATTRIBUTE}]`;
+
+/** The flow diagrams on a page, outside a slide region (D129). */
+const FLOW_ROOTS = `[${DIAGRAM_ATTRIBUTE}][${FLOW_LAYOUT_ATTRIBUTE}]:not([${REGION_ATTRIBUTE}] *)`;
 
 const TYPE_ROLES = Object.entries(ROLES)
   .filter(([, kind]) => kind === "type")
@@ -251,6 +266,61 @@ async function measureDiagramText(page: Page): Promise<Omit<SmallDiagramText, "f
       return found;
     },
     { diagrams: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, typeRoles: TYPE_ROLES },
+  );
+  // Stryker restore all
+}
+
+/**
+ * D129: the flow diagrams on a page that are taller than the room a page
+ * gives them: the page content height (--page-content-height,
+ * src/render.ts), and in a card that height less the card's padding, border
+ * and other blocks. The drawing shrinks to that
+ * height (src/flow-diagram.ts FLOW_DIAGRAM_CSS) but its node text no further
+ * than the smallest type role, so a diagram that is still taller would be
+ * split over pages. The line is its flow field's (FLOW_LINE_ATTRIBUTE), else
+ * its block's. Call it after measureFixedPages, which waits for the fonts.
+ */
+async function measureDiagramHeight(page: Page): Promise<Omit<TallDiagram, "file">[]> {
+  // Stryker disable all: this function runs in Chrome, which lacks Stryker's mutant switch.
+  return measureInChrome(
+    page,
+    (kit, { diagrams, componentAttribute, flowLineAttribute, typeRoles, card }) => {
+      type El = { firstElementChild: El | null; lastElementChild: El | null; parentElement: El | null; style: { cssText: string }; getAttribute(name: string): string | null; closest(selector: string): El | null; matches(selector: string): boolean; appendChild(child: El): void; remove(): void; getBoundingClientRect(): { top: number; bottom: number; height: number } };
+      type Style = { paddingTop: string; paddingBottom: string; borderTopWidth: string; borderBottomWidth: string };
+      const { document, getComputedStyle } = globalThis as unknown as { document: { querySelectorAll(selector: string): Iterable<El>; createElement(tag: "div"): El }; getComputedStyle(el: El): Style };
+      /** The height a card's padding, border and blocks other than the diagram take: their blocks run from its first child's top to its last child's bottom. */
+      const cardOther = (holder: El, diagram: El) => {
+        const style = getComputedStyle(holder);
+        const edges = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+        const first = holder.firstElementChild ?? diagram;
+        const last = holder.lastElementChild ?? diagram;
+        return edges + last.getBoundingClientRect().bottom - first.getBoundingClientRect().top - diagram.getBoundingClientRect().height;
+      };
+      /** A CSS length in px, read in the diagram's place (as a box height, so a role size reads too). */
+      const lengthPx = (diagram: El, length: string) => {
+        const el = document.createElement("div");
+        el.style.cssText = `position: absolute; visibility: hidden; height: ${length};`;
+        diagram.appendChild(el);
+        const px = el.getBoundingClientRect().height;
+        el.remove();
+        return px;
+      };
+      const found: Omit<TallDiagram, "file">[] = [];
+      for (const diagram of document.querySelectorAll(diagrams)) {
+        const stage = diagram.firstElementChild;
+        if (stage === null) continue;
+        const holder = diagram.parentElement;
+        const available = lengthPx(diagram, "var(--page-content-height)") - (holder !== null && holder.matches(card) ? cardOther(holder, diagram) : 0);
+        const needed = stage.getBoundingClientRect().height;
+        if (available <= 0 || needed - available <= kit.SUBPIXEL_PX) continue;
+        const smallest = typeRoles.map((role) => ({ role, px: lengthPx(diagram, `var(--${role}-size)`) })).reduce((a, b) => (b.px < a.px ? b : a));
+        const component = diagram.closest(`[${componentAttribute}]`);
+        const flowLine = Number(diagram.getAttribute(flowLineAttribute));
+        found.push({ component: component?.getAttribute(componentAttribute) ?? "diagram", line: Number.isInteger(flowLine) && flowLine > 0 ? flowLine : kit.sourceLine(component), smallestRole: smallest.role, neededMm: needed / kit.PX_PER_MM, availableMm: available / kit.PX_PER_MM });
+      }
+      return found;
+    },
+    { diagrams: FLOW_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, flowLineAttribute: FLOW_LINE_ATTRIBUTE, typeRoles: TYPE_ROLES, card: ".card" },
   );
   // Stryker restore all
 }
@@ -380,6 +450,8 @@ async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit,
       const found: Omit<BoxMisfit, "file">[] = [];
       // One margin problem per owner: when one value passes the margin, the texts after it in its row do too.
       const pastMargin = new Set<El>();
+      // D106: one margin problem per table: the cell text that runs furthest past, and how many other cells do too.
+      const pastTables = new Map<El, Omit<BoxMisfit, "file"> & { otherCells: number }>();
       for (const el of document.querySelectorAll(`[${componentAttribute}], [${componentAttribute}] *, td, th, td *, th *`)) {
         // A drawn diagram's text is measureDiagramFit's, except the text of a box marked as its fit box (a flow diagram node): that text is checked against its box here.
         const fitBox = el.closest(drawn) === null ? null : el.closest(`[${fitBoxAttribute}]`);
@@ -410,10 +482,18 @@ async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit,
             pastMargin.add(owner);
           }
           const component = owner?.getAttribute(componentAttribute);
-          found.push({ where: component === null || component === undefined ? "table cell" : `component "${component}"`, line: kit.sourceLine(owner), text, edge, byMm: past / kit.PX_PER_MM });
+          const misfit = { where: component === null || component === undefined ? "table cell" : `component "${component}"`, line: kit.sourceLine(owner), text, edge, byMm: past / kit.PX_PER_MM };
+          const table = edge !== "padding" && owner !== null && ["TD", "TH"].includes(owner.tagName) ? owner.closest("table") : null;
+          if (table === null) {
+            found.push(misfit);
+            continue;
+          }
+          const furthest = pastTables.get(table);
+          if (furthest === undefined) pastTables.set(table, { ...misfit, otherCells: 0 });
+          else pastTables.set(table, misfit.byMm > furthest.byMm ? { ...misfit, otherCells: furthest.otherCells + 1 } : { ...furthest, otherCells: furthest.otherCells + 1 });
         }
       }
-      return found;
+      return [...found, ...pastTables.values()];
     },
     { drawn: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, flow, cover: COVER_ROOTS, fitBoxAttribute: FIT_BOX_ATTRIBUTE },
   );
