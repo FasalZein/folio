@@ -1,8 +1,8 @@
 import type { Element, ElementContent, Properties } from "hast";
 import * as echarts from "echarts";
-import { CHART_ATTRIBUTE, takeawayElement, takeawayText, withUnit } from "./chart-text";
+import { CHART_ATTRIBUTE, takeawayElement, takeawayText, takeawayType, withUnit } from "./chart-text";
 import type { BodyTextWidth, PlaceBox, WrittenNumber } from "./components/definition";
-import type { RoleName, SpaceRoleName } from "./roles";
+import type { RoleName, SpaceRoleName, TypeRoleName } from "./roles";
 import { wrappedLines } from "./text-fit";
 
 // D39: an HTML chart is SVG drawn by a chart library, ECharts, themed from
@@ -122,14 +122,14 @@ export function barChartTexts(source: BarChart): string[] {
 // ECharts lays the plot out in user units. Its SSR mode has no font metrics:
 // it estimates text widths at LAYOUT_TEXT_SIZE, and the SVG text keeps that
 // size in user units. The CSS then sets the plot's width to
-// DRAWING_WIDTH / LAYOUT_TEXT_SIZE body sizes (BAR_CHART_CSS), so one user unit
+// DRAWING_WIDTH / LAYOUT_TEXT_SIZE body sizes (barChartCss), so one user unit
 // prints at body-size / LAYOUT_TEXT_SIZE and the chart text prints at the body
 // role size (D66), in a page and in a deck (D73). Where the place is narrower,
 // the plot shrinks and the diagram text check (src/fixed-pages.ts
 // measureDiagramText) fails the build.
 const DRAWING_WIDTH = 420;
 const LAYOUT_TEXT_SIZE = 14;
-/** The plot's printed width in body sizes; BAR_CHART_CSS writes it as a unitless factor of --body-size. */
+/** The plot's printed width in body sizes; barChartCss writes it as a unitless factor of --body-size. */
 const BODY_SIZES_WIDE = DRAWING_WIDTH / LAYOUT_TEXT_SIZE;
 const ROW_HEIGHT = 44;
 const BAR_THICKNESS = 20;
@@ -165,9 +165,9 @@ function measuredNames(chart: BarChart, bodyWidth: BodyTextWidth): Names {
 // card's inside at one body size per LAYOUT_TEXT_SIZE user units, so its text
 // stays at the body role size, with the rows sharing the card's height. The
 // card's padding there is the approved slide's, as spacing roles (D14, #73;
-// Gulf: 2rem 2rem 1.5rem) in BAR_CHART_CSS.
+// Gulf: 2rem 2rem 1.5rem) in barChartCss.
 export const PLACED_PADDING = { top: "space-6", side: "space-6", bottom: "space-5" } as const satisfies Record<string, SpaceRoleName>;
-/** The margin under the unit line in a placed card, a spacing role (BAR_CHART_CSS .bar-chart-unit; Gulf: 1rem). */
+/** The margin under the unit line in a placed card, a spacing role (barChartCss .bar-chart-unit; Gulf: 1rem). */
 export const UNIT_MARGIN: SpaceRoleName = "space-4";
 /** A placed single-series bar is this share of its row, as on the approved slide (40 of 92 px); the PowerPoint chart's gap width follows it. */
 export const PLACED_BAR_SHARE = 0.43;
@@ -400,16 +400,17 @@ export function renderBarChartHtml(source: BarChart, bodyWidth: BodyTextWidth, p
 }
 
 /**
- * The Gulf look: roles only (D14). The takeaway takes the title role; the
+ * The Gulf look: roles only (D14). The takeaway takes the role of the
+ * style's variant (D124: title or heading; Gulf: title); the
  * tiles follow the stat tiles (label, then the number role); the card is the
  * one card of the style. Plot text takes the body face; values weight 650
  * (DESIGN "Chart rules"). With tiles, the chart block is two columns: the
  * tiles beside the chart card, as on the approved slide.
  */
-export const BAR_CHART_CSS = `
+export const barChartCss = (takeawayRole: TypeRoleName): string => `
 .bar-chart { margin: 0 0 var(--space-5); break-inside: avoid; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); grid-template-areas: "title title" "tiles card"; gap: var(--space-4) var(--grid-gutter); align-items: start; }
 .bar-chart:not(:has(.bar-chart-tiles)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "card"; }
-.bar-chart-takeaway { grid-area: title; margin: 0; font-family: var(--title-family); font-size: var(--title-size); font-weight: var(--title-weight); line-height: var(--title-line-height); letter-spacing: var(--title-tracking); text-wrap: balance; }
+.bar-chart-takeaway { grid-area: title; margin: 0; ${takeawayType(takeawayRole)} text-wrap: balance; }
 .bar-chart-tiles { grid-area: tiles; display: grid; gap: var(--grid-gutter); }
 .bar-chart-tile { border-radius: var(--radius-card); padding: var(--space-5); background: var(--card); color: var(--ink); }
 .bar-chart-tile-highlight { background: var(--tile); }
