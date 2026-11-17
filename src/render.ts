@@ -113,7 +113,11 @@ export const BASE_CSS = `
 html { background: var(--paper); color: var(--ink); font-size: var(--body-size); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; ${typeRole("body")} font-variant-numeric: lining-nums; }
 h1 { margin: 0 0 var(--space-5); ${typeRole("title")} }
-h2, h3, h4, h5, h6 { margin: var(--space-6) 0 var(--space-3); ${typeRole("heading")} break-after: avoid; }
+/* Heading levels (#88, styles/gulf/DESIGN.md): each level a step down, roles only. Level 3 is the body role at the label role's weight. */
+h2, h3, h4, h5, h6 { break-after: avoid; }
+h2 { margin: var(--space-6) 0 var(--space-3); ${typeRole("heading")} }
+h3 { margin: var(--space-5) 0 var(--space-2); ${typeRole("body")} font-weight: var(--label-weight); }
+h4, h5, h6 { margin: var(--space-4) 0 var(--space-1); ${typeRole("label")} color: var(--muted); }
 p, ul, ol, table, blockquote { margin: 0 0 var(--space-3); }
 ul, ol { padding-left: var(--space-5); }
 li > ul, li > ol { margin: 0; }
