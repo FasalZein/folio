@@ -21,7 +21,7 @@ export const SLIDE_WIDTH_IN = 40 / 3;
 export const GRID_PER_INCH = STAGE.width / SLIDE_WIDTH_IN;
 
 
-/** Type roles drawn in the theme heading font; every other type role uses the body font. */
+/** Type roles drawn in the theme heading font when the title and body families are one family; every other type role uses the body font then. */
 export const HEADING_ROLES: ReadonlySet<TypeRoleName> = new Set(["display", "title", "heading"]);
 
 /**
@@ -55,15 +55,19 @@ export function themeFromStyle(style: Style): DeckTheme {
 }
 
 
-/** The theme font of a type role. A layout names a font only by reference, so the role's family must be that theme font. */
+/**
+ * D122: the theme font of a type role, by its family: the heading font when it
+ * is the title family, the body font when it is the body family. A layout
+ * names a font only by reference, so a third family fails. When the title and
+ * body families are one family, HEADING_ROLES picks the slot.
+ */
 export function themeFontOf(role: TypeRoleName, style: Style, theme: DeckTheme): ThemeFont {
-  const font: ThemeFont = HEADING_ROLES.has(role) ? "heading" : "body";
-  const family = font === "heading" ? theme.headingFont : theme.bodyFont;
   const roleFamily = style.roles[role].family;
-  if (roleFamily !== family) {
-    throw new PowerPointError(`style ${style.name}: role ${role} uses the font "${roleFamily}", but the PowerPoint ${font} font is "${family}" (from role ${font === "heading" ? "title" : "body"}); a slide can use only those two`);
-  }
-  return font;
+  const preferred: ThemeFont = HEADING_ROLES.has(role) ? "heading" : "body";
+  if (roleFamily === (preferred === "heading" ? theme.headingFont : theme.bodyFont)) return preferred;
+  if (roleFamily === theme.headingFont) return "heading";
+  if (roleFamily === theme.bodyFont) return "body";
+  throw new PowerPointError(`style ${style.name}: role ${role} uses the font "${roleFamily}", but a slide can use only the title family "${theme.headingFont}" (the PowerPoint heading font) or the body family "${theme.bodyFont}" (the PowerPoint body font)`);
 }
 
 export const inches = (box: GridBox) => ({ x: box.x / GRID_PER_INCH, y: box.y / GRID_PER_INCH, w: box.width / GRID_PER_INCH, h: box.height / GRID_PER_INCH });
