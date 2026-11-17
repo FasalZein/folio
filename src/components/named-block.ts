@@ -1,6 +1,8 @@
-import type { Code, Nodes, Paragraph, Root, RootContent } from "mdast";
+import type { AlignType, Code, Nodes, Paragraph, Root, RootContent, Table, TableRow } from "mdast";
 import { gfmFootnoteFromMarkdown } from "mdast-util-gfm-footnote";
+import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
+import { gfmTable } from "micromark-extension-gfm-table";
 import remarkDirective from "remark-directive";
 import remarkParse from "remark-parse";
 import { unified, type Processor } from "unified";
@@ -10,13 +12,14 @@ import { FolioError } from "../errors";
 import { checkNotes, rejectNotes } from "../notes";
 import { findRawHtml, formatRawHtml, type RawHtmlPlace } from "../raw-html";
 import { findAddressProblems } from "../source-addresses";
-import { checkFields, formatProblem, type LocatedProblem, type SourceLocation } from "./check";
+import { checkFields, formatProblem, NUMBER, type LocatedProblem, type SourceLocation } from "./check";
 import type { ComponentNode, MarkdownBody } from "./definition";
 import { fencedComponent } from "./fenced-block";
 import { componentOfForm, namesOfForm } from "./index";
 import { rejectCovers } from "./cover";
 import { barChart } from "./bar-chart";
 import { callout } from "./callout";
+import { dataTable } from "./data-table";
 import { label } from "./label";
 import { mark } from "./mark";
 
@@ -24,13 +27,20 @@ import { mark } from "./mark";
 // (:::callout{type="warning"} ... :::), parsed with generic directives.
 // D63: notes use the Markdown footnote form, read with the GFM footnote
 // extension alone, not the whole of GFM: remark-gfm would also turn on
-// tables, strikethrough, task lists and autolinks, which no ticket asks for.
-const parser = unified().use(remarkParse).use(remarkDirective).use(remarkFootnotes);
+// strikethrough, task lists and autolinks, which no ticket asks for.
+// D103: the GitHub table form alone makes a pipe table a data table.
+const parser = unified().use(remarkParse).use(remarkDirective).use(remarkFootnotes).use(remarkTables);
 
 function remarkFootnotes(this: Processor) {
   const data = this.data();
   (data.micromarkExtensions ??= []).push(gfmFootnote());
   (data.fromMarkdownExtensions ??= []).push(gfmFootnoteFromMarkdown());
+}
+
+function remarkTables(this: Processor) {
+  const data = this.data();
+  (data.micromarkExtensions ??= []).push(gfmTable());
+  (data.fromMarkdownExtensions ??= []).push(gfmTableFromMarkdown());
 }
 
 /**
@@ -219,6 +229,8 @@ function replace(node: RootContent, walk: Walk, inTitle: boolean): RootContent {
       return replaceTextDirective(node, walk, inTitle);
     case "leafDirective":
       return replaceLeafDirective(node, walk);
+    case "table":
+      return replaceTable(node, walk);
     default:
       return node;
   }
@@ -313,6 +325,57 @@ export function dataReferenceText(written: string, at: SourceLocation, data: Dat
   const found = lookupKey(data, key);
   if (!found.ok) references.push({ ...at, reason: found.reason });
   return found.ok ? found.value : written;
+}
+
+/** D105: what a table cell may hold; a data reference is plain text by now. Raw HTML has its own reason (D15). */
+const CELL_INLINES = new Set(["text", "strong", "emphasis", "html"]);
+/** What an author calls each other inline node in a cell. */
+const INLINE_WORDS: Readonly<Record<string, string>> = { link: "a link", linkReference: "a link", image: "an image", imageReference: "an image", inlineCode: "code", break: "a line break", footnoteReference: "a note marker", folioComponent: "a component" };
+
+/**
+ * D103, D105: a pipe table becomes the data table. Each cell holds plain
+ * text, bold, italic and :data[key] only; a column with no alignment marker
+ * whose body cells are all numbers aligns right. Runs after its cells were
+ * replaced, so a data reference is its value.
+ */
+function replaceTable(node: Table, walk: Walk): RootContent {
+  for (const row of node.children) for (const cell of row.children) reportCellInlines(cell, walk);
+  const aligned: Table = { ...node, align: columnAlignment(node) };
+  const component: ComponentNode = { type: "folioComponent", name: dataTable.name, content: { fields: {}, body: [aligned] }, position: node.position };
+  return component;
+}
+
+/** D105: the alignment of each column: its marker, or right for an unmarked column of numbers. A pipe table always has its header row. */
+function columnAlignment(node: Table): AlignType[] {
+  const [header, ...body] = node.children as [TableRow, ...TableRow[]];
+  return header.children.map((_, i) => node.align?.[i] ?? numberAlignment(body, i));
+}
+
+/** Right when every body cell of the column is a number, else no alignment. */
+function numberAlignment(body: readonly TableRow[], column: number): AlignType {
+  return body.length > 0 && body.every((row) => NUMBER.test(plainText(row.children[column]).trim())) ? "right" : null;
+}
+
+/** What an author calls an inline node a cell does not allow, or undefined when a cell allows it. */
+function disallowedWords(type: string): string | undefined {
+  return CELL_INLINES.has(type) ? undefined : (INLINE_WORDS[type] ?? type);
+}
+
+/** One problem per inline node in a cell that D105 does not allow, at its line. */
+function reportCellInlines(node: Nodes, walk: Walk): void {
+  if (!("children" in node)) return;
+  for (const child of node.children) {
+    const words = disallowedWords(child.type);
+    if (words !== undefined) walk.references.push({ file: walk.file, line: lineOf(child), reason: `data table: a cell holds ${words}; a cell holds plain text, bold, italic and :data[key] only` });
+    else reportCellInlines(child, walk);
+  }
+}
+
+/** The text of a node and every node below it. */
+function plainText(node: Nodes | undefined): string {
+  if (node === undefined) return "";
+  if ("value" in node && typeof node.value === "string") return node.value;
+  return "children" in node ? node.children.map((child) => plainText(child)).join("") : "";
 }
 
 /**
