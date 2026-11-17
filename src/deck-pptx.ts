@@ -43,7 +43,7 @@ export { PowerPointError, themeFromStyle } from "./deck-pptx-type";
 // paragraph-only region is predicted from its font file (src/text-fit.ts).
 
 /** The region that is the slide title of each layout: PowerPoint's title placeholder. */
-const TITLE_REGION = { cover: "title", statement: "statement", "tile-grid": "title", chart: "chart", timeline: "title" } as const satisfies { [L in SlideLayoutName]: RegionName<L> };
+const TITLE_REGION = { cover: "title", statement: "statement", "tile-grid": "title", chart: "chart", timeline: "title", "data-table": "title" } as const satisfies { [L in SlideLayoutName]: RegionName<L> };
 
 
 /** The weight every slide region is drawn in: no region type role of a shipped style is bold. */
