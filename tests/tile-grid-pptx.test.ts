@@ -1,17 +1,19 @@
 // T1, T4, #43: the tile grid slide in PowerPoint. These tests run `folio build`
 // on the sample deck and on a card fixture and read the outputs: the
-// PowerPoint package (a zip of XML parts), the PDF and the HTML file. Each
+// PowerPoint package (a zip of XML parts), the HTML file and the build's
+// messages. Each
 // card and each big number tile must be a native shape that holds its own
 // text, placed from the same grid and regions as the HTML renderer (D11).
 // The test reads the HTML renderer's places from the built HTML file in
 // Chrome: an independent reference for the renderer, which never reads Chrome.
+// Every deck build runs the text parity check (T4) and fails on a difference,
+// so a clean build is the parity pass.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
 import { chromium } from "playwright";
-import { checkTextParity } from "../src/build-checks";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const sampleDeck = join(import.meta.dir, "..", "samples", "deck.md");
@@ -21,7 +23,7 @@ const BUILD_TIMEOUT_MS = 120_000;
 const EMU_PER_STAGE_PX = 914400 / 144;
 
 let workDir: string;
-type Built = { pptx: Uint8Array; pdf: Uint8Array; html: string; stderr: string; source: string };
+type Built = { exitCode: number; pptx: Uint8Array; html: string; stderr: string; source: string };
 const built: Record<string, Built> = {};
 
 function build(name: string, source: string): Built {
@@ -30,9 +32,10 @@ function build(name: string, source: string): Built {
   const copy = join(dir, "source.md");
   copyFileSync(source, copy);
   const run = Bun.spawnSync(["bun", cli, "build", copy], { stdout: "pipe", stderr: "pipe" });
-  if (run.exitCode !== 0) throw new Error(`${name} did not build:\n${run.stderr.toString()}`);
   const out = join(dir, "source");
-  return { pptx: new Uint8Array(readFileSync(join(out, "source.pptx"))), pdf: new Uint8Array(readFileSync(join(out, "source.pdf"))), html: join(out, "source.html"), stderr: run.stderr.toString(), source: copy };
+  // A failed build writes nothing: the parity test below reports its messages, the other tests fail on the empty package.
+  const pptx = run.exitCode === 0 ? new Uint8Array(readFileSync(join(out, "source.pptx"))) : new Uint8Array();
+  return { exitCode: run.exitCode, pptx, html: join(out, "source.html"), stderr: run.stderr.toString(), source: copy };
 }
 
 beforeAll(() => {
@@ -169,7 +172,10 @@ describe("tile grid slide in PowerPoint (#43)", () => {
     expect(built.cards!.stderr).toBe("");
   });
 
-  test("the text parity check passes for every tile grid slide", async () => {
-    for (const deck of ["sample", "cards"]) expect(await checkTextParity(built[deck]!.pdf, built[deck]!.pptx)).toEqual([]);
+  test("the text parity check passes for every tile grid slide: each deck builds and names no parity problem", () => {
+    for (const deck of ["sample", "cards"]) {
+      const { exitCode, stderr } = built[deck]!;
+      expect({ deck, exitCode, parity: stderr.split("\n").filter((line) => line.includes('"text parity"')) }).toEqual({ deck, exitCode: 0, parity: [] });
+    }
   });
 });
