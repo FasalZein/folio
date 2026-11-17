@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { embeddingForbidden } from "./font-file";
 import { FrontMatterError } from "./front-matter";
 import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleName, type TypeRoleName } from "./roles";
@@ -27,7 +27,8 @@ const LOGO_FORMATS = { ".png": "png", ".svg": "svg" } as const;
 type ColourRoleName = { [Name in RoleName]: (typeof ROLES)[Name] extends "colour" ? Name : never }[RoleName];
 type KitTypeValue = Partial<Pick<TypeValue, (typeof KIT_TYPE_FIELDS)[number]>>;
 export type LogoFormat = (typeof LOGO_FORMATS)[keyof typeof LOGO_FORMATS];
-export type Logo = { path: string; format: LogoFormat };
+/** A checked logo file: its bytes and its intrinsic size (any unit; the drawing uses only the proportions). */
+export type Logo = { path: string; format: LogoFormat; data: Buffer; width: number; height: number };
 
 export type Kit = {
   name: string;
@@ -66,7 +67,7 @@ export function applyKit(style: Style, kit: Kit, at: KitPlace): Style {
   const kitRoles = roles as RoleValues;
   atKitLine(at, () => checkRoleFonts(`kit "${kit.name}"`, kitRoles, fonts));
   const set = [...Object.keys(kit.colours), ...Object.keys(kit.type)] as RoleName[];
-  return { ...style, roles: kitRoles, fonts, kit: { name: kit.name, roles: new Set(set) } };
+  return { ...style, roles: kitRoles, fonts, kit: { name: kit.name, roles: new Set(set), logos: kit.logos } };
 }
 
 /** Runs a kit step; a fault it finds becomes a front matter problem at the kit line. */
@@ -154,6 +155,7 @@ function kitTypeValue(where: string, key: string, entry: unknown): KitTypeValue 
 
 /** D31: kit fonts take the style font checks, and a font whose embedding flag forbids embedding fails here. */
 function kitFonts(where: string, folder: string, value: unknown): FontFile[] {
+  if (Array.isArray(value)) value.forEach((font, n) => isObject(font) && typeof font.file === "string" && insideKit(where, `fonts[${n}].file`, folder, font.file));
   const fonts = fontFiles(where, folder, value);
   for (const font of fonts) {
     const forbidden = embeddingForbidden(font.fsType);
@@ -164,7 +166,20 @@ function kitFonts(where: string, folder: string, value: unknown): FontFile[] {
   return fonts;
 }
 
-/** D115: a light and a dark logo file, each a PNG or an SVG file. Later tickets draw them (#109). */
+/**
+ * #106 review: a font or logo path in kit.json stays inside the kit folder, so a
+ * kit cannot draw a file from elsewhere into an output. A file that exists is
+ * compared by its real path, so a link inside the kit to a file outside fails too.
+ */
+function insideKit(where: string, key: string, folder: string, file: string): string {
+  const path = resolve(folder, file);
+  const [base, target] = existsSync(path) ? [realpathSync(folder), realpathSync(path)] : [folder, path];
+  const rel = relative(base, target);
+  if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new StyleError(`${where}: ${key}: ${file} is outside the kit folder ${folder}; a kit file must be inside its kit folder`);
+  return path;
+}
+
+/** D115: a light and a dark logo file, each a PNG or an SVG file, drawn on pages by src/logos.ts (#109, D119). */
 function kitLogos(where: string, folder: string, value: unknown): Kit["logos"] {
   if (!isObject(value)) fail(where, "logos", "an object with a light and a dark logo file", value);
   checkKeys(`${where}: logos`, value, LOGO_KEYS, "logo");
@@ -174,12 +189,36 @@ function kitLogos(where: string, folder: string, value: unknown): Kit["logos"] {
 function logoFile(where: string, folder: string, which: string, value: unknown): Logo {
   const key = `logos.${which}`;
   if (typeof value !== "string" || value === "") fail(where, key, "a path", value);
-  const path = resolve(folder, value);
+  const path = insideKit(where, key, folder, value);
   if (!existsSync(path) || !statSync(path).isFile()) throw new StyleError(`${where}: ${key}: logo file not found: ${value}`);
   const format = LOGO_FORMATS[extname(path).toLowerCase() as keyof typeof LOGO_FORMATS];
   if (format === undefined) throw new StyleError(`${where}: ${key}: ${value} must be a PNG (.png) or SVG (.svg) file`);
   const data = readFileSync(path);
   const valid = format === "png" ? data.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE) : data.toString("utf8").includes("<svg");
   if (!valid) throw new StyleError(`${where}: ${key}: ${value} is not a ${format.toUpperCase()} file`);
-  return { path, format };
+  const size = format === "png" ? pngSize(data) : svgSize(data.toString("utf8"));
+  if (size === undefined) throw new StyleError(`${where}: ${key}: ${value} has no size: give its svg element a width and a height in px, or a viewBox`);
+  return { path, format, data, ...size };
+}
+
+// PNG specification 11.2.2: the IHDR chunk comes first; its width and height are the uint32 at bytes 16 and 20.
+const PNG_WIDTH_AT = 16;
+const PNG_HEIGHT_AT = 20;
+const PNG_HEADER_LENGTH = 24;
+
+function pngSize(data: Buffer): { width: number; height: number } | undefined {
+  if (data.length < PNG_HEADER_LENGTH) return undefined;
+  return positive(data.readUInt32BE(PNG_WIDTH_AT), data.readUInt32BE(PNG_HEIGHT_AT));
+}
+
+/** As Chrome sizes an SVG image: its width and height in px, else its viewBox. */
+function svgSize(text: string): { width: number; height: number } | undefined {
+  const root = /<svg\b[^>]*>/.exec(text)?.[0] ?? "";
+  const px = (name: string) => Number(new RegExp(`\\s${name}\\s*=\\s*["']\\s*([\\d.]+)\\s*(?:px)?\\s*["']`).exec(root)?.[1]);
+  const box = /\sviewBox\s*=\s*["']\s*[-\d.e]+[\s,]+[-\d.e]+[\s,]+([\d.e]+)[\s,]+([\d.e]+)\s*["']/.exec(root);
+  return positive(px("width"), px("height")) ?? positive(Number(box?.[1]), Number(box?.[2]));
+}
+
+function positive(width: number, height: number): { width: number; height: number } | undefined {
+  return width > 0 && height > 0 ? { width, height } : undefined;
 }

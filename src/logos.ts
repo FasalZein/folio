@@ -1,0 +1,46 @@
+import { COVER_CLASS } from "./components/cover";
+import type { Logo } from "./kit";
+import type { Style } from "./style";
+
+// #109, D119 (styles/gulf/DESIGN.md "Logo places"): a kit's logos on pages.
+// The page cover shows the light logo inside the panel at its top right; every
+// other page shows the dark logo in the top margin at the right. Without a kit
+// there is no logo and the CSS does not change.
+//
+// The heights are fixed by D119 for every style (Gulf and GII alike), in CSS px
+// on A4, so they are constants here, not roles. Revisit when a style needs its
+// own logo size: then they become roles in every style file.
+const COVER_LOGO_HEIGHT_PX = 40;
+const HEADER_LOGO_HEIGHT_PX = 16;
+const MEDIA_TYPES = { png: "image/png", svg: "image/svg+xml" } as const;
+
+/**
+ * Chrome draws an image in a page margin box, or as generated content, at its
+ * own size. So the logo is wrapped in an SVG of the target height, its width
+ * by the logo's proportions, and given as a CSS url().
+ */
+function sizedLogo(logo: Logo, heightPx: number): string {
+  const widthPx = (heightPx * logo.width) / logo.height;
+  const href = `data:${MEDIA_TYPES[logo.format]};base64,${logo.data.toString("base64")}`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${widthPx}" height="${heightPx}" viewBox="0 0 ${logo.width} ${logo.height}"><image width="${logo.width}" height="${logo.height}" href="${href}"/></svg>`;
+  return `url(data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")})`;
+}
+
+/**
+ * The margin box rule of the dark logo, for inside the @page rule: right of the
+ * top margin, its right edge on the page margin, centred on the header line.
+ * Line height 0: else the image sits on a text baseline and the line box's
+ * room under it lifts the logo above the middle of the margin.
+ */
+export function headerLogoCss(style: Style): string {
+  const logos = style.kit?.logos;
+  return logos === undefined ? "" : `@top-right { content: ${sizedLogo(logos.dark, HEADER_LOGO_HEIGHT_PX)}; line-height: 0; }`;
+}
+
+/** The light logo on the cover panel: top right, its top and right edges at the panel padding, level with the label. */
+export function coverLogoCss(style: Style): string {
+  const logos = style.kit?.logos;
+  if (logos === undefined) return "";
+  return `.${COVER_CLASS} .cover-panel { position: relative; }
+.${COVER_CLASS} .cover-panel::after { content: ${sizedLogo(logos.light, COVER_LOGO_HEIGHT_PX)}; position: absolute; top: var(--space-7); right: var(--space-7); display: flex; }`;
+}

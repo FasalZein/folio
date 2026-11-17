@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { COMPONENTS } from "./components/index";
 import { FolioError } from "./errors";
 import { NotAFontError, readFontFile, type FontFileFacts } from "./font-file";
+import type { Kit } from "./kit";
 import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleKind, type RoleName, type TypeField } from "./roles";
 
 // D26: a style is data only. A style file is JSON with exactly these keys.
@@ -19,8 +20,8 @@ export type FontFile = { family: string; path: string; weight: string; style: "n
 /** D26: component name to the variant the style chooses, for every component. */
 export type ComponentVariants = ReadonlyMap<string, string>;
 
-/** D115: the brand kit a build applies over the style: its name and the roles it set, so a check can name the kit. */
-export type AppliedKit = { name: string; roles: ReadonlySet<RoleName> };
+/** D115: the brand kit a build applies over the style: its name and the roles it set, so a check can name the kit, and its logos (#109). */
+export type AppliedKit = { name: string; roles: ReadonlySet<RoleName>; logos: Kit["logos"] };
 
 export type Style = { name: string; fonts: FontFile[]; variants: ComponentVariants; roles: RoleValues; kit?: AppliedKit };
 

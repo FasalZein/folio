@@ -8,6 +8,7 @@ import { COMPONENTS } from "./components/index";
 import type { FrontMatter } from "./front-matter";
 import { COVER_CLASS } from "./components/cover";
 import { furnitureCss, NO_FURNITURE_CSS } from "./furniture";
+import { coverLogoCss, headerLogoCss } from "./logos";
 import { ROLE_NAMES, TYPE_FIELDS } from "./roles";
 import { markComponent, markSourceLines } from "./source-marks";
 import { bodySizePt, holdsWeight, lengthPt, type Style } from "./style";
@@ -182,6 +183,7 @@ function pageRule(style: Style, frontMatter: FrontMatter): string {
   return `@page {
 size: ${type.pageSize.widthMm}mm ${type.pageSize.heightMm}mm; margin: ${r["page-margin-top"]} ${r["page-margin-right"]} ${r["page-margin-bottom"]} ${r["page-margin-left"]}; background: var(--paper);
 ${furnitureCss(type.furniture, frontMatter)}
+${headerLogoCss(style)}
 }
 ${coverPageRule(style, frontMatter)}`;
 }
@@ -197,7 +199,8 @@ function coverPageRule(style: Style, frontMatter: FrontMatter): string {
 ${NO_FURNITURE_CSS}
 }
 body { --page-content-height: calc(${frontMatter.type.pageSize.heightMm}mm - ${r["page-margin-top"]} - ${r["page-margin-bottom"]}); }
-.${COVER_CLASS} { box-sizing: border-box; height: var(--page-content-height); }`;
+.${COVER_CLASS} { box-sizing: border-box; height: var(--page-content-height); }
+${coverLogoCss(style)}`;
 }
 
 // Ticket #17: in a browser window the HTML file shows the page as a paper

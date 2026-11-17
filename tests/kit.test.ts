@@ -6,11 +6,11 @@
 // brand is committed). The expected values come from its kit.json and from
 // styles/gulf/style.json, not from folio.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
-import { decodePng } from "./reference-image";
+import { decodePng, encodePng, expectReferenceImages } from "./reference-image";
 
 const repoRoot = join(import.meta.dir, "..");
 const cli = join(repoRoot, "src", "cli.ts");
@@ -164,6 +164,8 @@ describe("a kit from a path (D28, D115, D116)", () => {
     ["a size set on a type role", (folder) => kitCopy(folder, (k) => (k.type.heading.size = "2rem")), (folder) => `kit file ${kitFile(folder)}: type.heading.size: a kit sets only the family and the weight of a type role; size, line height and tracking stay with the style (D116)`],
     ["a missing font file", (folder) => kitCopy(folder, (k) => (k.fonts[0].file = "fonts/Missing.ttf")), (folder) => `kit file ${kitFile(folder)}: font file not found: fonts/Missing.ttf`],
     ["a missing logo file", (folder) => kitCopy(folder, (k) => (k.logos.dark = "logo-night.png")), (folder) => `kit file ${kitFile(folder)}: logos.dark: logo file not found: logo-night.png`],
+    // #106 review: kit.json paths stay inside the kit folder, so a kit cannot draw a file from elsewhere into an output.
+    ...outsideFaults(kitFile),
     [
       "a font that may not be embedded",
       (folder) => {
@@ -203,3 +205,149 @@ function setFsType(fontPath: string, fsType: number): void {
   }
   throw new Error(`no OS/2 table in ${fontPath}`);
 }
+
+/** #106 review: font and logo paths that leave the kit folder, by "..", by an absolute path or through a link; each target file exists. */
+function outsideFaults(kitFile: (folder: string) => string): [string, (folder: string) => string, (folder: string) => string][] {
+  const kitDir = (folder: string) => join(workDir, folder, "kit");
+  const outside = (folder: string, key: string, file: string) => `kit file ${kitFile(folder)}: ${key}: ${file} is outside the kit folder ${kitDir(folder)}; a kit file must be inside its kit folder`;
+  const copyOut = (folder: string, from: string, name: string) => cpSync(join(kitFixture, from), join(workDir, folder, name));
+  return [
+    [
+      "a font path outside the kit folder",
+      (folder) => {
+        const kit = kitCopy(folder, (k) => (k.fonts[0].file = "../SpaceMono.ttf"));
+        copyOut(folder, larkspur.fonts[0].file, "SpaceMono.ttf");
+        return kit;
+      },
+      (folder) => outside(folder, "fonts[0].file", "../SpaceMono.ttf"),
+    ],
+    [
+      "a logo path outside the kit folder",
+      (folder) => {
+        const kit = kitCopy(folder, (k) => (k.logos.light = "../logo.svg"));
+        copyOut(folder, "logo-light.svg", "logo.svg");
+        return kit;
+      },
+      (folder) => outside(folder, "logos.light", "../logo.svg"),
+    ],
+    [
+      "an absolute logo path",
+      (folder) => kitCopy(folder, (k) => (k.logos.dark = join(kitFixture, "logo-dark.png"))),
+      (folder) => outside(folder, "logos.dark", join(kitFixture, "logo-dark.png")),
+    ],
+    [
+      "a logo link to a file outside the kit folder",
+      (folder) => {
+        const kit = kitCopy(folder, (k) => (k.logos.dark = "linked.png"));
+        copyOut(folder, "logo-dark.png", "logo.png");
+        symlinkSync(join(workDir, folder, "logo.png"), join(kitDir(folder), "linked.png"));
+        return kit;
+      },
+      (folder) => outside(folder, "logos.dark", "linked.png"),
+    ],
+  ];
+}
+
+// #109, D119, styles/gulf/DESIGN.md "Logo places": the expected places come
+// from DESIGN.md (heights in CSS px on A4) and styles/gulf/style.json (page
+// margins, space-7, body size), at the page image resolution of 150 dpi.
+const PX_PER_MM = 96 / 25.4;
+const DEVICE_PX_PER_CSS_PX = 150 / 96;
+const A4_WIDTH_PX = 210 * PX_PER_MM;
+const mmPx = (value: string) => Number(value.replace("mm", "")) * PX_PER_MM;
+const remPx = (value: string) => Number(value.replace("rem", "")) * Number(gulf.roles.body.size.replace("pt", "")) * (4 / 3);
+const MARGIN_TOP_PX = mmPx(gulf.roles["page-margin-top"]);
+const MARGIN_RIGHT_PX = mmPx(gulf.roles["page-margin-right"]);
+const SPACE_7_PX = remPx(gulf.roles["space-7"]);
+const COVER_LOGO_HEIGHT_PX = 40;
+const HEADER_LOGO_HEIGHT_PX = 16;
+
+/** Test logos of one flat colour that fill their whole box, so the drawn box is the coloured pixels. */
+const LIGHT_LOGO = { width: 100, height: 40, rgb: [0, 255, 0] };
+const DARK_LOGO = { width: 25, height: 10, rgb: [255, 0, 0] };
+
+type Box = { left: number; top: number; right: number; bottom: number };
+
+/** The box (in CSS px) of the pixels near rgb. */
+function boxOf(png: string, rgb: number[]): Box | undefined {
+  const { width, height, rgba } = decodePng(png);
+  let box: Box | undefined;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      if (!rgb.every((c, i) => Math.abs((rgba[at + i] ?? 0) - c) <= NEAR)) continue;
+      box = { left: Math.min(box?.left ?? x, x), top: Math.min(box?.top ?? y, y), right: Math.max(box?.right ?? x + 1, x + 1), bottom: Math.max(box?.bottom ?? y + 1, y + 1) };
+    }
+  }
+  if (box === undefined) return undefined;
+  const css = (v: number) => v / DEVICE_PX_PER_CSS_PX;
+  return { left: css(box.left), top: css(box.top), right: css(box.right), bottom: css(box.bottom) };
+}
+
+/** One CSS px: the page image rounds each edge to whole device pixels, and the colour test leaves out the blended edge pixels. */
+const EDGE_TOLERANCE_PX = 1;
+/** A pixel belongs to a test logo when each channel is this close to the logo colour: the logo's own pixels, not the blended edge or the page's colours. */
+const NEAR = 40;
+
+/** Each edge within EDGE_TOLERANCE_PX of the expected place. */
+function expectBox(actual: Box | undefined, expected: Box): void {
+  expect(actual).toBeDefined();
+  for (const edge of ["left", "top", "right", "bottom"] as const) expect({ edge, within: Math.abs(actual![edge] - expected[edge]) <= EDGE_TOLERANCE_PX, actual: actual![edge], expected: expected[edge] }).toMatchObject({ edge, within: true });
+}
+
+describe("kit logos on pages (#109, D119)", () => {
+  /** A Larkspur copy with the two flat test logos: light an SVG, dark a PNG. */
+  const logoKit = (folder: string) => {
+    const kit = kitCopy(folder, (k) => (k.logos = { light: "flat-light.svg", dark: "flat-dark.png" }));
+    const dir = join(workDir, folder, kit);
+    const [r, g, b] = LIGHT_LOGO.rgb;
+    writeFileSync(join(dir, "flat-light.svg"), `<svg xmlns="http://www.w3.org/2000/svg" width="${LIGHT_LOGO.width}" height="${LIGHT_LOGO.height}"><rect width="100%" height="100%" fill="rgb(${r},${g},${b})"/></svg>`);
+    const pixels = Buffer.alloc(DARK_LOGO.width * DARK_LOGO.height * 4);
+    for (let at = 0; at < pixels.length; at += 4) pixels.set([...DARK_LOGO.rgb, 255], at);
+    writeFileSync(join(dir, "flat-dark.png"), encodePng(DARK_LOGO.width, DARK_LOGO.height, pixels));
+    return kit;
+  };
+  // DESIGN.md: the cover logo's top and right edges at the panel padding (space-7); the panel fills the content area from the page margins.
+  const coverWidth = (COVER_LOGO_HEIGHT_PX * LIGHT_LOGO.width) / LIGHT_LOGO.height;
+  const coverRight = A4_WIDTH_PX - MARGIN_RIGHT_PX - SPACE_7_PX;
+  const coverBox: Box = { left: coverRight - coverWidth, right: coverRight, top: MARGIN_TOP_PX + SPACE_7_PX, bottom: MARGIN_TOP_PX + SPACE_7_PX + COVER_LOGO_HEIGHT_PX };
+  // DESIGN.md: the header logo's right edge on the right page margin, centred on the header line (the middle of the top margin).
+  const headerWidth = (HEADER_LOGO_HEIGHT_PX * DARK_LOGO.width) / DARK_LOGO.height;
+  const headerBox: Box = { left: A4_WIDTH_PX - MARGIN_RIGHT_PX - headerWidth, right: A4_WIDTH_PX - MARGIN_RIGHT_PX, top: (MARGIN_TOP_PX - HEADER_LOGO_HEIGHT_PX) / 2, bottom: (MARGIN_TOP_PX + HEADER_LOGO_HEIGHT_PX) / 2 };
+  const pagesOf = (out: string) => readdirSync(out).filter((file) => file.endsWith(".png")).sort().map((file) => join(out, file));
+
+  test(
+    "a report: the light logo on the cover panel at the top right, the dark logo at the right of the top margin on the other pages",
+    () => {
+      const pages = pagesOf(buildOk(sourceWithKit("cover/report.md", "logos-report", logoKit("logos-report"))));
+      expect(pages.length).toBeGreaterThan(1);
+      expectBox(boxOf(pages[0]!, LIGHT_LOGO.rgb), coverBox);
+      expect(boxOf(pages[0]!, DARK_LOGO.rgb)).toBeUndefined();
+      for (const page of pages.slice(1)) {
+        expectBox(boxOf(page, DARK_LOGO.rgb), headerBox);
+        expect(boxOf(page, LIGHT_LOGO.rgb)).toBeUndefined();
+      }
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a one-pager: the dark logo at the right of the top margin",
+    () => {
+      const pages = pagesOf(buildOk(sourceWithKit("one-pager/fits.md", "logos-one-pager", logoKit("logos-one-pager"))));
+      expect(pages).toHaveLength(1);
+      expectBox(boxOf(pages[0]!, DARK_LOGO.rgb), headerBox);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "the Larkspur logos on a report with a cover and on a one-pager match their reference images (T5)",
+    () => {
+      expectReferenceImages("kit-logos/report", "kit-logos-report-gulf", { beside: ["kits"] });
+      expectReferenceImages("kit-logos/one-pager", "kit-logos-one-pager-gulf", { beside: ["kits"] });
+    },
+    BUILD_TIMEOUT_MS * 2,
+  );
+});
+
