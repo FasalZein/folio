@@ -65,8 +65,10 @@ export type DiagramMisfit = { file: string; component: string; line: number | un
  * table cell; line is its source line; byMm is how far the text runs past
  * edge: the content edge of its box (inside the padding) or, in a flow
  * document, the page margin. The text keeps the size of its role: the build fails.
+ * D106: a table wider than its column gives one misfit, its cell text that runs
+ * furthest past the margin; otherCells counts the other cells past it.
  */
-export type BoxMisfit = { file: string; where: string; line: number | undefined; text: string; edge: "padding" | "left margin" | "right margin"; byMm: number };
+export type BoxMisfit = { file: string; where: string; line: number | undefined; text: string; edge: "padding" | "left margin" | "right margin"; byMm: number; otherCells?: number };
 
 /** What the build checks know about the page layout: flow pages are not measured. */
 /** A flow document is not measured, except its fixed full pages (D22): the cover (#31). */
@@ -380,6 +382,8 @@ async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit,
       const found: Omit<BoxMisfit, "file">[] = [];
       // One margin problem per owner: when one value passes the margin, the texts after it in its row do too.
       const pastMargin = new Set<El>();
+      // D106: one margin problem per table: the cell text that runs furthest past, and how many other cells do too.
+      const pastTables = new Map<El, Omit<BoxMisfit, "file"> & { otherCells: number }>();
       for (const el of document.querySelectorAll(`[${componentAttribute}], [${componentAttribute}] *, td, th, td *, th *`)) {
         // A drawn diagram's text is measureDiagramFit's, except the text of a box marked as its fit box (a flow diagram node): that text is checked against its box here.
         const fitBox = el.closest(drawn) === null ? null : el.closest(`[${fitBoxAttribute}]`);
@@ -410,10 +414,18 @@ async function measureBoxFit(page: Page, flow: boolean): Promise<Omit<BoxMisfit,
             pastMargin.add(owner);
           }
           const component = owner?.getAttribute(componentAttribute);
-          found.push({ where: component === null || component === undefined ? "table cell" : `component "${component}"`, line: kit.sourceLine(owner), text, edge, byMm: past / kit.PX_PER_MM });
+          const misfit = { where: component === null || component === undefined ? "table cell" : `component "${component}"`, line: kit.sourceLine(owner), text, edge, byMm: past / kit.PX_PER_MM };
+          const table = edge !== "padding" && owner !== null && ["TD", "TH"].includes(owner.tagName) ? owner.closest("table") : null;
+          if (table === null) {
+            found.push(misfit);
+            continue;
+          }
+          const furthest = pastTables.get(table);
+          if (furthest === undefined) pastTables.set(table, { ...misfit, otherCells: 0 });
+          else pastTables.set(table, misfit.byMm > furthest.byMm ? { ...misfit, otherCells: furthest.otherCells + 1 } : { ...furthest, otherCells: furthest.otherCells + 1 });
         }
       }
-      return found;
+      return [...found, ...pastTables.values()];
     },
     { drawn: DRAWN_ROOTS, componentAttribute: COMPONENT_ATTRIBUTE, flow, cover: COVER_ROOTS, fitBoxAttribute: FIT_BOX_ATTRIBUTE },
   );

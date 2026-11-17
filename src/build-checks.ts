@@ -3,7 +3,7 @@ import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import type { DocumentType } from "./document-types";
 import { contrastProblems, type ShownColours } from "./contrast";
 import { FolioError } from "./errors";
-import type { Overflow, PageLayout } from "./fixed-pages";
+import type { BoxMisfit, Overflow, PageLayout } from "./fixed-pages";
 import { embeddingForbidden } from "./font-file";
 import type { Style } from "./style";
 import { holdsCharacter, type TextBoxLines } from "./text-fit";
@@ -138,11 +138,18 @@ const mm = (n: number) => n.toFixed(1);
 const overflow: BuildCheck = {
   name: "overflow",
   run(_pdf, _type, _style, layout) {
-    const wide = (layout.boxFit ?? []).map((b) => `${b.file}:${b.line ?? "?"}: ${b.where}: text "${b.text}" runs ${mm(b.byMm)} mm past ${b.edge === "padding" ? "the padding of its box (its tile, card or cell)" : `the ${b.edge}`}; give it a shorter text or the box more room`);
+    const wide = (layout.boxFit ?? []).map((b) => `${b.file}:${b.line ?? "?"}: ${b.where}: text "${b.text}" runs ${mm(b.byMm)} mm past ${b.edge === "padding" ? "the padding of its box (its tile, card or cell)" : `the ${b.edge}`}${fitAdvice(b)}`);
     // Tiles of one row share their source line: the same text in each prints one problem.
     return [...new Set(wide), ...pageOverflows(layout)];
   },
 };
+
+/** D106: a table past the margin is wider than its column; other text is wider than its box. */
+function fitAdvice(misfit: BoxMisfit): string {
+  if (misfit.otherCells === undefined) return "; give it a shorter text or the box more room";
+  const others = misfit.otherCells === 0 ? "" : ` (and ${misfit.otherCells} more cells)`;
+  return `${others}: the table is wider than its column; give it fewer columns or shorter cell texts`;
+}
 
 /** The first overflow of each fixed page, past its margins or clipped. */
 function pageOverflows(layout: PageLayout): string[] {
