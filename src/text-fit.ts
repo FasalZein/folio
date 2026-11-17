@@ -91,15 +91,15 @@ class FontShaper {
 }
 
 /** The lines of one paragraph segment (no hard break inside) in a box: greedy, breaking only at spaces. */
-function segmentLines(segment: string, fits: (line: string) => boolean): number {
-  let lines = 1;
+function segmentLines(segment: string, fits: (line: string) => boolean): string[] {
+  const lines: string[] = [];
   let line = "";
   for (const word of segment.split(BREAKABLE_SPACE)) {
     const candidate = line === "" ? word : line + BREAKABLE_SPACE + word;
     if (line === "" || fits(candidate)) {
       line = candidate;
     } else {
-      lines++;
+      lines.push(line);
       line = word;
     }
     // A word wider than the box breaks between characters.
@@ -107,11 +107,11 @@ function segmentLines(segment: string, fits: (line: string) => boolean): number 
       const chars = [...line];
       let n = 1;
       while (n < chars.length && fits(chars.slice(0, n + 1).join(""))) n++;
-      lines++;
+      lines.push(chars.slice(0, n).join(""));
       line = chars.slice(n).join("");
     }
   }
-  return lines;
+  return [...lines, line];
 }
 
 /**
@@ -122,7 +122,12 @@ function segmentLines(segment: string, fits: (line: string) => boolean): number 
  * tile's label and caption lines with it, so they agree with the prediction.
  */
 export function wrappedLineCount(text: string, fits: (line: string) => boolean): number {
-  return text.split("\n").reduce((sum, segment) => sum + segmentLines(segment, fits), 0);
+  return wrappedLines(text, fits).length;
+}
+
+/** The lines of a text in a box, broken as wrappedLineCount counts them (#118: a bar chart's category names). */
+export function wrappedLines(text: string, fits: (line: string) => boolean): string[] {
+  return text.split("\n").flatMap((segment) => segmentLines(segment, fits));
 }
 
 /** A style font file: its path, for errors, and the bytes the style read (src/font-file.ts). */
@@ -167,10 +172,10 @@ export function checkMeasurable(file: FontSource): void {
 /** True when the font file has a glyph for the character (one code point). */
 export const holdsCharacter = (file: FontSource, character: string): boolean => shaperOf(file).holds(character);
 
-/** A measure of one line of text in a font file, in points, as the prediction measures it (#45: the native chart's label room). */
-export function textWidthMeasure(file: FontSource): (text: string, sizePt: number) => number {
+/** A measure of one line of text in a font file, in points, as the prediction measures it (#45: the native chart's label room), with the letter spacing after every character (#118: the HTML bar chart's names). */
+export function textWidthMeasure(file: FontSource): (text: string, sizePt: number, spacingPt?: number) => number {
   const shaper = shaperOf(file);
-  return (text, sizePt) => shaper.widthPt(text, sizePt, 0);
+  return (text, sizePt, spacingPt = 0) => shaper.widthPt(text, sizePt, spacingPt);
 }
 
 /** The line count each text box gets in PowerPoint, predicted from its font file. */

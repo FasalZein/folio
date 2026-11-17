@@ -50,19 +50,19 @@ function placed(body: MarkdownBody, box: PlaceBox | undefined): MarkdownBody {
   return body.map((node) => (node.type === "folioComponent" ? { ...node, place } : node));
 }
 
-async function slideElement(slide: Slide, style: Style, slideHeightMm: number): Promise<Element> {
+async function slideElement(slide: Slide, style: Style, slideHeightMm: number, html: ReturnType<typeof treeToHtml>): Promise<Element> {
   const roles = new Map<string, Region>(regionsOf(slide.layout));
   const regions: Element[] = [];
   for (const region of slide.regions) {
     const definition = roles.get(region.name);
     // parseDeck keeps only regions of the slide's layout.
     if (definition === undefined) throw new Error(`layout ${slide.layout} has no region ${region.name}`);
-    const html = (await treeToHtml.run({ type: "root", children: placed(region.body, boxOf(slide, definition.box, style, slideHeightMm)) })) as HastRoot;
+    const tree = (await html.run({ type: "root", children: placed(region.body, boxOf(slide, definition.box, style, slideHeightMm)) })) as HastRoot;
     regions.push({
       type: "element",
       tagName: "div",
       properties: { className: ["region", `region-${definition.role}`], dataRegion: region.name, dataSourceLine: region.line, style: boxStyle(definition.box, slideHeightMm) },
-      children: html.children.filter((child): child is Element => child.type === "element"),
+      children: tree.children.filter((child): child is Element => child.type === "element"),
     });
   }
   return {
@@ -168,7 +168,8 @@ body { padding: var(--space-6) 0; }
 
 /** Turns a checked deck into a complete HTML page in the given style: one page per slide. */
 export async function renderDeck(deck: Deck, style: Style, frontMatter: FrontMatter): Promise<string> {
-  const tree: HastRoot = { type: "root", children: await Promise.all(deck.slides.map((slide) => slideElement(slide, style, frontMatter.type.pageSize.heightMm))) };
+  const html = treeToHtml(style);
+  const tree: HastRoot = { type: "root", children: await Promise.all(deck.slides.map((slide) => slideElement(slide, style, frontMatter.type.pageSize.heightMm, html))) };
   return `<!doctype html>
 <html>
 <head>
@@ -185,7 +186,7 @@ ${SCREEN_CSS}
 </style>
 </head>
 <body>
-${treeToHtml.stringify(tree)}
+${html.stringify(tree)}
 </body>
 </html>
 `;
