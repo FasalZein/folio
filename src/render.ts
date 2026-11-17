@@ -3,14 +3,15 @@ import rehypeStringify from "rehype-stringify";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import type { Element, Root as HtmlRoot, RootContent as HtmlContent } from "hast";
-import type { ComponentNode } from "./components/definition";
+import type { BodyTextWidth, ComponentNode } from "./components/definition";
 import { COMPONENTS } from "./components/index";
 import type { FrontMatter } from "./front-matter";
 import { COVER_CLASS } from "./components/cover";
 import { furnitureCss, NO_FURNITURE_CSS } from "./furniture";
 import { ROLE_NAMES, TYPE_FIELDS } from "./roles";
 import { markComponent, markSourceLines } from "./source-marks";
-import type { Style } from "./style";
+import { bodySizePt, holdsWeight, lengthPt, type Style } from "./style";
+import { textWidthMeasure } from "./text-fit";
 
 /** The component definition for a checked component node. */
 function definitionOf(node: ComponentNode) {
@@ -42,24 +43,51 @@ function dropNoteBackLinks() {
   };
 }
 
+/** CSS pixels per point: a CSS length on SVG text is in the SVG's user units, one per px. */
+const PX_PER_PT = 4 / 3;
+
+/**
+ * #118: the body role's text width as Chrome draws it: the style's upright
+ * body font file that holds the body weight (as @font-face matches it), with
+ * the body tracking after every character. An em tracking is relative to the
+ * text's own size; other lengths are CSS px, one per user unit. The font file
+ * is parsed on first use, so a document with no chart never reads it.
+ */
+function bodyTextWidth(style: Style): BodyTextWidth {
+  const body = style.roles.body;
+  // loadStyle checked that the body family has a font file.
+  const files = style.fonts.filter((file) => file.family === body.family);
+  const file = files.find((f) => f.style === "normal" && holdsWeight(f.weight, body.weight)) ?? files.find((f) => f.style === "normal") ?? files[0]!;
+  let measure: ReturnType<typeof textWidthMeasure> | undefined;
+  return (text, size) => {
+    measure ??= textWidthMeasure(file);
+    const tracking = body.tracking.endsWith("em") && !body.tracking.endsWith("rem") ? Number(body.tracking.slice(0, -2)) * size : lengthPt(body.tracking, bodySizePt(style)) * PX_PER_PT;
+    return measure(text, size, tracking);
+  };
+}
+
 // Each checked component goes to its definition's HTML renderer.
 // remark-rehype drops raw HTML by default; rejecting it is ticket #13.
 // D63: remark-rehype numbers note markers in citation order (a note cited
 // twice keeps its number) and adds the notes list after the last body block.
-export const treeToHtml = unified()
-  .use(remarkRehype, {
-    footnoteLabel: NOTES_HEADING,
-    footnoteLabelTagName: "h2",
-    // The default hides the heading for screen readers only; folio prints it.
-    footnoteLabelProperties: {},
-    handlers: {
-      folioComponent: (state, node: ComponentNode) =>
-        markComponent(node, definitionOf(node).renderers.html.render(node.content, (body) => state.all({ type: "root", children: body }), node.place)),
-    },
-  })
-  .use(dropNoteBackLinks)
-  .use(markSourceLines)
-  .use(rehypeStringify);
+// #118: a renderer measures text with the style's body font file.
+export const treeToHtml = (style: Style) => {
+  const bodyWidth = bodyTextWidth(style);
+  return unified()
+    .use(remarkRehype, {
+      footnoteLabel: NOTES_HEADING,
+      footnoteLabelTagName: "h2",
+      // The default hides the heading for screen readers only; folio prints it.
+      footnoteLabelProperties: {},
+      handlers: {
+        folioComponent: (state, node: ComponentNode) =>
+          markComponent(node, definitionOf(node).renderers.html.render(node.content, (body) => state.all({ type: "root", children: body }), node.place, bodyWidth)),
+      },
+    })
+    .use(dropNoteBackLinks)
+    .use(markSourceLines)
+    .use(rehypeStringify);
+};
 
 // Component styling lives with each component's HTML renderer (src/components/).
 /** The styling of every component, in the variant the style chooses (D26). A CSS block that several components list (the diagram card, src/diagram.ts DIAGRAM_CSS) appears once. */
@@ -177,7 +205,8 @@ body { box-sizing: border-box; max-width: ${frontMatter.type.pageSize.widthMm}mm
 
 /** Turns a checked document tree (from parseSource) into a complete HTML page in the given style and document type. */
 export async function renderDocument(tree: Root, style: Style, frontMatter: FrontMatter): Promise<string> {
-  const body = treeToHtml.stringify(await treeToHtml.run(tree));
+  const html = treeToHtml(style);
+  const body = html.stringify(await html.run(tree));
   return `<!doctype html>
 <html>
 <head>

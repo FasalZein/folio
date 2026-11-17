@@ -295,14 +295,15 @@ describe("bar chart", () => {
     BUILD_TIMEOUT_MS,
   );
 
+  // #118: the names are measured in the body font file, as Chrome draws them, so a name that fits in Chrome builds.
+  // A per-letter estimate of a sans face measured this name narrower than Hanken Grotesk draws it, and the name ran past the edge.
   test(
-    "#118: a name wider in the body face than its measure fails the diagram fit check at its line, and writes nothing",
-    () => {
-      const source = fixtureSource("name-past-edge");
-      const run = folio("build", source);
-      expect(run.exitCode).not.toBe(0);
-      expect(run.stderr).toMatch(new RegExp(`^folio: build check "diagram fit" failed: ${source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:${lineOf("name-past-edge", "\`\`\`bar-chart")}: component "bar-chart": text "Brrrrrrrrrrrrrrrrrrr" runs \\d+\\.\\d px past the edge of its drawing`, "m"));
-      expect(existsSync(join(workDir, "name-past-edge"))).toBe(false);
+    "#118: a name of letters wider in the body face than a sans estimate gets its measured width, and builds",
+    async () => {
+      const run = folio("build", fixtureSource("many-wide-letters"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      expect(await pdfText(join(workDir, "many-wide-letters", "many-wide-letters.pdf"))).toContain("Brrrrrrrrrrrrrrrrrrr Beta Gamma");
     },
     BUILD_TIMEOUT_MS,
   );

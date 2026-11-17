@@ -10,7 +10,7 @@ confidentiality: Internal
 # Edge
 
 ```bar-chart
-takeaway: "A name wider than its measure"
+takeaway: "Many letters wider than the old estimate"
 categories: [Brrrrrrrrrrrrrrrrrrr, Beta, Gamma]
 series:
   - name: A
