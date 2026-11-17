@@ -336,6 +336,11 @@ Process
 - **D127. Follow-ups in this tranche.** A character that no style or kit font holds (for example an emoji) fails the font check at its source line and names the character. A font error gives folio's own reason, not a raw library message, and each font file is read once per build. Of the three test files that import the text parity check, the tile-grid test becomes a build test, and the two that check hand-edited PowerPoint files state the reason in their header (T1).
 - **D128. Left for the catalogue tranche.** **(architect)** The PowerPoint hook per component and the named-block flags (with a required-body setting per component, from the #87 close note) wait for the catalogue tranche. The data table and the picture join the current PowerPoint dispatch. The nested arcs failure in a deck tile-grid card is not in this tranche.
 
+### Added for #119 (16 Nov 2026)
+
+- **D129. Flow diagram on a page.** A flow diagram on a page is limited by the page content height as well as the column width. Its node text shrinks down to the smallest type role. A diagram that still does not fit fails the build at its `flow` line. It is never split over pages.
+  In a card, the diagram fits the room that the card's padding and its other blocks (a label, a heading, text) leave on one page, with the same smallest type role and the same failure.
+
 ## Testing Decisions
 
 A good folio test builds a real source and asserts on what comes out. It does not assert on internal structure, class names or intermediate HTML.
