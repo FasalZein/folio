@@ -97,7 +97,7 @@ export type SlideContent = { text: Record<string, SlideParagraph[]>; charts: Bar
 /** A type role's settings on a slide, in points (D73: the print size times the slide type scale), times factor; bold when its weight is. */
 export type RoleType = { font: ThemeFont; sizePt: number; lineSpacingPt: number; charSpacingPt: number; bold: boolean };
 
-/** The lowest CSS weight drawn bold in a native shape: PowerPoint has regular and bold only (Gulf's label is 650). */
+/** The lowest CSS weight drawn bold in PowerPoint, in native shapes and placeholders alike (D123): PowerPoint has regular and bold only (Gulf's label is 650). */
 export const BOLD_FROM_WEIGHT = 600;
 
 export function roleType(name: TypeRoleName, style: Style, theme: DeckTheme, factor = 1): RoleType {

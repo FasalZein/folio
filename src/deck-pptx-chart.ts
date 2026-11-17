@@ -4,7 +4,7 @@ import type { FilledRegion, Slide } from "./deck";
 import type { BarChartSpec, Box, EmbeddedFont, DeckTheme, SlideParagraph, ThemeColour } from "./deck-writer";
 import { barChart, barChartData } from "./components/bar-chart";
 import { barChartParts, PLACED_BAR_SHARE, PLACED_PADDING, UNIT_MARGIN, type BarChartParts } from "./chart";
-import { withUnit } from "./chart-text";
+import { takeawayRole, withUnit } from "./chart-text";
 import { textWidthMeasure } from "./text-fit";
 import { CHART_COLUMNS, regionsOf, type GridBox, type SlideLayoutName } from "./slide-layouts";
 import type { TypeRoleName } from "./roles";
@@ -16,7 +16,8 @@ import { BOLD_ALLOWANCE, GRID_PER_INCH, GRID_PER_PT, inches, POINTS_PER_INCH, RO
  * D81, D74: the chart layout in PowerPoint. The HTML (src/deck-render.ts)
  * puts the takeaway and the tiles in a left column and the chart card in the
  * right one; here each is a placeholder, in reading order: the label, the
- * takeaway as the slide title (so the outline shows it), the highlight tile
+ * takeaway as the slide title (so the outline shows it; in the role of the
+ * style's bar chart variant, D124), the highlight tile
  * (tile fill) and the total tile (card fill), each a label and a number, then
  * the card with the unit line. The native chart sits on the card under the
  * unit line. Sizes follow the style as the HTML's CSS does: rem is the print
@@ -53,7 +54,7 @@ export function chartLayout(style: Style): ChartLayout {
   return {
     boxes: [
       ["label", { role: "label", box: left(region.y, CHART_LABEL_HEIGHT), required: false, colour: ROLE_COLOUR.ink }],
-      ["chart", { role: "title", box: left(CHART_TITLE_TOP, CHART_TITLE_HEIGHT), required: true, colour: ROLE_COLOUR.ink }],
+      ["chart", { role: takeawayRole(style.variants.get(barChart.name)), box: left(CHART_TITLE_TOP, CHART_TITLE_HEIGHT), required: true, colour: ROLE_COLOUR.ink }],
       ...tile("highlight", highlightTop, ROLE_COLOUR.tile),
       ...tile("total", totalTop, ROLE_COLOUR.card),
       ["unit", { role: "body", box: card, required: true, colour: ROLE_COLOUR.muted, card: { fill: ROLE_COLOUR.card, radius, insets: inset(pad.top, pad.side, pad.bottom) } }],

@@ -1,12 +1,37 @@
 import type { Element, ElementContent } from "hast";
 import type { FieldProblem } from "./components/definition";
 import { mark, MARK_CLASS } from "./components/mark";
+import type { TypeRoleName } from "./roles";
 
 // The text rules that every chart and value diagram shares, with no chart
 // library: the takeaway and its marks (D69, D77), a value with its unit
 // (D84), and the attribute on a chart's root. The bar chart (src/chart.ts,
 // drawn by ECharts), the ranked bar list and the nested arcs (drawn by folio)
 // and the PowerPoint writer read them from here, so a change is one edit.
+
+/**
+ * D124: the variants of a chart block (bar chart, ranked bar list) set its
+ * takeaway in the title role or in the heading role; the style picks one.
+ */
+export const TAKEAWAY_VARIANTS = ["title-takeaway", "heading-takeaway"] as const;
+export type TakeawayVariant = (typeof TAKEAWAY_VARIANTS)[number];
+const TAKEAWAY_ROLE: Readonly<Record<TakeawayVariant, TypeRoleName>> = { "title-takeaway": "title", "heading-takeaway": "heading" };
+
+/** One CSS entry per takeaway variant: the component's CSS with its takeaway in that variant's role. */
+export function takeawayVariantCss(css: (role: TypeRoleName) => string): Record<TakeawayVariant, string> {
+  return { "title-takeaway": css(TAKEAWAY_ROLE["title-takeaway"]), "heading-takeaway": css(TAKEAWAY_ROLE["heading-takeaway"]) };
+}
+
+/** The type role of a style's takeaway variant (the PowerPoint chart slide). loadStyle chose an allowed variant. */
+export function takeawayRole(variant: string | undefined): TypeRoleName {
+  const found = TAKEAWAY_VARIANTS.find((name) => name === variant);
+  if (found === undefined) throw new Error(`no takeaway variant ${String(variant)}`);
+  return TAKEAWAY_ROLE[found];
+}
+
+/** The type of a takeaway in a role, as CSS declarations. */
+export const takeawayType = (role: TypeRoleName): string =>
+  `font-family: var(--${role}-family); font-size: var(--${role}-size); font-weight: var(--${role}-weight); line-height: var(--${role}-line-height); letter-spacing: var(--${role}-tracking);`;
 
 /** Marks the root element of every drawn chart. */
 export const CHART_ATTRIBUTE = "data-chart";

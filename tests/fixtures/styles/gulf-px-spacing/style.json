@@ -17,7 +17,9 @@
   "variants": {
     "stat-row": "tiles",
     "label": "bracket",
-    "mark": "grey-part"
+    "mark": "grey-part",
+    "bar-chart": "title-takeaway",
+    "ranked-bar-list": "title-takeaway"
   },
   "roles": {
     "paper": "#f3f4f5",
