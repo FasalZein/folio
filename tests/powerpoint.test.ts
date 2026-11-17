@@ -710,6 +710,53 @@ describe("deck inputs the PowerPoint checks must pass", () => {
   );
 
   test(
+    "D123: a role of weight 600 is bold in every run of its region, a role of weight 500 is regular, and markdown bold stays bold in any role",
+    () => {
+      // A Gulf copy whose title role (the statement region) is 600 and whose body role is 500.
+      const style = join(workDir, "styles", "weights");
+      cpSync(join(gulfStyle, ".."), style, { recursive: true });
+      const data = JSON.parse(readFileSync(join(style, "style.json"), "utf8")) as { roles: Record<string, { weight: number }> };
+      data.roles.title!.weight = 600;
+      data.roles.body!.weight = 500;
+      writeFileSync(join(style, "style.json"), JSON.stringify(data, null, 2));
+      const run = buildDeck("weights", statementSlide("The north *lantern* burned.", "Nine **hours** on each fill."), "--style", style);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const slide = readPackage(join(run.out, "source.pptx"))["ppt/slides/slide1.xml"]!;
+      const runs = (region: string) => {
+        const sp = [...slide.matchAll(/<p:sp>([\s\S]*?)<\/p:sp>/g)].map(([, s]) => s!).find((s) => s.includes(`name="${region}"`))!;
+        return [...sp.matchAll(/<a:r>([\s\S]*?)<\/a:r>/g)].map(([, r]) => ({ text: r!.match(/<a:t>([^<]*)<\/a:t>/)![1], bold: /<a:rPr\b[^>]*\bb="1"/.test(r!) }));
+      };
+      expect(runs("statement")).toEqual([
+        { text: "The north ", bold: true },
+        { text: "lantern", bold: true },
+        { text: " burned.", bold: true },
+      ]);
+      expect(runs("body")).toEqual([
+        { text: "Nine ", bold: false },
+        { text: "hours", bold: true },
+        { text: " on each fill.", bold: false },
+      ]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "D123, D42: bold body text is measured with the bold face: a Gulf body line that fits in the regular face and not in bold passes the text fit check",
+    () => {
+      // In the Gulf body box this line is 99.2 % of the width in the regular
+      // face and 100.9 % in the bold face (weight 700), which Chrome draws for
+      // markdown bold: 2 lines in Chrome. Measured with the regular face, the
+      // prediction gives 1 line and the text fit check fails.
+      const line = "Nine hours on each full fill of oil with the wick trimmed twice a night and the glass cleaned of soot each morning by the dawn.";
+      const run = buildDeck("bold-body", statementSlide("The north lantern.", `**${line}**`));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "D87: a report page keeps its soft hyphens: a word longer than the line breaks at one, with a printed hyphen",
     async () => {
       const dir = join(workDir, "report-shy");
