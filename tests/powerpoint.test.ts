@@ -2,6 +2,11 @@
 // and report sources and read the PowerPoint file as a package (a zip of XML
 // parts): the theme, the master, the layouts and the slides (D41). LibreOffice
 // (`soffice`) must be installed: one test converts the file to a PDF.
+//
+// This file imports the text parity check (T4, D127) on purpose: one test
+// changes the text of a slide in a built PowerPoint file by hand and proves
+// the check names that slide. No source given to `folio build` can make that
+// file, so the test calls the check directly on the edited package.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
