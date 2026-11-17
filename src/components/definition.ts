@@ -95,7 +95,12 @@ export type MarkdownBody = Array<BlockContent | DefinitionContent>;
  * Checked component content. D12: it is plain data (field values and a
  * Markdown tree), so every renderer reads the same content.
  */
-export type Content<S extends Schema> = { fields: FieldValues<S>; body: MarkdownBody };
+export type Content<S extends Schema> = {
+  fields: FieldValues<S>;
+  body: MarkdownBody;
+  /** The source line of each field of a fenced block, by field name, so a build check can name it (D129: a decision tree's flow line). A named block has none. */
+  fieldLines?: Readonly<Record<string, number>>;
+};
 
 export type HtmlRenderer<S extends Schema, V extends string> = {
   /**

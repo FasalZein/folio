@@ -156,12 +156,17 @@ ${coverPageRule(style, frontMatter)}`;
 // Ticket #31 (D22, D23): the cover is a fixed full page of a flow document,
 // on a named page with no running header, footer or page number. It is as
 // tall as the page's content area, written in as values like the @page rule.
+// D129: the body holds that height as --page-content-height. --page-room is
+// the height a block has on one page: the content height, less the padding
+// of a card around it (src/components/card.ts); a flow diagram on a page
+// fits it (src/flow-diagram.ts).
 function coverPageRule(style: Style, frontMatter: FrontMatter): string {
   const r = style.roles;
   return `@page ${COVER_CLASS} {
 ${NO_FURNITURE_CSS}
 }
-.${COVER_CLASS} { box-sizing: border-box; height: calc(${frontMatter.type.pageSize.heightMm}mm - ${r["page-margin-top"]} - ${r["page-margin-bottom"]}); }`;
+body { --page-room: var(--page-content-height); --page-content-height: calc(${frontMatter.type.pageSize.heightMm}mm - ${r["page-margin-top"]} - ${r["page-margin-bottom"]}); }
+.${COVER_CLASS} { box-sizing: border-box; height: var(--page-content-height); }`;
 }
 
 // Ticket #17: in a browser window the HTML file shows the page as a paper

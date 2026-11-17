@@ -1,5 +1,5 @@
 import type { Element, ElementContent } from "hast";
-import type { RoleName, TypeRoleName } from "./roles";
+import { ROLES, type RoleName, type TypeRoleName } from "./roles";
 
 // Ticket #34 (D37, D66, D67): the diagram data of a flow diagram and its HTML
 // drawing. Pele places the nodes, lines and line labels (src/flow-placement.ts);
@@ -115,16 +115,26 @@ const LINE_TUCK = 4;
  * --flow-unit, the smaller of the region's width and height over the
  * diagram's, so the drawing touches two sides of the region. On a page it
  * takes the column width, but its node text is never larger than the node
- * text role: a page has no region height, and a small tree drawn to the full
- * column would print its text far larger than any heading. Every text size is its Pele size in units, so the
+ * text role: a small tree drawn to the full column would print its text far
+ * larger than any heading. D129: on a page it also fits the page content
+ * height, less the padding of a card around it (--page-room, src/render.ts),
+ * but its node text shrinks
+ * no further than the smallest type role (--flow-text-min-size); a tree that
+ * is still taller fails the diagram height check (src/fixed-pages.ts), so it
+ * is never split over pages. Its bottom margin has no weight, so a card's
+ * rule that its children have no margin (src/components/card.ts) holds and
+ * the card fits the page with the diagram. Where no page height is set (a deck), the
+ * height term falls back to the node text role term and changes nothing.
+ * Every text size is its Pele size in units, so the
  * text scales with the diagram; the diagram text check (D66) fails the build
  * when it falls under the smallest type role. The diagram sits on the paper,
  * not in a card (DESIGN.md "Diagram rules").
  */
 export const FLOW_DIAGRAM_CSS = `
-.flow-diagram { container-type: inline-size; margin: 0 0 var(--space-5); break-inside: avoid; }
+.flow-diagram { container-type: inline-size; break-inside: avoid; }
+:where(.flow-diagram) { margin: 0 0 var(--space-5); }
 [data-region] > .flow-diagram { container-type: size; height: 100%; margin: 0; }
-.flow-stage { --flow-unit: min(100cqw / var(--flow-width), var(--flow-text-role-size) / var(--flow-text-units)); position: relative; margin: 0 auto; width: calc(var(--flow-width) * var(--flow-unit)); height: calc(var(--flow-height) * var(--flow-unit)); }
+.flow-stage { --flow-unit: min(100cqw / var(--flow-width), var(--flow-text-role-size) / var(--flow-text-units), max(var(--page-room, calc(var(--flow-text-role-size) * var(--flow-height) / var(--flow-text-units))) / var(--flow-height), var(--flow-text-min-size) / var(--flow-text-units))); position: relative; margin: 0 auto; width: calc(var(--flow-width) * var(--flow-unit)); height: calc(var(--flow-height) * var(--flow-unit)); }
 [data-region] > .flow-diagram > .flow-stage { --flow-unit: min(100cqw / var(--flow-width), 100cqh / var(--flow-height)); margin: 0 auto; top: calc((100cqh - var(--flow-height) * var(--flow-unit)) / 2); }
 .flow-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .flow-lines path { fill: none; stroke: var(--flow-line); stroke-width: var(--line-weight); vector-effect: non-scaling-stroke; }
@@ -201,6 +211,18 @@ const element = (tagName: string, properties: Element["properties"], children: E
  */
 export const FIT_BOX_ATTRIBUTE = "data-fit-box";
 
+/** The attribute that marks a flow diagram and names who placed it (FlowDiagram.layout). */
+export const FLOW_LAYOUT_ATTRIBUTE = "data-flow-layout";
+
+/** D129: the attribute of a flow diagram that holds the source line of its flow field, for the diagram height check (src/fixed-pages.ts measureDiagramHeight). */
+export const FLOW_LINE_ATTRIBUTE = "data-flow-line";
+
+/** The smallest type role size, as CSS: the smallest size node text may shrink to (D66, D129). */
+const SMALLEST_TYPE_SIZE = `min(${Object.entries(ROLES)
+  .filter(([, kind]) => kind === "type")
+  .map(([role]) => `var(--${role}-size)`)
+  .join(", ")})`;
+
 function textElement(text: FlowText, diagram: FlowDiagram): Element {
   if (text.kind === "node") {
     const { box, kind, lines } = text.node;
@@ -217,8 +239,9 @@ function textElement(text: FlowText, diagram: FlowDiagram): Element {
  * Draws a flow diagram as one HTML element: the lines in one SVG drawn by
  * folio (never Pele's drawing), then each text in reading order (flowTexts)
  * at its place, as a percentage of the diagram, so the drawing scales as one.
+ * flowLine is the source line of the flow field (D129), when it is known.
  */
-export function renderFlowHtml(diagram: FlowDiagram, className: string): Element {
+export function renderFlowHtml(diagram: FlowDiagram, className: string, flowLine?: number): Element {
   const lines = element("svg", { className: ["flow-lines"], viewBox: `0 0 ${diagram.width} ${diagram.height}`, preserveAspectRatio: "none", ariaHidden: "true" }, diagram.lines.map((line) => element("path", { d: linePath(line) })));
   // The arrowheads are boxes on the stage, not SVG: their size is in px of the line weight role, which the SVG's units cannot hold.
   const arrows = diagram.lines.filter((line) => line.arrow && line.points.length > 1).map((line) => {
@@ -227,8 +250,9 @@ export function renderFlowHtml(diagram: FlowDiagram, className: string): Element
   });
   const role = FLOW_LOOK.nodeRole;
   const stage = element("div", { className: ["flow-stage"] }, [lines, ...arrows, ...flowTexts(diagram).map((text) => textElement(text, diagram))]);
-  const style = `--flow-width: ${diagram.width}; --flow-height: ${diagram.height}; --flow-text-units: ${diagram.textUnits}; --flow-line: var(--${FLOW_LOOK.line}); --flow-text-role-size: var(--${role}-size); --flow-text-role-family: var(--${role}-family); --flow-text-role-weight: var(--${role}-weight); --flow-text-role-tracking: var(--${role}-tracking); --flow-text-role-line-height: var(--${role}-line-height);`;
-  const root = element("div", { className: ["flow-diagram", className], style, dataFlowLayout: diagram.layout }, [stage]);
+  const style = `--flow-width: ${diagram.width}; --flow-height: ${diagram.height}; --flow-text-units: ${diagram.textUnits}; --flow-line: var(--${FLOW_LOOK.line}); --flow-text-role-size: var(--${role}-size); --flow-text-role-family: var(--${role}-family); --flow-text-role-weight: var(--${role}-weight); --flow-text-role-tracking: var(--${role}-tracking); --flow-text-role-line-height: var(--${role}-line-height); --flow-text-min-size: ${SMALLEST_TYPE_SIZE};`;
+  // dataFlowLayout is FLOW_LAYOUT_ATTRIBUTE and dataFlowLine is FLOW_LINE_ATTRIBUTE.
+  const root = element("div", { className: ["flow-diagram", className], style, dataFlowLayout: diagram.layout, ...(flowLine === undefined ? {} : { dataFlowLine: flowLine }) }, [stage]);
   // dataDiagram is DIAGRAM_ATTRIBUTE (src/diagram.ts): the diagram text and fit checks (src/fixed-pages.ts) read it.
   return { ...root, properties: { ...root.properties, dataDiagram: "" } };
 }

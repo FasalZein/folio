@@ -70,7 +70,7 @@ export const card = defineComponent({
       },
       css: {
         filled: `
-.card { display: flex; flex-direction: column; gap: var(--space-2); margin: 0 0 var(--space-3); padding: var(--space-5); border-radius: var(--radius-card); break-inside: avoid; }
+.card { display: flex; flex-direction: column; gap: var(--space-2); margin: 0 0 var(--space-3); padding: var(--space-5); border-radius: var(--radius-card); break-inside: avoid; --page-room: calc(var(--page-content-height) - 2 * var(--space-5)); }
 .card > * { margin: 0; }
 .card > .card-label { margin-bottom: var(--space-4); font-family: var(--label-family); font-size: var(--label-size); font-weight: var(--label-weight); line-height: var(--label-line-height); letter-spacing: var(--label-tracking); }
 .card > :is(h1, h2, h3, h4, h5, h6) { font-family: var(--heading-family); font-size: var(--heading-size); font-weight: var(--heading-weight); line-height: var(--heading-line-height); letter-spacing: var(--heading-tracking); }
