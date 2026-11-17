@@ -25,7 +25,8 @@
     "label": "bracket",
     "mark": "grey-part",
     "bar-chart": "heading-takeaway",
-    "ranked-bar-list": "heading-takeaway"
+    "ranked-bar-list": "heading-takeaway",
+    "data-table": "open-rules"
   },
   "roles": {
     "paper": "#f3f4f5",

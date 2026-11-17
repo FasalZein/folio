@@ -79,6 +79,7 @@ Rejected new role: a grey `mark` colour for chart marks. The owner chose the tin
 | chip | pill-filled | A full pill, `label` role. Used for line labels in diagrams. |
 | big number tile | label-top | Label at the top (`label` role), the number (`number` role), then the caption (`body` role). The label sits at the top edge and the caption at the foot; in a tile of natural height the number sits right above the caption. Lead tiles set their number at 1.5 times `number`: the panel tile of a tile grid, and the top row of a stats page. |
 | title highlight | grey-part | The second part of a title in `muted` (`panel-muted` on a panel). PowerPoint draws it as a second text run. |
+| data table | open-rules | The table on the paper, no card: see "Data table". The other variant, white-card (#89 round option B), puts the same rules in a white card; Gulf does not use it. |
 | bar chart, ranked bar list | title-takeaway | The takeaway, the title of the chart block, in the `title` role (D124). |
 | cover | panel | The panel card fills the page above a row of three tiles. The label sits at the top of the panel; the title (`display`) and a meta line (`body`, `panel-muted`) sit at its foot. The tiles: one tint, two white. |
 

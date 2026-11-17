@@ -3,11 +3,12 @@
 // `folio describe` as a subprocess on fixture sources and inspect only the
 // PDF text and its measured boxes, stderr, stdout and the exit code.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getDocumentProxy } from "unpdf";
 import { parse } from "yaml";
+import { expectReferenceImages } from "./reference-image";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "data-table");
@@ -200,6 +201,57 @@ test(
   BUILD_TIMEOUT_MS,
 );
 
+// #98, styles/gulf/DESIGN.md "Data table": the Gulf look, open rules (D14, D26). T5: reference images.
+describe("the data table look", () => {
+  const STYLES = join(import.meta.dir, "fixtures", "styles");
+
+  test("a short table in Gulf equals its stored reference image", () => expectReferenceImages("data-table/gulf-short", "data-table-short-gulf"), BUILD_TIMEOUT_MS);
+
+  test(
+    "a table that breaks across pages in Gulf equals its stored reference images, header row on both pages",
+    () => expectReferenceImages("data-table/gulf-across-pages", "data-table-across-pages-gulf"),
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "two styles that differ only in the data table variant print the same text and draw different page images (D26)",
+    async () => {
+      const builds = ["open-rules", "white-card"].map((variant) => {
+        const dir = join(workDir, `variant-${variant}`);
+        mkdirSync(dir, { recursive: true });
+        const source = join(dir, "gulf-short.md");
+        copyFileSync(join(fixtures, "gulf-short.md"), source);
+        const run = folio("build", source, "--style", join(STYLES, `gulf-${variant}`));
+        expect(run.stderr).toBe("");
+        expect(run.exitCode).toBe(0);
+        return join(dir, "gulf-short");
+      });
+      const [open, card] = builds as [string, string];
+      const texts = await Promise.all(builds.map(async (out) => (await pageBoxes(join(out, "gulf-short.pdf"))).map((b) => b.text)));
+      expect(texts[1]).toEqual(texts[0]!);
+      const pages = (out: string) => readdirSync(out).filter((name) => name.endsWith(".png")).sort();
+      expect(pages(card)).toEqual(pages(open));
+      expect(pages(open).length).toBeGreaterThan(0);
+      for (const page of pages(open)) expect(readFileSync(join(card, page)).equals(readFileSync(join(open, page)))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS * 2,
+  );
+
+  test("a style file that names no data table variant fails with the component and the style file (D26)", () => {
+    const dir = join(workDir, "styles", "no-data-table-variant");
+    mkdirSync(dir, { recursive: true });
+    const style = JSON.parse(readFileSync(join(STYLES, "gulf-open-rules", "style.json"), "utf8")) as { fonts: { file: string }[]; variants: Record<string, string> };
+    style.fonts = style.fonts.map((font) => ({ ...font, file: join(STYLES, "gulf-open-rules", font.file) }));
+    delete style.variants["data-table"];
+    writeFileSync(join(dir, "style.json"), JSON.stringify(style, null, 2));
+    const source = fixtureSource("gulf-short");
+    const run = folio("build", source, "--style", dir);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain(`style file ${join(dir, "style.json")}: variants: no variant for component "data-table" (allowed: open-rules, white-card)`);
+    expect(existsSync(join(workDir, "gulf-short", "gulf-short"))).toBe(false);
+  });
+});
+
 test("folio describe lists the data table with its form and one example", () => {
   const all = folio("describe");
   expect(all.exitCode).toBe(0);
@@ -207,5 +259,6 @@ test("folio describe lists the data table with its form and one example", () => 
   const one = folio("describe", "data-table");
   expect(one.exitCode).toBe(0);
   expect(one.stdout).toContain("\nform: pipe table: a Markdown pipe table; the first row is the header row");
+  expect(one.stdout).toContain("\nvariants: open-rules, white-card\n");
   expect(one.stdout).toMatch(/\nexample:\n\| Harbour \| Lamps lit \| Keeper \|\n\| --- \| --- \| :---: \|\n/);
 });
