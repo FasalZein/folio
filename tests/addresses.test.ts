@@ -156,7 +156,7 @@ describe("images and link addresses in a deck", () => {
     expect(run.exitCode).toBe(1);
     const reported = errorLines(run.stderr);
     expect(reported).toHaveLength(2);
-    expect(reported[0]).toStartWith(`folio: ${source}:${lineOf("deck", "lantern-north.png")}: picture "lantern-north.png": a picture on a slide is not built yet`);
+    expect(reported[0]).toStartWith(`folio: ${source}:${lineOf("deck", "lantern-north.png")}: picture "lantern-north.png": a picture stands alone on its own line`);
     expect(reported[1]).toStartWith(`folio: ${source}:${lineOf("deck", "keeper-log.md")}: `);
     expect(reported[1]).toContain(ALLOWED_LINKS);
     expect(existsSync(join(workDir, "deck", "deck"))).toBe(false);

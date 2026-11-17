@@ -75,7 +75,7 @@ function loadFrontMatterData(frontMatter: FrontMatter, keyLines: ReadonlyMap<str
  */
 async function renderBody(body: string, { file: sourcePath, dir }: { file: string; dir: string }, data: SourceData, style: Style, frontMatter: FrontMatter, keyLines: ReadonlyMap<string, number>): Promise<{ html: string; pptx: PowerPointOutput | undefined; notices: readonly string[] }> {
   if (frontMatter.type.name === "deck") {
-    const deck = parseDeck(body, sourcePath, data);
+    const deck = parseDeck(body, sourcePath, dir, data);
     const pptx = await renderDeckPptx(deck, style, sourcePath);
     return { html: await renderDeck(deck, style, frontMatter), pptx, notices: pptx.notices };
   }

@@ -10,6 +10,7 @@ import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
+import { strFromU8, unzipSync } from "fflate";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "pictures");
@@ -151,8 +152,104 @@ describe("folio describe", () => {
     const run = folio("describe");
     expect(run.exitCode).toBe(0);
     const line = run.stdout.split("\n").find((text) => text.startsWith('picture: ![description](path "Caption")'));
-    // Every built page type takes pictures; the deck does not yet.
+    // Every built page type takes pictures in its column; a deck in a slide region.
     expect(line).toContain("report, one-pager;");
-    expect(line).toContain("Not on slides yet");
+    expect(line).toContain("On a deck a picture stands alone in a slide region");
   });
+});
+
+/** The slide grid (D13): 1920 by 1080 stage pixels on PowerPoint's 13.333 inch slide, so one stage pixel is 6350 EMU. */
+const STAGE_WIDTH = 1920;
+const EMU_PER_STAGE_PIXEL = 914_400 / (STAGE_WIDTH / (40 / 3));
+/** D110, D111: the statement region and the cover's subtitle region (src/slide-layouts.ts), in stage pixels. */
+const REGIONS = [
+  { x: 160, y: 200, width: 1600, height: 440 },
+  { x: 160, y: 700, width: 1600, height: 200 },
+];
+const DESCRIPTIONS = ["The north harbour wall with the lantern on its end", "The east quay with two moored boats"];
+/** How far a PDF or PowerPoint picture box may differ from the expected one, in stage pixels (the ticket's measure). */
+const STAGE_TOLERANCE = 1;
+/** Chrome lays a slide out in whole CSS pixels: on the 1280 px wide deck page one is 1.5 stage pixels, so a PDF edge may lie that far off. */
+const CHROME_TOLERANCE = 1.5;
+
+type StageBox = { x: number; y: number; width: number; height: number };
+
+/** D111: the whole picture as large as fits in the region, centred: the expected box, worked out here from the file sizes. */
+function contained(pixels: { width: number; height: number }, region: StageBox): StageBox {
+  const scale = Math.min(region.width / pixels.width, region.height / pixels.height);
+  const width = pixels.width * scale;
+  const height = pixels.height * scale;
+  return { x: region.x + (region.width - width) / 2, y: region.y + (region.height - height) / 2, width, height };
+}
+
+const expectBoxNear = (actual: StageBox, expected: StageBox, tolerance = STAGE_TOLERANCE) => {
+  for (const key of ["x", "y", "width", "height"] as const) expect(Math.abs(actual[key] - expected[key])).toBeLessThanOrEqual(tolerance);
+};
+
+/** Whether a box lies inside a region, up to Chrome's rounding. */
+const expectInside = (box: StageBox, region: StageBox) => {
+  expect(box.x).toBeGreaterThanOrEqual(region.x - CHROME_TOLERANCE);
+  expect(box.y).toBeGreaterThanOrEqual(region.y - CHROME_TOLERANCE);
+  expect(box.x + box.width).toBeLessThanOrEqual(region.x + region.width + CHROME_TOLERANCE);
+  expect(box.y + box.height).toBeLessThanOrEqual(region.y + region.height + CHROME_TOLERANCE);
+};
+
+/** The box of a PowerPoint picture in stage pixels. */
+function pictureBox(pic: string): StageBox {
+  const [, x, y] = pic.match(/<a:off x="(\d+)" y="(\d+)"/)!;
+  const [, cx, cy] = pic.match(/<a:ext cx="(\d+)" cy="(\d+)"/)!;
+  return { x: Number(x) / EMU_PER_STAGE_PIXEL, y: Number(y) / EMU_PER_STAGE_PIXEL, width: Number(cx) / EMU_PER_STAGE_PIXEL, height: Number(cy) / EMU_PER_STAGE_PIXEL };
+}
+
+describe("a picture in a slide region (D110, D111)", () => {
+  test(
+    "shows whole inside its region in the PDF and is one native picture with its description at the same box in the PowerPoint file, with no empty placeholder",
+    async () => {
+      const run = folio("build", join(workDir, "deck.md"));
+      // The build runs every build check, the text parity check (T4) included: a failed check is an error line.
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+
+      const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(workDir, "deck", "deck.pdf"))));
+      const pptx = unzipSync(new Uint8Array(readFileSync(join(workDir, "deck", "deck.pptx"))));
+      const files = [{ width: 120, height: 90 }, { width: 160, height: 80 }];
+      for (const [i, region] of REGIONS.entries()) {
+        const page = await pdf.getPage(i + 1);
+        const scale = STAGE_WIDTH / page.view[2]!;
+        const pageHeight = page.view[3]!;
+        const [image, ...others] = await drawnImages(page);
+        expect(others).toEqual([]);
+        expect(image!.pixels).toEqual(files[i]!);
+        const expected = contained(files[i]!, region);
+        const pdfBox = { x: image!.left * scale, y: (pageHeight - image!.top) * scale, width: (image!.right - image!.left) * scale, height: (image!.top - image!.bottom) * scale };
+        expectInside(pdfBox, region);
+        expect(Math.abs(pdfBox.width / pdfBox.height - files[i]!.width / files[i]!.height)).toBeLessThanOrEqual(RATIO_TOLERANCE);
+        expectBoxNear(pdfBox, expected, CHROME_TOLERANCE);
+        expect(figureAlts((await page.getStructTree()) as StructNode)).toEqual([DESCRIPTIONS[i]!]);
+
+        const slide = strFromU8(pptx[`ppt/slides/slide${i + 1}.xml`]!);
+        const pictures = [...slide.matchAll(/<p:pic>[\s\S]*?<\/p:pic>/g)].map(([pic]) => pic);
+        expect(pictures).toHaveLength(1);
+        expect(pictures[0]).toContain(`descr="${DESCRIPTIONS[i]}"`);
+        expectBoxNear(pictureBox(pictures[0]!), expected);
+        // #63: the picture's region has no placeholder on the slide.
+        expect(slide).not.toMatch(/<p:cNvPr id="\d+" name="(statement|subtitle)"/);
+      }
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test("a picture beside other blocks, a slide picture caption and a picture in speaker notes each fail at their line", () => {
+    const source = join(workDir, "bad-deck.md");
+    const run = folio("build", source);
+
+    expect(run.exitCode).toBe(1);
+    const reported = run.stderr.split("\n").filter((line) => line.startsWith("folio: "));
+    expect(reported).toEqual([
+      `folio: ${source}:${lineOf("bad-deck", "harbour.png")}: picture "The north harbour wall with the lantern on its end": a picture on a slide stands alone in its region: move the other blocks of the region to another region or slide`,
+      `folio: ${source}:${lineOf("bad-deck", "quay.jpg")}: picture "The east quay with two moored boats": a picture in a slide region takes no caption yet: remove the "Caption" text, or write it in another region`,
+      `folio: ${source}:${lineOf("bad-deck", "tower.png")}: picture "tower.png": speaker notes are plain text and hold no picture: put the picture in a slide region`,
+    ]);
+    expect(existsSync(join(workDir, "bad-deck"))).toBe(false);
+  }, BUILD_TIMEOUT_MS);
 });
