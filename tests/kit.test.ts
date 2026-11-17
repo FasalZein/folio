@@ -164,6 +164,9 @@ describe("a kit from a path (D28, D115, D116)", () => {
     ["a size set on a type role", (folder) => kitCopy(folder, (k) => (k.type.heading.size = "2rem")), (folder) => `kit file ${kitFile(folder)}: type.heading.size: a kit sets only the family and the weight of a type role; size, line height and tracking stay with the style (D116)`],
     ["a missing font file", (folder) => kitCopy(folder, (k) => (k.fonts[0].file = "fonts/Missing.ttf")), (folder) => `kit file ${kitFile(folder)}: font file not found: fonts/Missing.ttf`],
     ["a missing logo file", (folder) => kitCopy(folder, (k) => (k.logos.dark = "logo-night.png")), (folder) => `kit file ${kitFile(folder)}: logos.dark: logo file not found: logo-night.png`],
+    ["a banned list that is not a list", (folder) => voiceCopy(folder, 'banned: "\u2014"'), (folder) => `voice file ${voiceFile(folder)}: banned must be a list of banned items, one "- item" per line, got "\u2014"`],
+    ["an empty banned item", (folder) => voiceCopy(folder, 'banned:\n  - "\u2014"\n  - ""'), (folder) => `voice file ${voiceFile(folder)}: banned item 2 must be a non-empty string, got ""`],
+    ["an unknown voice key", (folder) => voiceCopy(folder, 'banned: []\nban: ["\u2014"]'), (folder) => `voice file ${voiceFile(folder)}: unknown key: ban (allowed: banned)`],
     [
       "a font that may not be embedded",
       (folder) => {
@@ -174,6 +177,13 @@ describe("a kit from a path (D28, D115, D116)", () => {
       (folder) => `kit file ${kitFile(folder)}: font file ${join(workDir, folder, "kit", larkspur.fonts[0].file)} may not be embedded: its embedding flag (OS/2 fsType 0x0002) says restricted licence embedding (D31)`,
     ],
   ];
+  const voiceFile = (folder: string) => join(workDir, folder, "kit", "voice.md");
+  /** A kit copy whose voice.md front matter is yaml; returns the kit path relative to the folder. */
+  const voiceCopy = (folder: string, yaml: string) => {
+    const kit = kitCopy(folder);
+    writeFileSync(voiceFile(folder), `---\n${yaml}\n---\n\nCopy rules.\n`);
+    return kit;
+  };
   for (const [name, makeKit, reason] of faults) {
     test(`a kit with ${name} fails at the front matter kit line with its reason`, () => {
       const folder = `fault-${name.replaceAll(" ", "-")}`;
@@ -183,8 +193,69 @@ describe("a kit from a path (D28, D115, D116)", () => {
       expect(run.stderr).toStartWith(`folio: ${source}:${KIT_LINE}: front matter, key "kit": ${reason(folder)}`);
       expect(run.stderr.trimEnd().split("\n")).toHaveLength(1);
       expect(readdirSync(join(workDir, folder))).not.toContain("source");
-    });
+    }, BUILD_TIMEOUT_MS);
   }
+});
+
+// D118: Larkspur's voice.md bans the em dash. Each line of a voice fixture
+// that holds one is named by a snippet of it; a data value fails at the line
+// of its reference. Lines are counted in the source as the test writes it.
+describe("a kit's voice file bans items (D118)", () => {
+  const EM_DASH = "\u2014";
+  const bannedBy = (folder: string) => `banned by kit "Larkspur" (${join(workDir, folder, "kits", "larkspur", "voice.md")})`;
+  /** A copy of a voice fixture and its files in its own folder with the kits, with or without the kit line; returns the source path. */
+  const voiceSource = (fixture: string, folder: string, kit: boolean): string => {
+    const dir = join(workDir, folder);
+    cpSync(join(fixtures, "voice"), dir, { recursive: true });
+    cpSync(join(fixtures, "kits"), join(dir, "kits"), { recursive: true });
+    const source = join(dir, `${fixture}.md`);
+    const text = readFileSync(source, "utf8");
+    writeFileSync(source, kit ? text.replace("style: gulf\n", "style: gulf\nkit: kits/larkspur\n") : text);
+    return source;
+  };
+  /** The line of the one source line that holds snippet. */
+  const lineOf = (source: string, snippet: string) => {
+    const lines = readFileSync(source, "utf8").split("\n");
+    const found = lines.flatMap((line, i) => (line.includes(snippet) ? [i + 1] : []));
+    expect(found).toHaveLength(1);
+    return found[0]!;
+  };
+
+  for (const [fixture, places, references] of [
+    // A heading, a paragraph, a callout, a chart takeaway, a table cell and a caption; the data value by its reference.
+    ["report", ["## The north lantern", "lit the lamp", "south shutter", "takeaway:", "| North Pier", "![The north harbour wall"], [[":data[oil.week]", "oil.week"]]],
+    // A speaker note, and a data value in a speaker note.
+    ["deck", ["Thank the keepers"], [[":data[season.nights]", "season.nights"]]],
+  ] as const) {
+    test(
+      `a ${fixture} fails at each line that holds the em dash, and builds without the kit`,
+      () => {
+        const folder = `voice-${fixture}`;
+        const source = voiceSource(fixture, folder, true);
+        const run = folio("build", source);
+        expect(run.exitCode).toBe(1);
+        const expected = [
+          ...places.map((snippet) => ({ line: lineOf(source, snippet), text: `"${EM_DASH}" is ${bannedBy(folder)}` })),
+          ...references.map(([snippet, key]) => ({ line: lineOf(source, snippet), text: `data key "${key}" holds "${EM_DASH}", ${bannedBy(folder)}` })),
+        ].sort((a, b) => a.line - b.line);
+        expect(run.stderr.trimEnd().split("\n")).toEqual(expected.map((p) => `folio: ${source}:${p.line}: voice: ${p.text}`));
+        expect(readdirSync(join(workDir, folder))).not.toContain(fixture);
+
+        buildOk(voiceSource(fixture, `${folder}-no-kit`, false));
+      },
+      BUILD_TIMEOUT_MS,
+    );
+  }
+
+  test(
+    "a kit with no voice.md has no check",
+    () => {
+      const source = voiceSource("report", "voice-no-file", true);
+      rmSync(join(workDir, "voice-no-file", "kits", "larkspur", "voice.md"));
+      buildOk(source);
+    },
+    BUILD_TIMEOUT_MS,
+  );
 });
 
 // OpenType OS/2 table: fsType is the uint16 at byte 8; 0x0002 is "restricted licence embedding".
