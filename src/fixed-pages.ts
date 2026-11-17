@@ -144,7 +144,8 @@ const BLOCK_NAMES: Record<string, string> = {
   BLOCKQUOTE: "quote",
   PRE: "code block",
   HR: "rule",
-  IMG: "image",
+  FIGURE: "picture",
+  IMG: "picture",
 };
 
 /**

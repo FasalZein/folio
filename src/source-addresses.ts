@@ -3,8 +3,10 @@ import type { SourceLocation } from "./components/check";
 
 // The addresses a source may point at. The HTML output is self-contained and
 // the build must not fetch anything, so:
-// - Images are not built yet (D58, second stage): every Markdown image fails,
-//   with any address, in the inline and the reference form.
+// - Images: a document body checks its pictures in src/picture.ts (D109). In
+//   a deck and in a document title every Markdown image fails, with any
+//   address, in the inline and the reference form, with the reason the caller
+//   gives (slides take pictures in a later ticket).
 // - A link goes only to an http, https or mailto address, or to a # anchor in
 //   the document. Any other scheme (javascript:, data:, file:) and any file
 //   path fails. This covers inline links, reference links and their
@@ -18,16 +20,18 @@ export type AddressProblem = SourceLocation & { reason: string };
 /** An allowed link address: an http, https or mailto address, or a # anchor. */
 const ALLOWED_LINK = /^(?:https?:|mailto:|#)/i;
 const ALLOWED_LINK_TEXT = "a link goes to an http, https or mailto address, or to a # anchor in the document";
-const IMAGES_NOT_BUILT =
-  "images are not built yet. A later release adds them: the source names an image file by its path, a missing file fails the build, and every image needs a short description. Remove the image for now.";
+
+/** How the address walk treats images: src/picture.ts checks them, or each one fails with the reason. */
+export type ImageRule = { checkedBy: "pictures" } | { rejected: string };
 
 /** The reason a link address is not allowed, or undefined when it is; where names a definition. */
 function linkReason(url: string, where: string): string | undefined {
   return ALLOWED_LINK.test(url) ? undefined : `link address "${url}"${where}: ${ALLOWED_LINK_TEXT}`;
 }
 
-/** Every image, and every link address that is not allowed, in source order. */
-export function findAddressProblems(tree: Root, file: string): AddressProblem[] {
+/** Every rejected image, and every link address that is not allowed, in source order. */
+export function findAddressProblems(tree: Root, file: string, images: ImageRule): AddressProblem[] {
+  const imageReason = "rejected" in images ? images.rejected : undefined;
   const definitions = new Map<string, Definition>();
   const imageOnly = new Set<string>();
   const linked = new Set<string>();
@@ -46,9 +50,9 @@ export function findAddressProblems(tree: Root, file: string): AddressProblem[] 
   const reasonOf = (node: Nodes): string | undefined => {
     switch (node.type) {
       case "image":
-        return `image "${node.url}": ${IMAGES_NOT_BUILT}`;
+        return imageReason === undefined ? undefined : `picture "${node.url}": ${imageReason}`;
       case "imageReference":
-        return `image "${definitions.get(node.identifier)?.url ?? ""}" (reference [${node.label ?? node.identifier}]): ${IMAGES_NOT_BUILT}`;
+        return imageReason === undefined ? undefined : `picture "${definitions.get(node.identifier)?.url ?? ""}" (reference [${node.label ?? node.identifier}]): ${imageReason}`;
       case "link":
         return linkReason(node.url, "");
       case "definition":

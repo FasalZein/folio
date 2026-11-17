@@ -3,6 +3,7 @@ import type { ComponentDefinition, ComponentForm, Field, Schema, WrittenNumber }
 import { COMPONENTS } from "./components/index";
 import { REFERENCE_HELP } from "./data-file";
 import { NOTES } from "./deck";
+import { PICTURE_FORM } from "./picture";
 import { FolioError } from "./errors";
 import { regionsOf, SLIDE_LAYOUT_NAMES, SLIDE_LAYOUTS } from "./slide-layouts";
 
@@ -26,9 +27,12 @@ const FORM_TEXT: Record<ComponentForm, string> = {
 /** D97: names the install check, so an agent that reads only describe finds it. */
 const DOCTOR_LINE = "install check: run folio doctor before the first build; it checks the folio command, Chrome and each style's font files, and prints the fix for what is missing";
 
-/** One line per component: "name (form): purpose"; then, after a blank line, one line per slide layout with its regions; then the install check line. */
+/** D109: the picture form, which is Markdown and no component. */
+const PICTURE_LINE = `picture: ${PICTURE_FORM} on its own line in a report or one-pager body; the path is relative to the source file and names a PNG or JPEG file; the description is required and is the alternative text; the optional "Caption" prints under the picture; the picture takes the column width. Not on slides yet`;
+
+/** One line per component: "name (form): purpose"; then, after a blank line, one line per slide layout with its regions; then the picture line and the install check line. */
 export function describeAll(): string {
-  return [...[...COMPONENTS.values()].map((d) => `${d.name} (${d.form}): ${d.purpose}`), "", ...layoutLines(), "", DOCTOR_LINE].join("\n");
+  return [...[...COMPONENTS.values()].map((d) => `${d.name} (${d.form}): ${d.purpose}`), "", ...layoutLines(), "", PICTURE_LINE, DOCTOR_LINE].join("\n");
 }
 
 /** D13, D19: the slide layouts of a deck and their regions, made from the layout data (src/slide-layouts.ts), and the speaker notes block of every layout (#66). */

@@ -8,6 +8,7 @@ import { rejectCovers } from "./components/cover";
 import { rejectTables } from "./components/data-table";
 import { contents } from "./components/contents";
 import { findRawHtml } from "./raw-html";
+import { NOT_ON_SLIDES } from "./picture";
 import { findAddressProblems } from "./source-addresses";
 import { speakerNotesText } from "./speaker-notes";
 import { isSlideLayoutName, regionsOf, SLIDE_LAYOUT_NAMES, type RegionName, type SlideLayoutName } from "./slide-layouts";
@@ -100,7 +101,7 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
   const tree = parseMarkdown(markdown);
   const rawHtml = findRawHtml(tree, file);
   // Images and link addresses anywhere in the deck, slide regions included.
-  const structure: ReferenceProblem[] = findAddressProblems(tree, file);
+  const structure: ReferenceProblem[] = findAddressProblems(tree, file, NOT_ON_SLIDES);
   const components: ReturnType<typeof checkComponents> = { problems: [], references: [] };
   const drafts: Draft[] = [];
   const report = (line: number, reason: string) => structure.push({ file, line, reason });
