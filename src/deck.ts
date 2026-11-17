@@ -5,6 +5,7 @@ import type { MarkdownBody } from "./components/definition";
 import { DataFileError, type DataFile } from "./data-file";
 import { rejectNotes } from "./notes";
 import { rejectCovers } from "./components/cover";
+import { rejectTables } from "./components/data-table";
 import { contents } from "./components/contents";
 import { findRawHtml } from "./raw-html";
 import { findAddressProblems } from "./source-addresses";
@@ -189,6 +190,8 @@ function readNotes(node: ContainerDirective, slide: Draft, read: DeckRead): void
   if (isOpenOnDeck(node, markdown)) reportOnSlide(slide, lineOf(node), `the :::${NOTES} block is not closed: a notes block ends with its own ${closingFence(node, markdown)} line`);
   // A notes block that ended in the wrong place has that one reason; its text is not read.
   else if (!reportBlockEnd(node, `the :::${NOTES} block`, slide, read)) {
+    // D108: speaker notes read no table (its cells would be dropped), so a table there fails as in a region.
+    read.structure.push(...rejectTables(node, read.file));
     slide.notes = speakerNotesText(node.children, markdown, read.file, read.data, read.components.references);
   }
 }
@@ -231,6 +234,8 @@ function checkRegionBody(node: ContainerDirective, name: RegionName<SlideLayoutN
   structure.push(...rejectNotes(node, markdown, file, "deck"));
   // D19: slides are not derived from a document, so a deck has no sections to list.
   structure.push(...rejectContents(node, file));
+  // D108: no table slide layout yet.
+  structure.push(...rejectTables(node, file));
   // D22, D24: a cover is a page of a flow document; a slide takes none. As in
   // parseSource, that is the one reason: the region's components are not checked (#81).
   const covers = rejectCovers(node, file, "deck");

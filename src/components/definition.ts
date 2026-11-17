@@ -84,9 +84,10 @@ export type FieldValues<S extends Schema> = {
  * holds Markdown text; a fenced block (a code fence tagged with the component
  * name) holds a YAML data body. Ticket #29: an inline component is a text
  * directive of the same family as the data reference (:name[words]); it holds
- * the words in its brackets, and each says where it may stand.
+ * the words in its brackets, and each says where it may stand. D103: a
+ * Markdown pipe table is the data table.
  */
-export type ComponentForm = "named-block" | "fenced" | "inline";
+export type ComponentForm = "named-block" | "fenced" | "inline" | "pipe-table";
 
 /** Markdown inside a named block, kept as a Markdown tree. A fenced block has none. */
 export type MarkdownBody = Array<BlockContent | DefinitionContent>;
@@ -102,8 +103,9 @@ export type HtmlRenderer<S extends Schema, V extends string> = {
    * Maps content to one HTML element. `markdown` renders the Markdown body.
    * `place` is set for a component in a slide region (src/deck-render.ts),
    * with the box where the slide layout gives one; on a page it is undefined.
+   * `bodyWidth` measures text as Chrome draws it in the body role (#118).
    */
-  render(content: Content<S>, markdown: (body: MarkdownBody) => ElementContent[], place?: Place): Element;
+  render(content: Content<S>, markdown: (body: MarkdownBody) => ElementContent[], place: Place | undefined, bodyWidth: BodyTextWidth): Element;
   /**
    * All styling of the component, in one place: one entry per variant, and a
    * page carries only the entry of the variant its style chooses (D26). D14:
@@ -126,7 +128,9 @@ type FormAndExample<S extends Schema> =
   | { form: "named-block"; example: { fields: NoInfer<FieldValues<S>>; body: string } }
   | { form: "fenced"; example: { fields: NoInfer<FieldValues<S>> } }
   // The body is Markdown that shows the component in its place, such as above a heading.
-  | { form: "inline"; example: { fields: NoInfer<FieldValues<S>>; body: string } };
+  | { form: "inline"; example: { fields: NoInfer<FieldValues<S>>; body: string } }
+  // D103: the body is the Markdown pipe table itself.
+  | { form: "pipe-table"; example: { fields: NoInfer<FieldValues<S>>; body: string } };
 
 export type ComponentDefinition<S extends Schema, V extends string = string> = FormAndExample<S> & {
   name: string;
@@ -184,6 +188,13 @@ export type PlaceBox = { readonly width: number; readonly height: number; /** Ea
  * where it gives one (D81: the chart card of the chart layout).
  */
 export type Place = { readonly inSlideRegion: true; readonly box?: PlaceBox };
+
+/**
+ * #118: the width of one line of text in the body role as Chrome draws it
+ * (the style's body font file, the body tracking), at a font size; the
+ * width is in the size's unit (a chart measures in its SVG user units).
+ */
+export type BodyTextWidth = (text: string, size: number) => number;
 
 /** A checked component in the Markdown tree, ready for a renderer. */
 export interface ComponentNode extends Node {

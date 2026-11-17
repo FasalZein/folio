@@ -117,8 +117,8 @@ class FontShaper {
 export type Fits = (line: string, start: number) => boolean;
 
 /** The lines of one paragraph segment (no hard break inside) that begins at offset in its text, in a box: greedy, breaking only at spaces. */
-function segmentLines(segment: string, offset: number, fits: Fits): number {
-  let lines = 1;
+function segmentLines(segment: string, offset: number, fits: Fits): string[] {
+  const lines: string[] = [];
   let line = "";
   let lineStart = offset;
   let wordStart = offset;
@@ -128,7 +128,7 @@ function segmentLines(segment: string, offset: number, fits: Fits): number {
       if (line === "") lineStart = wordStart;
       line = candidate;
     } else {
-      lines++;
+      lines.push(line);
       line = word;
       lineStart = wordStart;
     }
@@ -137,14 +137,14 @@ function segmentLines(segment: string, offset: number, fits: Fits): number {
       const chars = [...line];
       let n = 1;
       while (n < chars.length && fits(chars.slice(0, n + 1).join(""), lineStart)) n++;
-      lines++;
       const head = chars.slice(0, n).join("");
+      lines.push(head);
       lineStart += head.length;
       line = line.slice(head.length);
     }
     wordStart += word.length + BREAKABLE_SPACE.length;
   }
-  return lines;
+  return [...lines, line];
 }
 
 /**
@@ -155,12 +155,17 @@ function segmentLines(segment: string, offset: number, fits: Fits): number {
  * tile's label and caption lines with it, so they agree with the prediction.
  */
 export function wrappedLineCount(text: string, fits: Fits): number {
+  return wrappedLines(text, fits).length;
+}
+
+/** The lines of a text in a box, broken as wrappedLineCount counts them (#118: a bar chart's category names). */
+export function wrappedLines(text: string, fits: Fits): string[] {
   let offset = 0;
-  return text.split("\n").reduce((sum, segment) => {
+  return text.split("\n").flatMap((segment) => {
     const lines = segmentLines(segment, offset, fits);
     offset += segment.length + 1;
-    return sum + lines;
-  }, 0);
+    return lines;
+  });
 }
 
 /** A style font file: its path, for errors, and the bytes the style read (src/font-file.ts). */
@@ -205,10 +210,10 @@ export function checkMeasurable(file: FontSource): void {
 /** True when the font file has a glyph for the character (one code point). */
 export const holdsCharacter = (file: FontSource, character: string): boolean => shaperOf(file).holds(character);
 
-/** A measure of one line of text in a font file, in points, as the prediction measures it (#45: the native chart's label room). */
-export function textWidthMeasure(file: FontSource): (text: string, sizePt: number) => number {
+/** A measure of one line of text in a font file, in points, as the prediction measures it (#45: the native chart's label room), with the letter spacing after every character (#118: the HTML bar chart's names). */
+export function textWidthMeasure(file: FontSource): (text: string, sizePt: number, spacingPt?: number) => number {
   const shaper = shaperOf(file);
-  return (text, sizePt) => shaper.widthPt(text, sizePt, 0);
+  return (text, sizePt, spacingPt = 0) => shaper.widthPt(text, sizePt, spacingPt);
 }
 
 /** The width of one line, in points: each stretch of one weight measured in its face (D123). */
