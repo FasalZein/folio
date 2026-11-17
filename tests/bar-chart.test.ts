@@ -284,6 +284,29 @@ describe("bar chart", () => {
     BUILD_TIMEOUT_MS,
   );
 
+  test(
+    "#118: a short name with wide letters gets a name column as wide as its measured width, and builds",
+    async () => {
+      const run = folio("build", fixtureSource("short-wide-name"));
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      expect(await pdfText(join(workDir, "short-wide-name", "short-wide-name.pdf"))).toContain("Alpha Beta Gamma");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "#118: a name wider in the body face than its measure fails the diagram fit check at its line, and writes nothing",
+    () => {
+      const source = fixtureSource("name-past-edge");
+      const run = folio("build", source);
+      expect(run.exitCode).not.toBe(0);
+      expect(run.stderr).toMatch(new RegExp(`^folio: build check "diagram fit" failed: ${source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:${lineOf("name-past-edge", "\`\`\`bar-chart")}: component "bar-chart": text "Brrrrrrrrrrrrrrrrrrr" runs \\d+\\.\\d px past the edge of its drawing`, "m"));
+      expect(existsSync(join(workDir, "name-past-edge"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
   // T5: the Gulf drawing on an A4 page, with the approved slide's text (bars written out of rank order), and the worst case.
   test("the bar chart on an A4 page in Gulf equals its stored reference image", () => expectReferenceImages("bar-chart/page", "bar-chart-page-gulf"), BUILD_TIMEOUT_MS);
   test("the worst-case bar chart in Gulf equals its stored reference images", () => expectReferenceImages("bar-chart/worst-case", "bar-chart-worst-case-gulf"), BUILD_TIMEOUT_MS);

@@ -146,6 +146,15 @@ const textWidth = (text: string): number => text.length * CHARACTER_WIDTH * LAYO
 /** The lines a category name takes at NAME_WIDTH, by the character estimate. */
 const nameLines = (name: string): number => Math.max(1, Math.ceil(textWidth(name) / NAME_WIDTH));
 
+/**
+ * #118: a category name's width in user units, measured as ECharts measures
+ * the axis name it draws and wraps at NAME_WIDTH (zrender's per-letter widths
+ * of a sans face; no font file in SSR). The flat CHARACTER_WIDTH estimate
+ * missed wide letters ("Gamma"). A body face wider than these widths can still
+ * push a name past the drawing's edge; the diagram fit check then fails.
+ */
+const nameWidth = (name: string): number => echarts.format.getTextRect(name, `${LAYOUT_TEXT_SIZE}px sans-serif`).width;
+
 // D81: on the chart slide layout the card fills the box the layout gives it
 // (src/deck-render.ts), and the plot is drawn to fill the card: as wide as the
 // card's inside at one body size per LAYOUT_TEXT_SIZE user units, so its text
@@ -201,7 +210,7 @@ function valueRange(chart: BarChart, width: number): { left: number; right: numb
   const values = chart.series.flatMap((series) => series.values.map((value) => value.value));
   const largest = Math.max(...values);
   const smallest = Math.min(...values);
-  const left = PLOT_PADDING + LABEL_GAP + Math.min(NAME_WIDTH, Math.max(...chart.categories.map(textWidth)));
+  const left = PLOT_PADDING + LABEL_GAP + Math.min(NAME_WIDTH, Math.max(...chart.categories.map(nameWidth)));
   const right = PLOT_PADDING + LABEL_GAP + widestLabel(chart, false);
   const max = largest > 0 ? { max: largest } : smallest < 0 ? { max: 0 } : {};
   if (smallest >= 0) return { left, right, axis: max };
