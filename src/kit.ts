@@ -1,0 +1,185 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { extname, join, resolve } from "node:path";
+import { embeddingForbidden } from "./font-file";
+import { FrontMatterError } from "./front-matter";
+import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleName, type TypeRoleName } from "./roles";
+import { checkKeys, checkRoleFonts, COLOUR, FAMILY, fail, fontFiles, isObject, str, StyleError, typeWeight, type FontFile, type Json, type RoleValues, type Style, type TypeValue } from "./style";
+
+// D25, D28, D115, D116: a brand kit is one company's brand, in a folder outside
+// this repository (D29). Its kit.json names the kit and holds colour role
+// values, the family and weight of type roles, font files, a light and a dark
+// logo file and a default style. A kit overrides only those roles of the style;
+// every other value stays the style's. The source names the kit folder with
+// the front matter key "kit"; every kit fault fails at that front matter line.
+// Later tickets extend this module: the kit register (#107), the voice file
+// (#108) and the logo drawing (#109).
+
+const KIT_FILE = "kit.json";
+const KIT_KEYS = ["name", "style", "colours", "type", "fonts", "logos"] as const;
+const REQUIRED_KIT_KEYS = ["name", "logos"] as const;
+/** D116: a kit sets these fields of a type role; the other type fields stay with the style. */
+const KIT_TYPE_FIELDS = ["family", "weight"] as const;
+const LOGO_KEYS = ["light", "dark"] as const;
+const NOT_EMPTY = /\S/;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const LOGO_FORMATS = { ".png": "png", ".svg": "svg" } as const;
+
+type ColourRoleName = { [Name in RoleName]: (typeof ROLES)[Name] extends "colour" ? Name : never }[RoleName];
+type KitTypeValue = Partial<Pick<TypeValue, (typeof KIT_TYPE_FIELDS)[number]>>;
+export type LogoFormat = (typeof LOGO_FORMATS)[keyof typeof LOGO_FORMATS];
+export type Logo = { path: string; format: LogoFormat };
+
+export type Kit = {
+  name: string;
+  /** D25: the style the kit names as its default; the kit register (#107) uses it. */
+  style: string | undefined;
+  colours: Partial<Record<ColourRoleName, string>>;
+  type: Partial<Record<TypeRoleName, KitTypeValue>>;
+  fonts: FontFile[];
+  logos: Record<(typeof LOGO_KEYS)[number], Logo>;
+};
+
+/** Where the front matter names the kit: the source as written and the line of its "kit" key. */
+export type KitPlace = { file: string; line: number };
+
+const COLOUR_ROLE_NAMES = ROLE_NAMES.filter((role): role is ColourRoleName => ROLES[role] === "colour");
+const TYPE_ROLE_NAMES = ROLE_NAMES.filter((role): role is TypeRoleName => ROLES[role] === "type");
+
+/**
+ * Loads and checks the kit folder at ref, relative to baseDir (the source's
+ * folder). Every fault throws a FrontMatterError at the kit line.
+ */
+export function loadKit(ref: string, baseDir: string, at: KitPlace): Kit {
+  return atKitLine(at, () => readKit(resolve(baseDir, ref)));
+}
+
+/**
+ * D28, D115: the style with the kit's values over it. A role the kit leaves
+ * out keeps the style's value. Kit font files come before the style's, and
+ * every type role's family must have a font file (D31).
+ */
+export function applyKit(style: Style, kit: Kit, at: KitPlace): Style {
+  const roles: Record<string, unknown> = { ...style.roles, ...kit.colours };
+  for (const role of TYPE_ROLE_NAMES) roles[role] = { ...style.roles[role], ...kit.type[role] };
+  const fonts = [...kit.fonts, ...style.fonts];
+  // Every colour role is a checked colour and every type role a whole TypeValue: the style's, with checked kit fields.
+  const kitRoles = roles as RoleValues;
+  atKitLine(at, () => checkRoleFonts(`kit "${kit.name}"`, kitRoles, fonts));
+  const set = [...Object.keys(kit.colours), ...Object.keys(kit.type)] as RoleName[];
+  return { ...style, roles: kitRoles, fonts, kit: { name: kit.name, roles: new Set(set) } };
+}
+
+/** Runs a kit step; a fault it finds becomes a front matter problem at the kit line. */
+function atKitLine<T>(at: KitPlace, step: () => T): T {
+  try {
+    return step();
+  } catch (error) {
+    if (error instanceof StyleError) throw new FrontMatterError(at.file, [{ line: at.line, key: "kit", reason: error.message }]);
+    throw error;
+  }
+}
+
+function readKit(folder: string): Kit {
+  if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new StyleError(`kit folder not found: ${folder}`);
+  const file = join(folder, KIT_FILE);
+  if (!existsSync(file)) throw new StyleError(`kit folder ${folder}: no ${KIT_FILE}`);
+  let data: unknown;
+  try {
+    data = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new StyleError(`kit file ${file}: not valid JSON: ${(error as Error).message}`);
+  }
+  const where = `kit file ${file}`;
+  if (!isObject(data)) fail(where, "the file", "a JSON object", data);
+  checkOptionalKeys(where, data, KIT_KEYS, REQUIRED_KIT_KEYS);
+  return {
+    name: str(where, "name", data.name, NOT_EMPTY, "a non-empty string"),
+    style: data.style === undefined ? undefined : str(where, "style", data.style, NOT_EMPTY, "a style name or path"),
+    colours: data.colours === undefined ? {} : kitColours(where, data.colours),
+    type: data.type === undefined ? {} : kitType(where, data.type),
+    fonts: data.fonts === undefined ? [] : kitFonts(where, folder, data.fonts),
+    logos: kitLogos(where, folder, data.logos),
+  };
+}
+
+/** Fails on a key outside allowed or a missing required key. */
+function checkOptionalKeys(where: string, value: Json, allowed: readonly string[], required: readonly string[]): void {
+  const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
+  if (unknown.length > 0) throw new StyleError(`${where}: unknown key${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")} (allowed: ${allowed.join(", ")})`);
+  const missing = required.filter((key) => !(key in value));
+  if (missing.length > 0) throw new StyleError(`${where}: missing key${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}`);
+}
+
+/** Fails on a role name that is not a role of the given kind. */
+function checkRole<Name extends RoleName>(where: string, group: string, role: string, names: readonly Name[], kind: string): asserts role is Name {
+  if (names.includes(role as Name)) return;
+  const reason = role in ROLES ? `"${role}" is not a ${kind} role` : `unknown role "${role}"`;
+  throw new StyleError(`${where}: ${group}: ${reason} (${kind} roles: ${names.join(", ")})`);
+}
+
+function kitColours(where: string, value: unknown): Kit["colours"] {
+  if (!isObject(value)) fail(where, "colours", "an object of colour roles to colours", value);
+  const colours: Kit["colours"] = {};
+  for (const [role, colour] of Object.entries(value)) {
+    checkRole(where, "colours", role, COLOUR_ROLE_NAMES, "colour");
+    colours[role] = str(where, `colours.${role}`, colour, COLOUR, "a colour like #1a2b3c");
+  }
+  return colours;
+}
+
+function kitType(where: string, value: unknown): Kit["type"] {
+  if (!isObject(value)) fail(where, "type", "an object of type roles to a family and a weight", value);
+  const type: Kit["type"] = {};
+  for (const [role, entry] of Object.entries(value)) {
+    checkRole(where, "type", role, TYPE_ROLE_NAMES, "type");
+    type[role] = kitTypeValue(where, `type.${role}`, entry);
+  }
+  return type;
+}
+
+function kitTypeValue(where: string, key: string, entry: unknown): KitTypeValue {
+  if (!isObject(entry)) fail(where, key, "an object with a family, a weight or both", entry);
+  for (const field of Object.keys(entry)) {
+    if (KIT_TYPE_FIELDS.includes(field as (typeof KIT_TYPE_FIELDS)[number])) continue;
+    const reason = (TYPE_FIELDS as readonly string[]).includes(field)
+      ? "a kit sets only the family and the weight of a type role; size, line height and tracking stay with the style (D116)"
+      : `unknown field (allowed: ${KIT_TYPE_FIELDS.join(", ")})`;
+    throw new StyleError(`${where}: ${key}.${field}: ${reason}`);
+  }
+  const value: KitTypeValue = {};
+  if (entry.family !== undefined) value.family = str(where, `${key}.family`, entry.family, FAMILY, "a font family name");
+  if (entry.weight !== undefined) value.weight = typeWeight(where, `${key}.weight`, entry.weight);
+  return value;
+}
+
+/** D31: kit fonts take the style font checks, and a font whose embedding flag forbids embedding fails here. */
+function kitFonts(where: string, folder: string, value: unknown): FontFile[] {
+  const fonts = fontFiles(where, folder, value);
+  for (const font of fonts) {
+    const forbidden = embeddingForbidden(font.fsType);
+    if (forbidden !== undefined) {
+      throw new StyleError(`${where}: font file ${font.path} may not be embedded: its embedding flag (OS/2 fsType 0x${font.fsType.toString(16).padStart(4, "0")}) says ${forbidden} (D31)`);
+    }
+  }
+  return fonts;
+}
+
+/** D115: a light and a dark logo file, each a PNG or an SVG file. Later tickets draw them (#109). */
+function kitLogos(where: string, folder: string, value: unknown): Kit["logos"] {
+  if (!isObject(value)) fail(where, "logos", "an object with a light and a dark logo file", value);
+  checkKeys(`${where}: logos`, value, LOGO_KEYS, "logo");
+  return { light: logoFile(where, folder, "light", value.light), dark: logoFile(where, folder, "dark", value.dark) };
+}
+
+function logoFile(where: string, folder: string, which: string, value: unknown): Logo {
+  const key = `logos.${which}`;
+  if (typeof value !== "string" || value === "") fail(where, key, "a path", value);
+  const path = resolve(folder, value);
+  if (!existsSync(path) || !statSync(path).isFile()) throw new StyleError(`${where}: ${key}: logo file not found: ${value}`);
+  const format = LOGO_FORMATS[extname(path).toLowerCase() as keyof typeof LOGO_FORMATS];
+  if (format === undefined) throw new StyleError(`${where}: ${key}: ${value} must be a PNG (.png) or SVG (.svg) file`);
+  const data = readFileSync(path);
+  const valid = format === "png" ? data.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE) : data.toString("utf8").includes("<svg");
+  if (!valid) throw new StyleError(`${where}: ${key}: ${value} is not a ${format.toUpperCase()} file`);
+  return { path, format };
+}
