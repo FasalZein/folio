@@ -8,7 +8,7 @@ import { COMPONENTS } from "./components/index";
 import type { FrontMatter } from "./front-matter";
 import { COVER_CLASS } from "./components/cover";
 import { furnitureCss, NO_FURNITURE_CSS } from "./furniture";
-import { coverLogoCss, headerLogoCss } from "./logos";
+import { coverLogo, coverLogoCss, headerLogoCss } from "./logos";
 import { ROLE_NAMES, TYPE_FIELDS } from "./roles";
 import { markComponent, markSourceLines } from "./source-marks";
 import { bodySizePt, holdsWeight, lengthPt, type Style } from "./style";
@@ -86,6 +86,7 @@ export const treeToHtml = (style: Style) => {
       },
     })
     .use(dropNoteBackLinks)
+    .use(coverLogo, style)
     .use(markSourceLines)
     .use(rehypeStringify);
 };

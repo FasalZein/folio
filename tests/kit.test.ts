@@ -10,6 +10,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, syml
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
+import { getDocumentProxy } from "unpdf";
 import { decodePng, encodePng, expectReferenceImages } from "./reference-image";
 
 const repoRoot = join(import.meta.dir, "..");
@@ -289,6 +290,22 @@ const EDGE_TOLERANCE_PX = 1;
 /** A pixel belongs to a test logo when each channel is this close to the logo colour: the logo's own pixels, not the blended edge or the page's colours. */
 const NEAR = 40;
 
+type StructNode = { role?: string; alt?: string; children?: StructNode[] };
+
+/** The alternative text of every Figure in a page's structure tree, in reading order (as tests/pictures.test.ts). */
+function figureAlts(node: StructNode): string[] {
+  const own = node.role === "Figure" && node.alt !== undefined ? [node.alt] : [];
+  return [...own, ...(node.children ?? []).flatMap(figureAlts)];
+}
+
+/** The Figure alternative texts of each page of a PDF. */
+async function figureAltsByPage(pdfPath: string): Promise<string[][]> {
+  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(pdfPath)));
+  const pages: string[][] = [];
+  for (let n = 1; n <= pdf.numPages; n++) pages.push(figureAlts((await (await pdf.getPage(n)).getStructTree()) as StructNode));
+  return pages;
+}
+
 /** Each edge within EDGE_TOLERANCE_PX of the expected place. */
 function expectBox(actual: Box | undefined, expected: Box): void {
   expect(actual).toBeDefined();
@@ -318,8 +335,11 @@ describe("kit logos on pages (#109, D119)", () => {
 
   test(
     "a report: the light logo on the cover panel at the top right, the dark logo at the right of the top margin on the other pages",
-    () => {
-      const pages = pagesOf(buildOk(sourceWithKit("cover/report.md", "logos-report", logoKit("logos-report"))));
+    async () => {
+      const out = buildOk(sourceWithKit("cover/report.md", "logos-report", logoKit("logos-report")));
+      const pages = pagesOf(out);
+      // D58: the cover logo carries the kit name as its alternative text in the tagged PDF.
+      expect((await figureAltsByPage(join(out, "source.pdf")))[0]).toEqual([larkspur.name]);
       expect(pages.length).toBeGreaterThan(1);
       expectBox(boxOf(pages[0]!, LIGHT_LOGO.rgb), coverBox);
       expect(boxOf(pages[0]!, DARK_LOGO.rgb)).toBeUndefined();
