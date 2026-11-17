@@ -20,7 +20,7 @@ import { componentOfForm, namesOfForm } from "./index";
 import { rejectCovers } from "./cover";
 import { barChart } from "./bar-chart";
 import { callout } from "./callout";
-import { dataTable } from "./data-table";
+import { dataTable, NUMBER_CELL_CLASS } from "./data-table";
 import { label } from "./label";
 import { mark } from "./mark";
 
@@ -342,7 +342,8 @@ const INLINE_WORDS: Readonly<Record<string, string>> = { link: "a link", linkRef
  */
 function replaceTable(node: Table, walk: Walk): RootContent {
   for (const row of node.children) for (const cell of row.children) reportCellInlines(cell, walk);
-  const aligned: Table = { ...node, align: columnAlignment(node) };
+  const [header, ...body] = node.children as [TableRow, ...TableRow[]];
+  const aligned: Table = { ...node, align: columnAlignment(node), children: [header, ...body.map(markNumberCells)] };
   const component: ComponentNode = { type: "folioComponent", name: dataTable.name, content: { fields: {}, body: [aligned] }, position: node.position };
   return component;
 }
@@ -351,6 +352,14 @@ function replaceTable(node: Table, walk: Walk): RootContent {
 function columnAlignment(node: Table): AlignType[] {
   const [header, ...body] = node.children as [TableRow, ...TableRow[]];
   return header.children.map((_, i) => node.align?.[i] ?? numberAlignment(body, i));
+}
+
+/** styles/gulf/DESIGN.md "Data table": a body cell that holds a number gets the number class, so it does not wrap. */
+function markNumberCells(row: TableRow): TableRow {
+  const children = row.children.map((cell) =>
+    NUMBER.test(plainText(cell).trim()) ? { ...cell, data: { ...cell.data, hProperties: { ...cell.data?.hProperties, className: [NUMBER_CELL_CLASS] } } } : cell,
+  );
+  return { ...row, children };
 }
 
 /** Right when every body cell of the column is a number, else no alignment. */

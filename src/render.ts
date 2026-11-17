@@ -125,9 +125,7 @@ a { color: var(--accent); }
 blockquote { padding-left: var(--space-4); border-left: var(--line-weight) solid var(--line); color: var(--muted); }
 hr { border: 0; border-top: var(--line-weight) solid var(--line); margin: var(--space-5) 0; }
 table { border-collapse: collapse; font-variant-numeric: tabular-nums lining-nums; }
-th { text-align: left; ${typeRole("label")} color: var(--muted); border-bottom: var(--line-weight) solid var(--ink); }
-th, td { padding: var(--space-2) var(--space-3) var(--space-2) 0; vertical-align: top; }
-td { border-bottom: var(--line-weight) solid var(--line); }
+th { text-align: left; ${typeRole("label")} color: var(--muted); }
 /* Picture frame (D111, styles/gulf/DESIGN.md): the column width, height by its proportions, the card corner, a muted caption under it. */
 figure { margin: var(--space-4) 0 var(--space-3); break-inside: avoid; }
 figure img { display: block; width: 100%; height: auto; border-radius: var(--radius-card); }

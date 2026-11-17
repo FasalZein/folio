@@ -13,7 +13,8 @@
     "label": "bracket",
     "mark": "grey-part",
     "bar-chart": "title-takeaway",
-    "ranked-bar-list": "title-takeaway"
+    "ranked-bar-list": "title-takeaway",
+    "data-table": "open-rules"
   },
   "roles": {
     "paper": "#ffffff",

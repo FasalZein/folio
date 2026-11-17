@@ -7,12 +7,35 @@ import { defineComponent } from "./definition";
 // the header row; src/components/named-block.ts checks the cells, sets the
 // alignment of each unmarked column of numbers to right, and makes the
 // component. It has no fields: no title and no source field (D107). Its look
-// comes from roles only (line, label, body) until the Gulf look ticket.
+// names roles only (D14); the style picks one of two variants (D26, #98):
+// open-rules (Gulf, styles/gulf/DESIGN.md "Data table") or white-card (round
+// option B of #89, the same rules in a white card).
 
 const NAME = "data-table";
 
 /** The class of the table element the component renders. */
 const TABLE_CLASS = "data-table";
+/** The class of a body cell that holds a number (src/components/named-block.ts). */
+export const NUMBER_CELL_CLASS = "number";
+
+// D105, D106, styles/gulf/DESIGN.md "Data table": the rules both variants share.
+// The alignment marker of a column (the align attribute) wins over the left-aligned header row.
+// A flow page breaks the table between rows; the header row repeats (a thead is a table header group).
+// The source line (D107) is the plain paragraph right under the table.
+// Separate borders: collapsed ones leave gaps at the column edges and draw the repeated header rule double in Chrome.
+const SHARED_CSS = `
+.${TABLE_CLASS} { width: 100%; margin: var(--space-4) 0 var(--space-3); border-collapse: separate; border-spacing: 0; }
+.${TABLE_CLASS} tr { break-inside: avoid; }
+.${TABLE_CLASS} th { vertical-align: bottom; border-bottom: var(--line-weight) solid var(--ink); }
+.${TABLE_CLASS} td { vertical-align: top; border-bottom: var(--line-weight) solid var(--line); }
+.${TABLE_CLASS} th, .${TABLE_CLASS} td { padding: var(--space-2) var(--space-4) var(--space-2) 0; }
+.${TABLE_CLASS} th:last-child, .${TABLE_CLASS} td:last-child { padding-right: 0; }
+.${TABLE_CLASS} [align="right"] { text-align: right; }
+.${TABLE_CLASS} [align="center"] { text-align: center; }
+.${TABLE_CLASS} [align="left"] { text-align: left; }
+.${TABLE_CLASS} .${NUMBER_CELL_CLASS} { white-space: nowrap; }
+.${TABLE_CLASS} + p { color: var(--muted); }
+`;
 
 /**
  * D108: a deck has no table slide layout yet, so a pipe table in a slide
@@ -39,7 +62,7 @@ export const dataTable = defineComponent({
     fields: {},
     body: ["| Harbour | Lamps lit | Keeper |", "| --- | --- | :---: |", "| North Pier | 14 | Ada |", "| South Mole | 1,250 | Grace |"].join("\n"),
   },
-  variants: ["plain"],
+  variants: ["open-rules", "white-card"],
   renderers: {
     html: {
       render: (content, markdown) => {
@@ -49,17 +72,16 @@ export const dataTable = defineComponent({
         return { ...table, properties: { ...table.properties, className: [TABLE_CLASS] } };
       },
       css: {
-        // D105: the alignment marker of a column (the align attribute) wins over the left-aligned header row.
-        // D106: a flow page breaks the table between rows; the header row repeats (a thead is a table header group).
-        plain: `
-.${TABLE_CLASS} tr { break-inside: avoid; }
-.${TABLE_CLASS} th, .${TABLE_CLASS} td { padding: var(--space-2) var(--space-3); }
-.${TABLE_CLASS} th:first-child, .${TABLE_CLASS} td:first-child { padding-left: 0; }
-.${TABLE_CLASS} th:last-child, .${TABLE_CLASS} td:last-child { padding-right: 0; }
-.${TABLE_CLASS} [align="right"] { text-align: right; }
-.${TABLE_CLASS} [align="center"] { text-align: center; }
-.${TABLE_CLASS} [align="left"] { text-align: left; }
+        // On the paper, no card; every body row has its rule, the last one too.
+        "open-rules": SHARED_CSS,
+        // In a white card with its inner space; the last body row has no rule.
+        "white-card": [
+          SHARED_CSS,
+          `
+.${TABLE_CLASS} { background: var(--card); border-radius: var(--radius-card); padding: var(--space-3) var(--space-5) var(--space-4); }
+.${TABLE_CLASS} tr:last-child td { border-bottom: 0; }
 `,
+        ],
       },
     },
   },
