@@ -218,10 +218,14 @@ export const FLOW_LAYOUT_ATTRIBUTE = "data-flow-layout";
 export const FLOW_LINE_ATTRIBUTE = "data-flow-line";
 
 /** The smallest type role size, as CSS: the smallest size node text may shrink to (D66, D129). */
-const SMALLEST_TYPE_SIZE = `min(${Object.entries(ROLES)
-  .filter(([, kind]) => kind === "type")
-  .map(([role]) => `var(--${role}-size)`)
-  .join(", ")})`;
+// Plain concatenation: lizard (scripts/crap.ts) loses its place at a template nested in a template.
+const SMALLEST_TYPE_SIZE =
+  "min(" +
+  Object.entries(ROLES)
+    .filter(([, kind]) => kind === "type")
+    .map(([role]) => "var(--" + role + "-size)")
+    .join(", ") +
+  ")";
 
 function textElement(text: FlowText, diagram: FlowDiagram): Element {
   if (text.kind === "node") {
