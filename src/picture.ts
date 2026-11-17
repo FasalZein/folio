@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { Element } from "hast";
 import type { Image, Nodes, Paragraph, Root } from "mdast";
 import type { SourceLocation } from "./components/check";
+import { builtTypeNames } from "./document-types";
 
 // D109, D111: a picture is a Markdown image on its own line in a document
 // body: ![description](path "Caption"). The path is relative to the source
@@ -27,8 +28,11 @@ const FORMATS = [
 
 type PictureMime = (typeof FORMATS)[number]["mime"];
 
+/** The built document types whose pages take pictures: every one but the deck, which takes them in a later ticket. Written for help text: "report, one-pager". */
+export const PICTURE_PAGE_TYPES = builtTypeNames().filter((name) => name !== "deck").join(", ");
+
 /** A deck rejects every image until slides take pictures (D111, a later ticket). */
-export const NOT_ON_SLIDES = { rejected: "a picture on a slide is not built yet; pictures build on report and one-pager pages. Remove it from the slide for now." } as const;
+export const NOT_ON_SLIDES = { rejected: `a picture on a slide is not built yet; pictures build on the pages of these document types: ${PICTURE_PAGE_TYPES}. Remove it from the slide for now.` } as const;
 /** A document title is a heading, which holds no picture. */
 export const NOT_IN_TITLE = { rejected: `a picture stands alone on its own line in the document body, not in the title: write it as ${PICTURE_FORM}` } as const;
 
@@ -54,14 +58,32 @@ function readPicture(image: Image, sourceDir: string): Picture | string {
   if (SCHEME.test(image.url)) return ADDRESS_REASON;
   const description = (image.alt ?? "").trim();
   if (description === "") return DESCRIPTION_REASON;
-  // The parser percent-encodes a path (a space becomes %20); the file name is the decoded path.
-  const path = resolve(sourceDir, decodeURIComponent(image.url));
+  const path = resolve(sourceDir, filePath(image.url));
   if (!existsSync(path) || !statSync(path).isFile()) return `no file at ${path}: the path is relative to the source file`;
-  const bytes = readFileSync(path);
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(path);
+  } catch (error) {
+    // The file exists but cannot be read (no permission, a lock).
+    return `the file at ${path} cannot be read: ${(error as Error).message}`;
+  }
   const mime = mimeOf(bytes);
   if (mime === undefined) return FORMAT_REASON;
   const caption = image.title?.trim();
   return { src: `data:${mime};base64,${bytes.toString("base64")}`, description, caption: caption === "" ? undefined : caption };
+}
+
+/**
+ * The file path an image address names. The parser leaves a written
+ * percent-escape (%20) in the address; a % that starts no escape (100%.png,
+ * %FF.png) is part of the file name as written.
+ */
+function filePath(url: string): string {
+  try {
+    return decodeURIComponent(url);
+  } catch {
+    return url;
+  }
 }
 
 /** The HTML of a picture: the figure the paragraph becomes, with the caption under the picture. */

@@ -117,7 +117,7 @@ describe("pictures on report pages", () => {
     BUILD_TIMEOUT_MS,
   );
 
-  test("a missing file, a GIF and an empty description each fail at their line with the reason, and no output is written", () => {
+  test("a missing file, a GIF, a path with a per cent sign and an empty description each fail at their line with the reason, and no output is written", () => {
     const source = join(workDir, "bad.md");
     const run = folio("build", source);
 
@@ -126,6 +126,7 @@ describe("pictures on report pages", () => {
     expect(reported).toEqual([
       expect.stringMatching(new RegExp(`^folio: ${source}:${lineOf("bad", "shutter.png")}: picture "shutter.png": no file at .*shutter\\.png`)),
       expect.stringMatching(new RegExp(`^folio: ${source}:${lineOf("bad", "beacon.gif")}: picture "beacon.gif": the file is not a PNG or JPEG file`)),
+      expect.stringMatching(new RegExp(`^folio: ${source}:${lineOf("bad", "100%.png")}: picture "100%.png": no file at .*/100%\\.png: `)),
       expect.stringMatching(new RegExp(`^folio: ${source}:${lineOf("bad", "![](")}: picture "harbour.png": the description is empty`)),
     ]);
     expect(existsSync(join(workDir, "bad"))).toBe(false);
@@ -149,6 +150,9 @@ describe("folio describe", () => {
   test("lists the picture form", () => {
     const run = folio("describe");
     expect(run.exitCode).toBe(0);
-    expect(run.stdout).toContain('picture: ![description](path "Caption")');
+    const line = run.stdout.split("\n").find((text) => text.startsWith('picture: ![description](path "Caption")'));
+    // Every built page type takes pictures; the deck does not yet.
+    expect(line).toContain("report, one-pager;");
+    expect(line).toContain("Not on slides yet");
   });
 });
