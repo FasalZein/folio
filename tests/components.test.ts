@@ -6,6 +6,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
+import { decodePng } from "./reference-image";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "components");
@@ -60,7 +61,57 @@ async function textX(pdf: Pdf): Promise<(start: string) => number> {
   };
 }
 
+const gulfRoles: Record<string, string> = JSON.parse(readFileSync(join(import.meta.dir, "..", "styles", "gulf", "style.json"), "utf8")).roles;
+const COLOUR_TOLERANCE = 2;
+// A bar shorter than this many image rows is a dot, not an accent bar.
+const MIN_BAR_ROWS = 10;
+// The 2 px accent line is at least this many pixels wide in a page image; the
+// edge pixels of text glyphs that happen to match the colour stand alone.
+const MIN_LINE_PIXELS = 2;
+
+/** The columns of each image row that show this colour in a run of line width: row -> "first-last". */
+function lineColumns(png: string, hex: string): Map<number, string> {
+  const image = decodePng(png);
+  const colour = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const matches = (x: number, y: number) => colour.every((v, c) => Math.abs(image.rgba[(y * image.width + x) * 4 + c]! - v) <= COLOUR_TOLERANCE);
+  const rows = new Map<number, string>();
+  for (let y = 0; y < image.height; y++) {
+    const runs: string[] = [];
+    let start = -1;
+    for (let x = 0; x <= image.width; x++) {
+      const on = x < image.width && matches(x, y);
+      if (on && start < 0) start = x;
+      if (on || start < 0) continue;
+      if (x - start >= MIN_LINE_PIXELS) runs.push(`${start}-${x - 1}`);
+      start = -1;
+    }
+    if (runs.length > 0) rows.set(y, runs.join(" "));
+  }
+  return rows;
+}
+
 describe("callout named block", () => {
+  // #124: the accent was a left border on the rounded card, so it bent with
+  // the corners. Each accent colour must now print as one straight bar: every
+  // image row that shows it shows it in the same columns.
+  for (const [name, png] of [["callout", "callout-page-1.png"], ["callout-one-pager", "callout-one-pager-page-1.png"]] as const) {
+    test(
+      `the note and warning accents print as straight bars (${name})`,
+      () => {
+        const source = fixtureSource(name);
+        const run = folio("build", source);
+        expect(run.stderr).toBe("");
+        expect(run.exitCode).toBe(0);
+        for (const role of ["status-neutral", "status-caution"]) {
+          const rows = lineColumns(join(workDir, name, png), gulfRoles[role]!);
+          expect(rows.size).toBeGreaterThanOrEqual(MIN_BAR_ROWS);
+          expect(new Set(rows.values()).size).toBe(1);
+        }
+      },
+      BUILD_TIMEOUT_MS,
+    );
+  }
+
   test(
     "a valid callout builds and its Markdown text (emphasis, a list) is in the PDF",
     async () => {
