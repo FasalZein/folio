@@ -6,7 +6,7 @@ A press document is a Markdown file for the retired press command: front matter 
 
 ### A. List the press forms
 
-Run `rg -n '^[a-z_]+:|<[a-z/]|^ *\||^\x60{3}' <press file>` and list each press form it shows, with its line: each front matter key, each top-level HTML block by its class, each `<style>` block, each Markdown table, each fenced block.
+Run `rg -n '^[a-z_]+:|<[a-z/]|^ *\||^\x60{3}|!\[' <press file>` and list each press form it shows, with its line: each front matter key, each top-level HTML block by its class, each `<style>` block, each Markdown table, each fenced block, each Markdown image.
 
 Done when every line that the command prints belongs to one form on the list.
 
