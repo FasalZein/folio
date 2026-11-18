@@ -8,12 +8,12 @@ import { addKit, listKits } from "./kit";
 import { buildSample } from "./sample";
 
 const USAGE =
-  "usage: folio build <source.md> [--style <name or path>]\n       folio describe [<component>]\n       folio sample <style name or path>\n       folio doctor\n       folio kit add <name> <kit folder>\n       folio kit list";
+  "usage: folio build <source.md> [--style <name or path>]\n       folio describe [<component>]\n       folio sample [<style name or path>] [--kit <kit name or path>]\n       folio doctor\n       folio kit add <name> <kit folder>\n       folio kit list";
 
 type Command =
   | { name: "describe"; component: string | undefined }
   | { name: "build"; source: string; style: string | undefined }
-  | { name: "sample"; style: string }
+  | { name: "sample"; style: string | undefined; kit: string | undefined }
   | { name: "doctor" }
   | { name: "kit add"; kit: string; path: string }
   | { name: "kit list" };
@@ -22,31 +22,36 @@ type Command =
  * The words and the --style value, or undefined when the arguments break the
  * USAGE syntax: an unknown option or an option with no value.
  */
-function readArguments(argv: string[]): { words: string[]; style: string | undefined } | undefined {
+function readArguments(argv: string[]): { words: string[]; style: string | undefined; kit: string | undefined } | undefined {
   let parsed;
   try {
     // The style comes from front matter (D18); --style overrides it.
-    parsed = parseArgs({ args: argv, allowPositionals: true, options: { style: { type: "string" } } });
+    parsed = parseArgs({ args: argv, allowPositionals: true, options: { style: { type: "string" }, kit: { type: "string" } } });
   } catch {
     return undefined;
   }
-  return { words: parsed.positionals, style: parsed.values.style };
+  return { words: parsed.positionals, style: parsed.values.style, kit: parsed.values.kit };
 }
 
 /** The command that the arguments ask for, or undefined when they do not match USAGE. */
 function parseCommand(argv: string[]): Command | undefined {
   const read = readArguments(argv);
   if (read === undefined) return undefined;
-  const { words: [command, ...rest], style } = read;
-  return command !== undefined && Object.hasOwn(COMMANDS, command) ? COMMANDS[command]!(rest, style) : undefined;
+  const { words: [command, ...rest], style, kit } = read;
+  // D120: only folio sample takes --kit.
+  if (command === "sample") return sampleCommand(rest, style, kit);
+  return command !== undefined && kit === undefined && Object.hasOwn(COMMANDS, command) ? COMMANDS[command]!(rest, style) : undefined;
+}
+
+/** D33, D120: a style as the one word after sample, a --kit, or both; --style is not taken. */
+function sampleCommand([name, ...more]: string[], style: string | undefined, kit: string | undefined): Command | undefined {
+  return (name === undefined && kit === undefined) || more.length > 0 || style !== undefined ? undefined : { name: "sample", style: name, kit };
 }
 
 /** Each command's reading of the words after it and --style, or undefined when they do not match USAGE. */
 const COMMANDS: Record<string, (words: string[], style: string | undefined) => Command | undefined> = {
   describe: ([component, ...more], style) => (style === undefined && more.length === 0 ? { name: "describe", component } : undefined),
   build: ([source, ...more], style) => (source === undefined || more.length > 0 ? undefined : { name: "build", source, style }),
-  // D33: the style is the one word after sample; --style is not taken.
-  sample: ([name, ...more], style) => (name === undefined || more.length > 0 || style !== undefined ? undefined : { name: "sample", style: name }),
   doctor: (words, style) => (words.length === 0 && style === undefined ? { name: "doctor" } : undefined),
   // D117: the kit register.
   kit: ([action, ...more], style) => (style !== undefined ? undefined : kitCommand(action, more)),
@@ -61,7 +66,7 @@ function kitCommand(action: string | undefined, words: string[]): Command | unde
 /** Runs a command and returns what it prints on success. */
 async function run(command: Exclude<Command, { name: "doctor" }>): Promise<string> {
   if (command.name === "build") return build(command.source, command.style);
-  if (command.name === "sample") return buildSample(command.style);
+  if (command.name === "sample") return buildSample(command.style, command.kit);
   if (command.name === "kit add") return addKit(command.kit, command.path);
   if (command.name === "kit list") return listKits();
   return command.component === undefined ? describeAll() : describeComponent(command.component);
