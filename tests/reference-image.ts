@@ -22,9 +22,9 @@
 //
 // Then look at the new images before you commit them.
 import { expect } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
@@ -97,7 +97,7 @@ export function decodePng(path: string): Image {
 }
 
 /** Encodes 8-bit RGBA pixels as a PNG with no row filter (the PNG specification, section 5). */
-function encodePng(width: number, height: number, rgba: Buffer): Buffer {
+export function encodePng(width: number, height: number, rgba: Buffer): Buffer {
   const chunk = (type: string, body: Buffer) => {
     const head = Buffer.alloc(8);
     head.writeUInt32BE(body.length, 0);
@@ -206,12 +206,15 @@ function updateReference(pages: string[], reference: string): void {
  * Builds a fixture and expects every page image to equal its stored reference
  * image. With FOLIO_UPDATE_REFERENCE=1 it writes the stored images instead.
  */
-export function expectReferenceImages(fixture: string, reference: string, options: { style?: string } = {}): void {
+export function expectReferenceImages(fixture: string, reference: string, options: { style?: string; beside?: readonly string[] } = {}): void {
   const dir = mkdtempSync(join(tmpdir(), "folio-reference-build-"));
   try {
-    const source = join(dir, `${basename(fixture)}.md`);
+    // The source keeps its fixture folder, and each fixture folder in beside is copied next to it, so a relative path in its front matter (such as a kit) resolves.
+    const source = join(dir, dirname(fixture), `${basename(fixture)}.md`);
+    mkdirSync(dirname(source), { recursive: true });
+    for (const folder of options.beside ?? []) cpSync(join(fixtures, folder), join(dir, folder), { recursive: true });
     copyFileSync(join(fixtures, `${fixture}.md`), source);
-    const pages = buildSource(source, options);
+    const pages = buildSource(source, { style: options.style });
     if (UPDATE) updateReference(pages, reference);
     else expect(compareWithReference(fixture, pages, reference)).toEqual([]);
   } finally {

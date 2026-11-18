@@ -8,7 +8,7 @@ import { rejectCovers } from "./components/cover";
 import { rejectTables, TABLE_REGION, TABLE_SLIDE_LAYOUT } from "./components/data-table";
 import { contents } from "./components/contents";
 import { findRawHtml } from "./raw-html";
-import { NOT_ON_SLIDES } from "./picture";
+import { checkSlidePictures, NOT_IN_NOTES } from "./picture";
 import { findAddressProblems } from "./source-addresses";
 import { speakerNotesText } from "./speaker-notes";
 import { isSlideLayoutName, regionsOf, SLIDE_LAYOUT_NAMES, type RegionName, type SlideLayoutName } from "./slide-layouts";
@@ -88,10 +88,11 @@ const lineOf = (node: RootContent) => node.position?.start.line ?? 1;
 /**
  * Parses a deck source body into slides, checks the slide structure and every
  * component in a region (D17), and rejects raw HTML (D15), images and link
- * addresses that are not allowed (src/source-addresses.ts). Throws one
- * SourceCheckError with every problem, each on its source line.
+ * addresses that are not allowed (src/source-addresses.ts), and checks each
+ * picture in a region (src/picture.ts; sourceDir is the source file's folder,
+ * D110). Throws one SourceCheckError with every problem, each on its source line.
  */
-export function parseDeck(markdown: string, file: string, data: DataFile | undefined): Deck {
+export function parseDeck(markdown: string, file: string, sourceDir: string, data: DataFile | undefined): Deck {
   // D87: PowerPoint breaks a line at a soft hyphen (U+00AD) and draws a hyphen
   // there, where Chrome may not; so a deck drops every soft hyphen, and neither
   // the slides nor the PowerPoint file break there. Line numbers stay the same.
@@ -100,13 +101,13 @@ export function parseDeck(markdown: string, file: string, data: DataFile | undef
   if (data !== undefined) data = { ref: data.ref, values: withoutSoftHyphens(data.values, data.ref, []) as DataFile["values"] };
   const tree = parseMarkdown(markdown);
   const rawHtml = findRawHtml(tree, file);
-  // Images and link addresses anywhere in the deck, slide regions included.
-  const structure: ReferenceProblem[] = findAddressProblems(tree, file, NOT_ON_SLIDES);
+  // Link addresses anywhere in the deck, slide regions included; checkRegionBody checks the pictures.
+  const structure: ReferenceProblem[] = findAddressProblems(tree, file, { checkedBy: "pictures" });
   const components: ReturnType<typeof checkComponents> = { problems: [], references: [] };
   const drafts: Draft[] = [];
   const report = (line: number, reason: string) => structure.push({ file, line, reason });
   const reportOnSlide = (slide: Draft, line: number, reason: string) => report(line, `slide ${slide.number}: ${reason}`);
-  const read: DeckRead = { markdown, file, data, structure, components, drafts, report, reportOnSlide };
+  const read: DeckRead = { markdown, file, sourceDir, data, structure, components, drafts, report, reportOnSlide };
 
   tree.children.forEach((node, i) => {
     // #81: a block that a colon line ended inside its last code block leaves
@@ -153,6 +154,7 @@ const writtenKey = (path: readonly string[]) => `"${path.join(".").replaceAll(SO
 type DeckRead = {
   markdown: string;
   file: string;
+  sourceDir: string;
   data: DataFile | undefined;
   structure: ReferenceProblem[];
   components: ReturnType<typeof checkComponents>;
@@ -192,7 +194,7 @@ function readNotes(node: ContainerDirective, slide: Draft, read: DeckRead): void
   // A notes block that ended in the wrong place has that one reason; its text is not read.
   else if (!reportBlockEnd(node, `the :::${NOTES} block`, slide, read)) {
     // D108: speaker notes read no table (its cells would be dropped), so a table there fails as in a region.
-    read.structure.push(...rejectTables(node, read.file));
+    read.structure.push(...rejectTables(node, read.file), ...findAddressProblems({ type: "root", children: node.children }, read.file, NOT_IN_NOTES));
     slide.notes = speakerNotesText(node.children, markdown, read.file, read.data, read.components.references);
   }
 }
@@ -233,6 +235,8 @@ function checkRegionBody(node: ContainerDirective, name: RegionName<SlideLayoutN
   const { markdown, file, data, structure, components } = read;
   // D63: notes print at the end of a flow document; a slide region takes none.
   structure.push(...rejectNotes(node, markdown, file, "deck"));
+  // D110: before the component check, as in parseSource.
+  structure.push(...checkSlidePictures(node.children, file, read.sourceDir));
   // D19: slides are not derived from a document, so a deck has no sections to list.
   structure.push(...rejectContents(node, file));
   // D108: a pipe table stands only in the table region of the table slide layout, as its direct block.

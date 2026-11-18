@@ -397,6 +397,10 @@ export function createPptxTsWriter(): DeckWriter {
       shapes.before.forEach(addShape);
       for (const [name, paragraphRuns] of runs) slide.addText(paragraphRuns, { placeholder: name, ...cardShapeOptions(cards.get(`${layout}/${name}`)) });
       shapes.after.forEach(addShape);
+      for (const picture of shapes.pictures ?? []) {
+        // D111: the box already has the picture's proportions, so the picture fills it uncropped.
+        slide.addImage({ data: picture.src, ...picture.box, altText: picture.description, objectName: picture.name, shape: "roundRect", rectRadius: picture.radius });
+      }
       for (const group of shapes.groups ?? []) {
         const { children, options } = groupOf(group);
         slide.addGroup(children, options);
