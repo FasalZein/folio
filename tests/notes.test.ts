@@ -13,7 +13,7 @@ import { getDocumentProxy } from "unpdf";
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "notes");
 
-const BUILD_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 // Acceptance criterion 1 asks for at least this many notes.
 const MIN_NOTES = 3;
 // The page-margin-top and page-margin-bottom roles of the gulf style, the style

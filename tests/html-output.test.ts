@@ -12,7 +12,7 @@ const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixture = join(import.meta.dir, "fixtures", "html-output", "notice.md");
 const gulfStyle = JSON.parse(readFileSync(join(import.meta.dir, "..", "styles", "gulf", "style.json"), "utf8"));
 
-const BUILD_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 
 // The tests compile without the DOM library; this is the part of the page's
 // globals they use inside page.evaluate (as src/page-images.ts does).

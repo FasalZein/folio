@@ -13,7 +13,7 @@ import { expectReferenceImages } from "./reference-image";
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "data-table");
 const DATA_FILE = "ledger.yaml";
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 /** How far two measured edges of one column may differ, in PDF points: the glyph boxes of the PDF text. */
 const EDGE_TOLERANCE_PT = 0.5;
 

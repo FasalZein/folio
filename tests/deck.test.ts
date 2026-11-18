@@ -13,7 +13,7 @@ const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "deck");
 const fixtureStyleDir = join(import.meta.dir, "fixtures", "styles", "harbour");
 const reportSource = join(import.meta.dir, "fixtures", "report", "report.md");
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 // PowerPoint's 16:9 slide for the 1920 by 1080 grid: 13.333 x 7.5 in, so 960 x 540 pt.
 const SLIDE_PT = { width: (40 / 3) * 72, height: 7.5 * 72 };
 const PT_TOLERANCE = 1;

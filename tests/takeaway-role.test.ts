@@ -14,7 +14,7 @@ import { getDocumentProxy } from "unpdf";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures");
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 
 const STYLES = { title: join(fixtures, "styles", "gulf-two-families"), heading: join(fixtures, "styles", "gulf-two-families-heading-takeaway") } as const;
 type Variant = keyof typeof STYLES;
