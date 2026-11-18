@@ -8,7 +8,7 @@ A **brand kit** is one company's colours, fonts, logos and voice. It sits on top
 
 The owner gives one or more sources: the brand's website address, its documents or decks, or its brand guide or token file. From each source, list each candidate with the source that gave it:
 
-- **Colours**, as hex values, each with its use: page ground, text, the one strong accent, the dark band or cover ground and the text on it.
+- **Colours**, as hex values, each with its use: page ground, text, secondary text, rules, card ground, the one strong accent, a light tint of the accent (tiles, bars, diagram nodes), a paler tint (chips), the dark band or cover ground, the text on it and a muted text on it.
 - **Fonts**: the family and the weights in use. A website's CSS names the families; a PDF names its fonts in its file properties.
 - **Logos**: a version for light grounds (dark mark) and a version for dark grounds (light mark).
 - **Voice**: copy rules and banned items (a word, a mark such as the em dash).
@@ -43,7 +43,11 @@ folio-kit/
 {
   "name": "Tidewell",
   "style": "gulf",
-  "colours": { "paper": "#f6f5f1", "ink": "#1b2430", "accent": "#7a3b12", "panel": "#22303f" },
+  "colours": {
+    "paper": "#f6f5f1", "ink": "#1b2430", "muted": "#5a6470", "line": "#d9d6cf", "card": "#ffffff",
+    "tile": "#f0d2bd", "accent": "#7a3b12", "accent-tint": "#efe3da",
+    "panel": "#22303f", "panel-ink": "#ffffff", "panel-muted": "#c9b8a8"
+  },
   "type": {
     "display": { "family": "Brand Sans", "weight": 400 },
     "body": { "family": "Brand Sans", "weight": 400 }
@@ -53,9 +57,9 @@ folio-kit/
 }
 ```
 
-- `"style"`: the default style, a shipped style name or a style folder inside the kit.
-- `"colours"`: colour role names of the style (its `style.json` lists them) to hex values. Map the uses of step 1: page ground to `"paper"`, text to `"ink"`, the accent to `"accent"`, the cover ground to `"panel"` and its text to `"panel-ink"`. A role left out keeps the style's value.
-- `"type"`: type role names to a family, a weight or both. Size, line height and tracking stay with the style.
+- `"style"`: the default style: a shipped style name, or a path that starts with `./` to a style folder inside the kit (`"./style"`). A bare folder name reads as a shipped style name and fails.
+- `"colours"`: colour role names of the style (its `style.json` lists them) to hex values. Set every role that carries the brand, from the uses of step 1: page ground `"paper"`, text `"ink"`, secondary text `"muted"`, rules `"line"`, card ground `"card"`, accent tint `"tile"`, cover ground `"panel"`, text on it `"panel-ink"`, muted text on it `"panel-muted"`, accent `"accent"`, paler tint `"accent-tint"`. A role left out keeps the style's colour and shows the style's palette. The status and evidence roles carry meaning, not brand: they may keep the style's values.
+- `"type"`: type role names to a family, a weight or both. Size, line height and tracking stay with the style. A deck takes only two families, the title role's and the body role's: every type role, label and number included, uses one of those two.
 - `"fonts"`: one entry per file, as in a style's `style.json`.
 - `"logos"`: a `"light"` and a `"dark"` file, each PNG or SVG. An SVG logo needs a width and a height in px, or a viewBox. The light logo goes on the panel colour (the page cover); the dark logo goes on light grounds (the page header, the slide cover).
 
@@ -76,7 +80,9 @@ Run `folio sample --kit <name>`; put a style name before `--kit` to try the kit 
 - **contrast**: the line names the two roles, their colours, which one comes from the kit, and the ratio under its threshold. Change the kit colour until the pair passes (4.5:1 for small text), or set the paired role in the kit too.
 - **overflow** or **diagram fit**: a text runs past its box, most often because the kit font is wider than the style's font. Keep the wide family on the display and title roles only and give the other roles a narrower family, or leave the type roles out.
 
-Done when `folio sample --kit <name>` exits 0.
+Then read both `contact-pages.png` and `contact-slides.png` in the sample folder. A colour of the style's own palette (for Gulf: mint tiles and bars, teal text on the cover) means a brand role is still unset: set it in `kit.json` and build the sample again.
+
+Done when `folio sample --kit <name>` exits 0 and neither contact image shows a colour of the style's palette.
 
 ### 6. Owner approval
 
