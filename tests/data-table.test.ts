@@ -6,7 +6,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getDocumentProxy } from "unpdf";
+import { strFromU8, unzipSync } from "fflate";
+import { chromium } from "playwright";
+import { extractText, getDocumentProxy } from "unpdf";
 import { parse } from "yaml";
 import { expectReferenceImages } from "./reference-image";
 
@@ -256,13 +258,13 @@ describe("a pipe table on a page", () => {
 });
 
 test(
-  "a pipe table in a deck fails at its source line with its own reason (D108)",
+  "a pipe table in a region of another slide layout fails at its source line, and the reason names the table slide layout (D108)",
   () => {
     const source = fixtureSource("deck");
     const run = folio("build", source);
     expect(run.exitCode).toBe(1);
     expect(run.stderr).toBe(
-      `folio: ${source}:${lineOf("deck", "| Pier |")}: component "data-table": a pipe table on a slide needs the table slide layout, which folio does not have yet; put the table in a report, summary, technical spec, one-pager or case study\n`,
+      `folio: ${source}:${lineOf("deck", "| Pier |")}: component "data-table": a pipe table on a slide goes in the table region of the table slide layout: start its slide with ::slide{layout="data-table"} and put the table in its :::table block\n`,
     );
   },
   BUILD_TIMEOUT_MS,
@@ -276,11 +278,133 @@ test(
     expect(run.exitCode).toBe(1);
     // The table's own reason; its cells are not read, so its missing data key adds no line.
     expect(run.stderr).toBe(
-      `folio: ${source}:${lineOf("deck-notes", "| Pier |")}: component "data-table": a pipe table on a slide needs the table slide layout, which folio does not have yet; put the table in a report, summary, technical spec, one-pager or case study\n`,
+      `folio: ${source}:${lineOf("deck-notes", "| Pier |")}: component "data-table": a pipe table on a slide goes in the table region of the table slide layout: start its slide with ::slide{layout="data-table"} and put the table in its :::table block\n`,
     );
   },
   BUILD_TIMEOUT_MS,
 );
+
+// D108: the table slide layout "data-table" (styles/gulf/DESIGN.md "Slide layouts for tables and pictures"): a title region and a table region.
+describe("the table slide layout", () => {
+  /** The design note's boxes, in stage pixels (D13): x, y, width, height. */
+  const DESIGN_BOXES = { title: { x: 84, y: 66, width: 1752, height: 250 }, table: { x: 84, y: 340, width: 1752, height: 680 } };
+  /** The slide grid (D13) and the 16:9 page of a deck in PDF points: 13.333 by 7.5 inches. */
+  const STAGE_WIDTH = 1920;
+  const PAGE_PT = { width: (40 / 3) * 72, height: 7.5 * 72 };
+  /** A block the PowerPoint file cannot write natively yet is written as plain text with this notice (#100 makes the table native). */
+  const PLAIN_TEXT_NOTICE = /^folio: .+:\d+: slide \d+: region "[a-z-]+": the PowerPoint file holds this [a-z-]+ as plain text$/;
+  const CELLS = [
+    ["Clinic", "Walk-ins, 2026", "Wait 2025, min", "Wait 2026, min", "Change, min"],
+    ["North Bay", "6,412", "43", "22", "-21"],
+    ["Harbour", "4,980", "31", "22", "-9"],
+    ["Old Town", "3,875", "27", "20", "-7"],
+    ["Riverside", "3,190", "25", "19", "-6"],
+    ["Hillcrest", "2,764", "24", "19", "-5"],
+    ["East Quay", "2,108", "20", "17", "-3"],
+  ];
+
+  // tsconfig has no DOM types: the globals used inside page.evaluate, as tests/tile-grid-pptx.test.ts does.
+  type Rect = { left: number; top: number; width: number; height: number };
+  type BrowserElement = { getBoundingClientRect(): Rect; querySelectorAll(selector: string): ArrayLike<BrowserElement>; dataset: { region?: string } };
+
+  /** The box of each region of the first slide of the built HTML, in stage pixels, as Chrome lays it out. */
+  async function regionBoxes(html: string): Promise<Record<string, { x: number; y: number; width: number; height: number }>> {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.goto(`file://${html}`);
+      return await page.$eval(
+        "section.slide",
+        (slide, stageWidth) => {
+          const s = slide as unknown as BrowserElement;
+          const frame = s.getBoundingClientRect();
+          const scale = stageWidth / frame.width;
+          return Object.fromEntries(
+            Array.from(s.querySelectorAll("[data-region]")).map((el) => {
+              const r = el.getBoundingClientRect();
+              return [el.dataset.region ?? "", { x: (r.left - frame.left) * scale, y: (r.top - frame.top) * scale, width: r.width * scale, height: r.height * scale }];
+            }),
+          );
+        },
+        STAGE_WIDTH,
+      );
+    } finally {
+      await browser.close();
+    }
+  }
+
+  test(
+    "a deck slide in the table slide layout builds a 16:9 PDF with every cell in reading order, its regions on the design note's boxes, and the table as plain text in the PowerPoint file",
+    async () => {
+      const source = fixtureSource("deck-table-slide");
+      const run = folio("build", source);
+      const notices = run.stderr.split("\n").filter((line) => line !== "");
+      for (const line of notices) expect(line).toMatch(PLAIN_TEXT_NOTICE);
+      expect(notices).toContain(`folio: ${source}:${lineOf("deck-table-slide", "| Clinic |")}: slide 1: region "table": the PowerPoint file holds this data-table as plain text`);
+      expect(run.exitCode).toBe(0);
+      const out = join(workDir, "deck-table-slide", "deck-table-slide");
+      const pdf = await getDocumentProxy(new Uint8Array(readFileSync(join(out, "deck-table-slide.pdf"))));
+      expect(pdf.numPages).toBe(1);
+      const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = (await pdf.getPage(1)).view;
+      expect(Math.abs(x1 - x0 - PAGE_PT.width)).toBeLessThan(1);
+      expect(Math.abs(y1 - y0 - PAGE_PT.height)).toBeLessThan(1);
+      const text = (await extractText(pdf, { mergePages: true })).text.replace(/\s+/g, " ");
+      // Reading order: the label, the title, then the cells row by row, then the source line.
+      const words = ["Waiting times", "Every clinic cut its walk-in wait by 3 to 21 minutes", ...CELLS.flat(), "Source: front-desk log, January to October 2026."];
+      let from = 0;
+      for (const word of words) {
+        const at = text.indexOf(word, from);
+        expect(at, word).toBeGreaterThanOrEqual(0);
+        from = at + word.length;
+      }
+      const boxes = await regionBoxes(join(out, "deck-table-slide.html"));
+      expect(Object.keys(boxes).sort()).toEqual(Object.keys(DESIGN_BOXES).sort());
+      for (const [name, box] of Object.entries(DESIGN_BOXES)) {
+        const found = boxes[name]!;
+        for (const edge of ["x", "y", "width", "height"] as const) expect(Math.abs(found[edge] - box[edge]), `${name} ${edge}`).toBeLessThanOrEqual(1);
+      }
+      // Until #100, the PowerPoint file holds the table as plain text: one paragraph per row, the cells in order.
+      const slide = strFromU8(unzipSync(new Uint8Array(readFileSync(join(out, "deck-table-slide.pptx"))))["ppt/slides/slide1.xml"]!);
+      const paragraphs = [...slide.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)].map(([, p]) => [...p!.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(([, t]) => t).join(""));
+      for (const row of CELLS) expect(paragraphs).toContain(row.join(" "));
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a table too tall for the table region fails the overflow check, naming the slide and the region (D106); nothing is written",
+    () => {
+      const source = fixtureSource("deck-table-too-tall");
+      const run = folio("build", source);
+      expect(run.exitCode).toBe(1);
+      // The region clips the table; a table taller than the slide below its region passes the slide's edge first, and the check names the cell that does.
+      const where = `component "data-table" at line ${lineOf("deck-table-too-tall", "| Clinic |")}, region "table" at line ${lineOf("deck-table-too-tall", ":::table")}`;
+      expect(run.stderr).toMatch(new RegExp(`^folio: build check "overflow" failed: slide 1 at line ${lineOf("deck-table-too-tall", "::slide")}: table cell at line \\d+ \\(inside ${escape(where)}\\) (is clipped|passes the bottom edge of the slide) by \\d+\\.\\d mm$`, "m"));
+      expect(existsSync(join(workDir, "deck-table-too-tall", "deck-table-too-tall"))).toBe(false);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test("a table region holds one pipe table: a second table, and a region with none, each fail on their line", () => {
+    const source = fixtureSource("deck-two-tables");
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    const lines = readFileSync(join(fixtures, "deck-two-tables.md"), "utf8").split("\n");
+    const second = lines.lastIndexOf("| Pier | Keeper |") + 1;
+    const empty = lines.lastIndexOf(":::table") + 1;
+    expect(run.stderr).toBe(
+      [
+        `folio: ${source}:${second}: slide 1: region "table" holds a second table: a table slide holds one; put the next table on its own table slide`,
+        `folio: ${source}:${empty}: slide 2: region "table" holds no table: write one pipe table in it`,
+        "",
+      ].join("\n"),
+    );
+    expect(existsSync(join(workDir, "deck-two-tables", "deck-two-tables"))).toBe(false);
+  });
+
+  // T5: the look of the approved table slide (styles/gulf/DESIGN.md, D73).
+  test("the table slide in Gulf equals its stored reference image", () => expectReferenceImages("data-table/deck-table-slide", "data-table-slide-gulf"), BUILD_TIMEOUT_MS);
+});
 
 // #98, styles/gulf/DESIGN.md "Data table": the Gulf look, open rules (D14, D26). T5: reference images.
 describe("the data table look", () => {

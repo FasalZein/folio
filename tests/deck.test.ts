@@ -19,7 +19,7 @@ const SLIDE_PT = { width: (40 / 3) * 72, height: 7.5 * 72 };
 const PT_TOLERANCE = 1;
 // Page images are drawn at 150 dots per inch.
 const SLIDE_PX = { width: Math.round((40 / 3) * 150), height: Math.round(7.5 * 150) };
-const LAYOUTS = "layouts: cover, statement, tile-grid, chart, timeline";
+const LAYOUTS = "layouts: cover, statement, tile-grid, chart, timeline, data-table";
 
 /**
  * A deck build prints a notice for each region block that its PowerPoint file
