@@ -1,6 +1,7 @@
 import type { Element, Root } from "hast";
 import { COVER_CLASS } from "./components/cover";
 import type { Logo } from "./kit";
+import type { GridBox } from "./slide-layouts";
 import type { Style } from "./style";
 
 // #109, D119 (styles/gulf/DESIGN.md "Logo places"): a kit's logos on pages.
@@ -15,6 +16,22 @@ const COVER_LOGO_HEIGHT_PX = 40;
 const HEADER_LOGO_HEIGHT_PX = 16;
 const MEDIA_TYPES = { png: "image/png", svg: "image/svg+xml" } as const;
 
+// #110, D119: the dark logo on the slide cover (the cover slide is on paper),
+// in stage px (D13): 96 high, right edge at x 1760 (the title region's right
+// edge), top at y 110. It takes no region, so the cover regions do not change.
+const SLIDE_COVER_LOGO = { height: 96, right: 1760, top: 110 } as const;
+
+/** The slide cover logo's box on the stage: the fixed height, the width by the logo's proportions. */
+export function slideCoverLogoBox(logo: Logo): GridBox {
+  const width = (SLIDE_COVER_LOGO.height * logo.width) / logo.height;
+  return { x: SLIDE_COVER_LOGO.right - width, y: SLIDE_COVER_LOGO.top, width, height: SLIDE_COVER_LOGO.height };
+}
+
+/** A logo file as a data: URL, unsized: for an image element or a native picture that sets its own box. */
+export function logoDataUrl(logo: Logo): string {
+  return `data:${MEDIA_TYPES[logo.format]};base64,${logo.data.toString("base64")}`;
+}
+
 /**
  * Chrome draws an image in a page margin box, or as generated content, at its
  * own size. So the logo is wrapped in an SVG of the target height, its width
@@ -26,7 +43,7 @@ function sizedLogo(logo: Logo, heightPx: number): string {
 
 function sizedLogoUrl(logo: Logo, heightPx: number): string {
   const widthPx = (heightPx * logo.width) / logo.height;
-  const href = `data:${MEDIA_TYPES[logo.format]};base64,${logo.data.toString("base64")}`;
+  const href = logoDataUrl(logo);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${widthPx}" height="${heightPx}" viewBox="0 0 ${logo.width} ${logo.height}"><image width="${logo.width}" height="${logo.height}" href="${href}"/></svg>`;
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 }

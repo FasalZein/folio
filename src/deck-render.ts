@@ -6,6 +6,7 @@ import { BASE_CSS, componentCss, fontFaces, roleVariables, treeToHtml, typeRole 
 import { CHART_COLUMNS, regionsOf, STAGE, type GridBox, type Region } from "./slide-layouts";
 import { ROLE_NAMES, SPACE_ROLE_NAMES, type SpaceRoleName, type TypeRoleName } from "./roles";
 import { bodySizePt, lengthPt, type Style } from "./style";
+import { logoDataUrl, slideCoverLogoBox } from "./logos";
 import { containedBox, pictureOf } from "./picture";
 
 // The HTML renderer of a deck (D13): each slide is one page of the document
@@ -85,8 +86,19 @@ async function slideElement(slide: Slide, style: Style, slideHeightMm: number, h
     type: "element",
     tagName: "section",
     properties: { className: ["slide", `slide-${slide.layout}`], dataSlide: slide.number, dataSourceLine: slide.line },
-    children: regions,
+    children: slide.layout === "cover" ? [...regions, ...coverLogo(style, slideHeightMm)] : regions,
   };
+}
+
+/**
+ * #110, D119: a kit's dark logo on the slide cover, at the top right of the
+ * stage, with the kit name as its alternative text (D58). It is not a region.
+ */
+function coverLogo(style: Style, slideHeightMm: number): Element[] {
+  const kit = style.kit;
+  if (kit === undefined) return [];
+  const logo = kit.logos.dark;
+  return [{ type: "element", tagName: "img", properties: { className: ["slide-logo"], src: logoDataUrl(logo), alt: kit.name, style: boxStyle(slideCoverLogoBox(logo), slideHeightMm) }, children: [] }];
 }
 
 const REGION_ROLES: readonly TypeRoleName[] = ["display", "title", "heading", "body", "label", "number"];
@@ -168,6 +180,7 @@ html { font-size: calc(var(--body-size) / var(--slide-type-scale)); }
 .slide { position: relative; box-sizing: border-box; overflow: visible; background: var(--paper); }
 .slide + .slide { break-before: page; }
 .region { position: absolute; overflow: hidden; }
+.slide-logo { position: absolute; display: block; }
 .region > :last-child { margin-bottom: 0; }
 .region > figure { margin: 0; }
 .region > figure > img { position: absolute; }

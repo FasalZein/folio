@@ -1,5 +1,5 @@
 import type { Deck, FilledRegion, Slide } from "./deck";
-import type { DeckTheme, DeckWriter, EmbeddedFont, LayoutSpec, TextPlaceholder } from "./deck-writer";
+import type { DeckTheme, DeckWriter, EmbeddedFont, LayoutSpec, SlideShapes, TextPlaceholder } from "./deck-writer";
 import { embeddingForbidden } from "./font-file";
 import { createPptxTsWriter } from "./pptx-ts-writer";
 import { checkMeasurable, predictLines, type TextBox, type TextBoxLines } from "./text-fit";
@@ -11,6 +11,7 @@ import { BOLD_FROM_WEIGHT, GRID_PER_INCH, inches, POINTS_PER_INCH, PowerPointErr
 import { chartLayout, chartSlide, chartTextMeasure } from "./deck-pptx-chart";
 import { tileGridSlide } from "./deck-pptx-tiles";
 import { regionSlide } from "./deck-pptx-diagrams";
+import { logoDataUrl, slideCoverLogoBox } from "./logos";
 
 export { PowerPointError, themeFromStyle } from "./deck-pptx-type";
 
@@ -158,6 +159,15 @@ function textBoxes(deck: Deck, layouts: ReadonlyMap<string, { placeholders: read
   );
 }
 
+/** #110, D119: a kit's dark logo on the slide cover, a native picture with the kit name as its alternative text (D58); without a kit, the shapes as they are. */
+function withCoverLogo(shapes: SlideShapes | undefined, style: Style): SlideShapes | undefined {
+  const kit = style.kit;
+  if (kit === undefined) return shapes;
+  const dark = kit.logos.dark;
+  const logo = { name: "logo", box: inches(slideCoverLogoBox(dark)), src: logoDataUrl(dark), description: kit.name, radius: 0 };
+  return { before: [], after: [], ...shapes, pictures: [...(shapes?.pictures ?? []), logo] };
+}
+
 /**
  * The PowerPoint file of a deck, one notice per block it holds only as plain
  * text, and the line count of each compared text box predicted from its font
@@ -182,7 +192,7 @@ export async function renderDeckPptx(deck: Deck, style: Style, file: string, wri
   const notices: string[] = [];
   for (const slide of deck.slides) {
     const { text, charts, shapes } = slideContent(slide, style, theme, measure, (line, reason) => notices.push(`${file}:${line}: slide ${slide.number}: ${reason}`));
-    writer.addSlide(slide.layout, text, charts, shapes, slide.notes);
+    writer.addSlide(slide.layout, text, charts, slide.layout === "cover" ? withCoverLogo(shapes, style) : shapes, slide.notes);
   }
   return { bytes: await writer.toBytes(), notices, lineCounts: await predictLines(textBoxes(deck, layouts, fonts)) };
 }
