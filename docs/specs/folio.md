@@ -343,7 +343,7 @@ Process
 
 ### Added for #127 (18 Nov 2026)
 
-- **D130. Numbers with a sign or a unit in a data table.** Owner decision, 18 Nov 2026 (#127; the owner named it D129, which #119 already holds). A data table cell that holds a number with a sign or a unit counts as a number for D105: `31%`, `+4.2`, `-21`, `$1,200`, `€3.5m`, `21 min`. The number is digits with optional comma groups and decimals (D82). A plus or minus sign and a currency sign (`$`, `€`, `£`, `¥`) may come before it. A percent sign, up to three letters set tight, or one word after a space may come after it. A column of such cells aligns right unless a marker says otherwise, and its cells do not wrap, like plain numbers. Chart values (D82, D84) do not change.
+- **D130. Numbers with a sign or a unit in a data table.** Owner decision, 18 Nov 2026 (#127; the owner named it D129, which #119 already holds). A data table cell that holds a number with a sign or a unit counts as a number for D105: `31%`, `+4.2`, `-21`, `$1,200`, `€3.5m`, `21 min`. The number is digits with optional comma groups and decimals (D82). A plus or minus sign and a currency sign (`$`, `€`, `£`, `¥`) may come before it. A percent sign, up to three letters set tight, or one lowercase word after a space may come after it: `21 min` and `5GB` count; `1 April` and `5 GB` do not, so dates stay text. A column of such cells aligns right unless a marker says otherwise, and its cells do not wrap, like plain numbers. Chart values (D82, D84) do not change.
 
 ## Testing Decisions
 

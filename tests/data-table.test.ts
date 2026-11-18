@@ -152,6 +152,11 @@ describe("a pipe table on a page", () => {
       const target = column(["7%", "12%", "40%"]);
       expect(spread(target.map((b) => b.left))).toBeLessThan(EDGE_TOLERANCE_PT);
       expect(spread(target.map((b) => b.right))).toBeGreaterThan(EDGE_TOLERANCE_PT);
+      // Owner, 18 Nov 2026: a date is text, not a number with a unit, so its unmarked column stays left.
+      // A text cell may wrap, so each date is measured by its first line: the whole date or its day.
+      const opened = ["1 April", "23 May", "2 June"].map((date) => boxes.find((b) => b.text === date) ?? boxOf(boxes, date.split(" ")[0]!));
+      expect(spread(opened.map((b) => b.left))).toBeLessThan(EDGE_TOLERANCE_PT);
+      expect(spread(opened.map((b) => b.right))).toBeGreaterThan(EDGE_TOLERANCE_PT);
     },
     BUILD_TIMEOUT_MS,
   );

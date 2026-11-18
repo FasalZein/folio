@@ -23,10 +23,11 @@ export const NUMBER_CELL_CLASS = "number";
  * value form (NUMBER in src/components/check.ts: digits, D82 comma groups,
  * decimals) with an optional sign (+, - or U+2212) and a currency sign before
  * it, and an optional unit after it: a percent sign, up to three letters set
- * tight ("3.5m", "12bps") or one word after a space ("21 min"). Chart values
- * (D82, D84) keep NUMBER.
+ * tight ("3.5m", "12bps", "5GB") or one lowercase word after a space
+ * ("21 min"). Owner, 18 Nov 2026: dates stay text, so "1 April" and "5 GB" do
+ * not count. Chart values (D82, D84) keep NUMBER.
  */
-export const TABLE_NUMBER = /^[+\-\u2212]?[$€£¥]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?(%|[A-Za-z]{1,3}| [A-Za-z]+)?$/;
+export const TABLE_NUMBER = /^[+\-\u2212]?[$€£¥]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?(%|[A-Za-z]{1,3}| [a-z]+)?$/;
 
 // D105, D106, styles/gulf/DESIGN.md "Data table": the rules both variants share.
 // The alignment marker of a column (the align attribute) wins over the left-aligned header row.
