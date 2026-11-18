@@ -514,5 +514,43 @@ describe("kit logos on pages (#109, D119)", () => {
     },
     BUILD_TIMEOUT_MS * 2,
   );
+
+  // #110, DESIGN.md "Logo places": the slide cover's dark logo is 96 stage px high, its right
+  // edge at x 1760 and its top at y 110 on the 1920 by 1080 stage (D13), 144 stage px per inch.
+  const STAGE_WIDTH = 1920;
+  const STAGE_PER_INCH = 1920 / (40 / 3);
+  const EMU_PER_INCH = 914_400;
+  const slideLogo = { width: (96 * DARK_LOGO.width) / DARK_LOGO.height, height: 96, right: 1760, top: 110 };
+
+  test(
+    "a deck: the dark logo at the top right of the cover slide only, in the PDF and as a native picture in the PowerPoint file",
+    async () => {
+      const out = buildOk(sourceWithKit("deck/three-slides.md", "logos-deck", logoKit("logos-deck")));
+      const pages = pagesOf(out);
+      expect(pages).toHaveLength(3);
+      const stagePx = decodePng(pages[0]!).width / DEVICE_PX_PER_CSS_PX / STAGE_WIDTH;
+      expectBox(boxOf(pages[0]!, DARK_LOGO.rgb), { left: (slideLogo.right - slideLogo.width) * stagePx, right: slideLogo.right * stagePx, top: slideLogo.top * stagePx, bottom: (slideLogo.top + slideLogo.height) * stagePx });
+      for (const page of pages.slice(1)) expect(boxOf(page, DARK_LOGO.rgb)).toBeUndefined();
+      // D58: the logo carries the kit name as its alternative text.
+      expect(await figureAltsByPage(join(out, "source.pdf"))).toEqual([[larkspur.name], [], []]);
+      const parts = unzipSync(new Uint8Array(readFileSync(join(out, "source.pptx"))));
+      const pictures = (n: number) => [...strFromU8(parts[`ppt/slides/slide${n}.xml`]!).matchAll(/<p:pic>.*?<\/p:pic>/gs)].map(([xml]) => xml);
+      const [picture, ...others] = pictures(1);
+      expect(others).toEqual([]);
+      expect([pictures(2), pictures(3)]).toEqual([[], []]);
+      expect(picture).toMatch(new RegExp(`<p:cNvPr [^>]*descr="${larkspur.name}"`));
+      const emu = (stage: number) => Math.round((stage / STAGE_PER_INCH) * EMU_PER_INCH);
+      const [, x, y, cx, cy] = picture!.match(/<a:off x="(\d+)" y="(\d+)"\/>\s*<a:ext cx="(\d+)" cy="(\d+)"\/>/)!.map(Number);
+      // One EMU of rounding per edge.
+      for (const [actual, expected] of [[x, emu(slideLogo.right - slideLogo.width)], [y, emu(slideLogo.top)], [cx, emu(slideLogo.width)], [cy, emu(slideLogo.height)]] as const) expect(Math.abs(actual! - expected)).toBeLessThanOrEqual(1);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "the Larkspur logo on a deck cover matches its reference image (T5)",
+    () => expectReferenceImages("kit-logos/deck", "kit-logos-deck-gulf", { beside: ["kits"] }),
+    BUILD_TIMEOUT_MS,
+  );
 });
 
