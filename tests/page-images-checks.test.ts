@@ -13,7 +13,7 @@ import { loadStyle } from "../src/style";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures");
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 
 // The ticket's image resolution: 150 dots per inch. ISO 216 A4 is 210 x 297 mm,
 // so a page image is 1240 x 1754 pixels, give or take Chrome's rounding of the page box.

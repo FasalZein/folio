@@ -11,7 +11,7 @@ import { validatePptx } from "./pptx-validation";
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures");
 const harbourStyle = join(fixtures, "styles", "harbour");
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 // The first run downloads the .NET SDK through nix and the Open XML SDK package through NuGet.
 const VALIDATE_TIMEOUT_MS = 600_000;
 

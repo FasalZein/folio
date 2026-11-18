@@ -12,7 +12,7 @@ const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "box-fit");
 // The harbour fixture style draws the stat row "plain": each stat grows to fit its value.
 const plainStyle = join(import.meta.dir, "fixtures", "styles", "harbour");
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 
 let workDir: string;
 

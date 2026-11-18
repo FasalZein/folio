@@ -18,7 +18,7 @@ import { PAGE_SLOT_ATTRIBUTE } from "../src/components/contents";
 import { ContentsPagesError, contentsPagesStep } from "../src/contents-pages";
 import { printSettled } from "../src/print-steps";
 
-const PRINT_TIMEOUT_MS = 60_000;
+const PRINT_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 /** The pass limit of src/print-steps.ts, from its comment: two passes settle a usual document, four at most. */
 const PASS_LIMIT = 4;
 

@@ -9,7 +9,7 @@ import { join } from "node:path";
 const repoRoot = join(import.meta.dir, "..");
 const cli = join(repoRoot, "src", "cli.ts");
 // One doctor run starts Chrome once; under host load that can take seconds.
-const DOCTOR_TIMEOUT_MS = 30_000;
+const DOCTOR_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 const FIX_CHROME = "bunx playwright install --only-shell chromium";
 
 let workDir: string;

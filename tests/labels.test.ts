@@ -12,7 +12,7 @@ import { buildSource, expectReferenceImages } from "./reference-image";
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "labels");
 const styles = join(import.meta.dir, "fixtures", "styles");
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 // The page-margin-top role of the gulf style: text above it is the running header (#21).
 const MARGIN_TOP_PT = (14 * 72) / 25.4;
 

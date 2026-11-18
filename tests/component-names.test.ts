@@ -14,7 +14,7 @@ import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
 const fixtures = join(import.meta.dir, "fixtures");
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 const SUFFIX = "-renamed";
 
 /** Each renamed component: its definition file and its name. */

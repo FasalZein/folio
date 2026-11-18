@@ -22,7 +22,7 @@ const CHIP_STYLE = join(import.meta.dir, "fixtures", "styles", "gulf-chip");
 // The chip fill: the accent-tint role of Gulf (styles/gulf/DESIGN.md).
 const CHIP_FILL = "#dde4e6";
 
-const BUILD_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 // Acceptance criterion 1 asks for at least this many notes.
 const MIN_NOTES = 3;
 // The page-margin-top and page-margin-bottom roles of the gulf style, the style

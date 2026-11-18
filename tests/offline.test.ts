@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BlockedRequestError, loadDocument } from "../src/offline-page";
 
-const LOAD_TIMEOUT_MS = 30_000;
+const LOAD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 // Chrome's local network access rule blocks a request from the page's
 // made-up public address to 127.0.0.1 on its own, so the listener could
 // never see a request, filter or not. The test browser turns that rule off,
