@@ -6,8 +6,8 @@
 // brand is committed). The expected values come from its kit.json and from
 // styles/gulf/style.json, not from folio.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
 import { getDocumentProxy } from "unpdf";
@@ -19,7 +19,9 @@ const fixtures = join(import.meta.dir, "fixtures");
 const kitFixture = join(fixtures, "kits", "larkspur");
 const gulf = JSON.parse(readFileSync(join(repoRoot, "styles", "gulf", "style.json"), "utf8"));
 const larkspur = JSON.parse(readFileSync(join(kitFixture, "kit.json"), "utf8"));
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
+/** A few folio runs that build nothing; a hang guard, as above. */
+const COMMANDS_TIMEOUT_MS = 300_000;
 /** The kit line of every source these tests write: the line after "style: gulf" (line 3). */
 const KIT_LINE = 4;
 
@@ -36,7 +38,14 @@ afterAll(() => {
 });
 
 function folio(...args: string[]) {
-  const run = Bun.spawnSync(["bun", cli, ...args], { stdout: "pipe", stderr: "pipe" });
+  return folioWith(undefined, ...args);
+}
+
+/** Runs folio; with home given, as a user whose home folder is home, so the kit register is a test file (never the user's). */
+function folioWith(home: string | undefined, ...args: string[]) {
+  // AGENTS.md: with a temp HOME, Playwright needs the browser folder of the real home.
+  const env = home === undefined ? process.env : { ...process.env, HOME: home, PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(homedir(), "Library", "Caches", "ms-playwright") };
+  const run = Bun.spawnSync(["bun", cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
   return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
 }
 
@@ -60,7 +69,8 @@ function kitCopy(folder: string, edit: (kit: Record<string, any>) => void = () =
   const kit = structuredClone(larkspur);
   edit(kit);
   writeFileSync(join(dir, "kit.json"), JSON.stringify(kit, null, 2));
-  return "kit";
+  // A slash makes it a path; a plain word would be a kit register name (D117).
+  return "./kit";
 }
 
 /** Fonts in a PDF by PostScript name, without the subset prefix (/BaseFont for TrueType, /FontName for Type3). */
@@ -158,7 +168,7 @@ describe("a kit from a path (D28, D115, D116)", () => {
   // Each fault fails at the kit line of the front matter with its reason; nothing is built.
   const kitFile = (folder: string) => join(workDir, folder, "kit", "kit.json");
   const faults: [string, (folder: string) => string, (folder: string) => string][] = [
-    ["missing folder", () => "no-such-kit", (folder) => `kit folder not found: ${join(workDir, folder, "no-such-kit")}`],
+    ["missing folder", () => "./no-such-kit", (folder) => `kit folder not found: ${join(workDir, folder, "no-such-kit")}`],
     ["unknown key", (folder) => kitCopy(folder, (k) => (k.voice = "voice.md")), (folder) => `kit file ${kitFile(folder)}: unknown key: voice (allowed: name, style, colours, type, fonts, logos)`],
     ["unknown colour role", (folder) => kitCopy(folder, (k) => (k.colours.highlight = "#ffcc00")), (folder) => `kit file ${kitFile(folder)}: colours: unknown role "highlight" (colour roles: `],
     ["unknown type role", (folder) => kitCopy(folder, (k) => (k.type.caption = { family: "Space Mono" })), (folder) => `kit file ${kitFile(folder)}: type: unknown role "caption" (type roles: `],
@@ -188,6 +198,117 @@ describe("a kit from a path (D28, D115, D116)", () => {
       expect(readdirSync(join(workDir, folder))).not.toContain("source");
     });
   }
+});
+
+describe("a kit family that the style also ships (#106 review)", () => {
+  test(
+    "the kit's font file is drawn, not the style's file of the same family",
+    () => {
+      // The kit names its Space Mono file "Hanken Grotesk", the family of Gulf's own font files.
+      const family = gulf.roles.body.family;
+      const kit = kitCopy("same-family", (k) => {
+        k.fonts[0].family = family;
+        for (const role of Object.keys(k.type)) k.type[role].family = family;
+      });
+      const out = buildOk(sourceWithKit("plain.md", "same-family", kit));
+      const fonts = embeddedFontNames(join(out, "source.pdf"));
+      expect(fonts.length).toBeGreaterThan(0);
+      for (const name of fonts) expect(name.startsWith(KIT_FONT)).toBe(true);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+});
+
+describe("the kit register and the kit's default style (D25, D117)", () => {
+  /** A temp home folder per test: the register lives in it. */
+  function home(folder: string): string {
+    const dir = join(workDir, folder, "home");
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+  const registerOf = (dir: string) => join(dir, ".config", "folio", "kits.json");
+
+  test("kit add writes the kit with its absolute path, kit list prints it, and a second add leaves one entry", () => {
+    const dir = home("register-add");
+    for (let i = 0; i < 2; i++) expect(folioWith(dir, "kit", "add", "acme", kitFixture).exitCode).toBe(0);
+    const list = folioWith(dir, "kit", "list");
+    expect(list.exitCode).toBe(0);
+    expect(list.stdout.trimEnd().split("\n")).toEqual([`acme  ${kitFixture}`]);
+  }, COMMANDS_TIMEOUT_MS);
+
+  test("kit add with a folder that is not a kit fails and leaves the register as it was", () => {
+    const dir = home("register-invalid");
+    const notKit = join(workDir, "register-invalid");
+    const first = folioWith(dir, "kit", "add", "bad", notKit);
+    expect(first.exitCode).toBe(1);
+    expect(first.stderr).toContain(`kit folder ${notKit}: no kit.json`);
+    expect(existsSync(registerOf(dir))).toBe(false);
+
+    expect(folioWith(dir, "kit", "add", "acme", kitFixture).exitCode).toBe(0);
+    const before = readFileSync(registerOf(dir), "utf8");
+    // Adding over a registered name with an invalid folder changes nothing too.
+    for (const name of ["bad", "acme"]) expect(folioWith(dir, "kit", "add", name, notKit).exitCode).toBe(1);
+    expect(readFileSync(registerOf(dir), "utf8")).toBe(before);
+    expect(readdirSync(join(dir, ".config", "folio"))).toEqual(["kits.json"]);
+  }, COMMANDS_TIMEOUT_MS);
+
+  test("a kit name not in the register fails at the front matter kit line and names folio kit add", () => {
+    const dir = home("register-unknown");
+    const source = sourceWithKit("plain.md", "register-unknown", "unknown");
+    const run = folioWith(dir, "build", source);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toStartWith(`folio: ${source}:${KIT_LINE}: front matter, key "kit": kit "unknown" is not in the kit register; add it with: folio kit add unknown`);
+    expect(readdirSync(join(workDir, "register-unknown"))).not.toContain("source");
+  }, COMMANDS_TIMEOUT_MS);
+
+  test(
+    "a registered kit with no style in the source builds in the kit's default style; the front matter style wins over it, and --style over both",
+    () => {
+      const folder = "register-style";
+      const dir = home(folder);
+      // The kit leaves every colour to the style, so the paper shows which style the build used.
+      // Its default style is harbour, in a folder inside the kit (#106 review: kit paths stay inside the kit folder); white is harbour on a white paper.
+      kitCopy(folder, (k) => {
+        delete k.colours;
+        k.style = "styles/harbour";
+      });
+      const harbour = join(workDir, folder, "kit", "styles", "harbour");
+      cpSync(join(fixtures, "styles", "harbour"), harbour, { recursive: true });
+      const white = join(workDir, folder, "white");
+      cpSync(harbour, white, { recursive: true });
+      const whiteStyle = JSON.parse(readFileSync(join(white, "style.json"), "utf8"));
+      whiteStyle.roles.paper = "#ffffff";
+      writeFileSync(join(white, "style.json"), JSON.stringify(whiteStyle));
+      const harbourPaper = JSON.parse(readFileSync(join(harbour, "style.json"), "utf8")).roles.paper;
+      expect(new Set([harbourPaper, gulf.roles.paper, whiteStyle.roles.paper]).size).toBe(3);
+      expect(folioWith(dir, "kit", "add", "acme", join(workDir, folder, "kit")).exitCode).toBe(0);
+
+      const plain = readFileSync(join(fixtures, "plain.md"), "utf8");
+      const write = (name: string, styleLine: string) => {
+        const source = join(workDir, folder, `${name}.md`);
+        writeFileSync(source, plain.replace("style: gulf\n", `${styleLine}kit: acme\n`));
+        return source;
+      };
+      const built = (source: string, ...flags: string[]) => {
+        const run = folioWith(dir, "build", source, ...flags);
+        expect(run.stderr).toBe("");
+        expect(run.exitCode).toBe(0);
+        return paperOfPages(source.replace(/\.md$/, ""));
+      };
+      expect(built(write("kit-style", ""))).toEqual([harbourPaper]);
+      expect(built(write("source-style", "style: gulf\n"))).toEqual([gulf.roles.paper]);
+      expect(built(write("command-style", "style: gulf\n"), "--style", white)).toEqual([whiteStyle.roles.paper]);
+    },
+    3 * BUILD_TIMEOUT_MS,
+  );
+
+  test("a source with neither a style nor a kit still fails at the front matter for the missing style", () => {
+    const source = join(workDir, "no-style.md");
+    writeFileSync(source, readFileSync(join(fixtures, "plain.md"), "utf8").replace("style: gulf\n", ""));
+    const run = folio("build", source);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toStartWith(`folio: ${source}:1: front matter, key "style": missing`);
+  }, COMMANDS_TIMEOUT_MS);
 });
 
 // OpenType OS/2 table: fsType is the uint16 at byte 8; 0x0002 is "restricted licence embedding".
@@ -230,6 +351,30 @@ function outsideFaults(kitFile: (folder: string) => string): [string, (folder: s
         return kit;
       },
       (folder) => outside(folder, "logos.light", "../logo.svg"),
+    ],
+    [
+      "a default style path outside the kit folder",
+      (folder) => {
+        const kit = kitCopy(folder, (k) => (k.style = "../harbour"));
+        cpSync(join(fixtures, "styles", "harbour"), join(workDir, folder, "harbour"), { recursive: true });
+        return kit;
+      },
+      (folder) => outside(folder, "style", "../harbour"),
+    ],
+    [
+      "a default style link to a folder outside the kit folder",
+      (folder) => {
+        const kit = kitCopy(folder, (k) => (k.style = "./linked-style"));
+        cpSync(join(fixtures, "styles", "harbour"), join(workDir, folder, "harbour"), { recursive: true });
+        symlinkSync(join(workDir, folder, "harbour"), join(kitDir(folder), "linked-style"));
+        return kit;
+      },
+      (folder) => outside(folder, "style", "./linked-style"),
+    ],
+    [
+      "an absolute default style path",
+      (folder) => kitCopy(folder, (k) => (k.style = join(fixtures, "styles", "harbour"))),
+      (folder) => outside(folder, "style", join(fixtures, "styles", "harbour")),
     ],
     [
       "an absolute logo path",

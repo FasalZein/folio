@@ -10,7 +10,7 @@ import { getDocumentProxy } from "unpdf";
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixture = join(import.meta.dir, "fixtures", "running-header", "handbook.md");
 const gulfDir = join(import.meta.dir, "..", "styles", "gulf");
-const BUILD_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 // The page-margin-top role of the gulf style, the style the fixture names.
 const MARGIN_TOP_MM = 14;
 const PT_PER_MM = 72 / 25.4;

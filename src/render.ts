@@ -4,7 +4,8 @@ import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import type { Element, Root as HtmlRoot, RootContent as HtmlContent } from "hast";
 import type { BodyTextWidth, ComponentNode } from "./components/definition";
-import { COMPONENTS } from "./components/index";
+import { COMPONENTS, STYLED_PARTS } from "./components/index";
+import { keepMarkersWithWords } from "./endnote-marker";
 import type { FrontMatter } from "./front-matter";
 import { COVER_CLASS } from "./components/cover";
 import { furnitureCss, NO_FURNITURE_CSS } from "./furniture";
@@ -87,14 +88,15 @@ export const treeToHtml = (style: Style) => {
     })
     .use(dropNoteBackLinks)
     .use(coverLogo, style)
+    .use(keepMarkersWithWords, style.variants)
     .use(markSourceLines)
     .use(rehypeStringify);
 };
 
 // Component styling lives with each component's HTML renderer (src/components/).
-/** The styling of every component, in the variant the style chooses (D26). A CSS block that several components list (the diagram card, src/diagram.ts DIAGRAM_CSS) appears once. */
+/** The styling of every component and of the endnote marker, in the variant the style chooses (D26). A CSS block that several components list (the diagram card, src/diagram.ts DIAGRAM_CSS) appears once. */
 export function componentCss(style: Style): string {
-  const blocks = [...COMPONENTS.values()]
+  const blocks = STYLED_PARTS
     .map((definition) => {
       const variant = style.variants.get(definition.name);
       const css = variant === undefined ? undefined : definition.renderers.html.css[variant];
@@ -134,9 +136,7 @@ figure img { display: block; width: 100%; height: auto; border-radius: var(--rad
 figcaption { margin-top: var(--space-3); ${typeRole("body")} color: var(--muted); }
 /* Chrome's own monospace font is not a style font, so the fonts embedded build check (T3) fails on it. No role names a monospace family yet. */
 code, pre { font-family: inherit; }
-/* Endnotes (D63), plain variant (D23): the marker at each place of citation and the notes list at the end. */
-sup { line-height: 0; }
-a[data-footnote-ref] { text-decoration: none; }
+/* Endnotes (D63): the notes list at the end. The marker at each place of citation is in its variant's styling (src/endnote-marker.ts, D125). */
 section[data-footnotes] { margin-top: var(--space-6); padding-top: var(--space-3); border-top: var(--line-weight) solid var(--line); }
 section[data-footnotes] h2 { margin-top: 0; }
 `;

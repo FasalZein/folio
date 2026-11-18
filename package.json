@@ -8,7 +8,7 @@
   },
   "scripts": {
     "check:layer": "bun scripts/check-layer-rule.ts src",
-    "verify": "tsc --noEmit && bun run check:layer && bun test",
+    "verify": "tsc --noEmit && bun run check:layer && bun test --timeout 300000",
     "mutate": "bun scripts/mutate.ts"
   },
   "dependencies": {

@@ -4,22 +4,23 @@ import { build } from "./build";
 import { describeAll, describeComponent } from "./describe";
 import { doctor } from "./doctor";
 import { FolioError } from "./errors";
+import { addKit, listKits } from "./kit";
 import { buildSample } from "./sample";
 
-const USAGE = "usage: folio build <source.md> [--style <name or path>]\n       folio describe [<component>]\n       folio sample <style name or path>\n       folio doctor";
-
-/** Every form in USAGE has a command word and at most one more word. */
-const MAX_WORDS = 2;
+const USAGE =
+  "usage: folio build <source.md> [--style <name or path>]\n       folio describe [<component>]\n       folio sample <style name or path>\n       folio doctor\n       folio kit add <name> <kit folder>\n       folio kit list";
 
 type Command =
   | { name: "describe"; component: string | undefined }
   | { name: "build"; source: string; style: string | undefined }
   | { name: "sample"; style: string }
-  | { name: "doctor" };
+  | { name: "doctor" }
+  | { name: "kit add"; kit: string; path: string }
+  | { name: "kit list" };
 
 /**
  * The words and the --style value, or undefined when the arguments break the
- * USAGE syntax: an unknown option, an option with no value, or more than two words.
+ * USAGE syntax: an unknown option or an option with no value.
  */
 function readArguments(argv: string[]): { words: string[]; style: string | undefined } | undefined {
   let parsed;
@@ -29,7 +30,6 @@ function readArguments(argv: string[]): { words: string[]; style: string | undef
   } catch {
     return undefined;
   }
-  if (parsed.positionals.length > MAX_WORDS) return undefined;
   return { words: parsed.positionals, style: parsed.values.style };
 }
 
@@ -37,23 +37,33 @@ function readArguments(argv: string[]): { words: string[]; style: string | undef
 function parseCommand(argv: string[]): Command | undefined {
   const read = readArguments(argv);
   if (read === undefined) return undefined;
-  const { words: [command, argument], style } = read;
-  return command !== undefined && Object.hasOwn(COMMANDS, command) ? COMMANDS[command]!(argument, style) : undefined;
+  const { words: [command, ...rest], style } = read;
+  return command !== undefined && Object.hasOwn(COMMANDS, command) ? COMMANDS[command]!(rest, style) : undefined;
 }
 
-/** Each command's reading of its one word and --style, or undefined when they do not match USAGE. */
-const COMMANDS: Record<string, (argument: string | undefined, style: string | undefined) => Command | undefined> = {
-  describe: (argument, style) => (style === undefined ? { name: "describe", component: argument } : undefined),
-  build: (argument, style) => (argument === undefined ? undefined : { name: "build", source: argument, style }),
+/** Each command's reading of the words after it and --style, or undefined when they do not match USAGE. */
+const COMMANDS: Record<string, (words: string[], style: string | undefined) => Command | undefined> = {
+  describe: ([component, ...more], style) => (style === undefined && more.length === 0 ? { name: "describe", component } : undefined),
+  build: ([source, ...more], style) => (source === undefined || more.length > 0 ? undefined : { name: "build", source, style }),
   // D33: the style is the one word after sample; --style is not taken.
-  sample: (argument, style) => (argument === undefined || style !== undefined ? undefined : { name: "sample", style: argument }),
-  doctor: (argument, style) => (argument === undefined && style === undefined ? { name: "doctor" } : undefined),
+  sample: ([name, ...more], style) => (name === undefined || more.length > 0 || style !== undefined ? undefined : { name: "sample", style: name }),
+  doctor: (words, style) => (words.length === 0 && style === undefined ? { name: "doctor" } : undefined),
+  // D117: the kit register.
+  kit: ([action, ...more], style) => (style !== undefined ? undefined : kitCommand(action, more)),
 };
+
+function kitCommand(action: string | undefined, words: string[]): Command | undefined {
+  const [kit, path, ...extra] = words;
+  if (action === "list") return words.length === 0 ? { name: "kit list" } : undefined;
+  return action === "add" && kit !== undefined && path !== undefined && extra.length === 0 ? { name: "kit add", kit, path } : undefined;
+}
 
 /** Runs a command and returns what it prints on success. */
 async function run(command: Exclude<Command, { name: "doctor" }>): Promise<string> {
   if (command.name === "build") return build(command.source, command.style);
   if (command.name === "sample") return buildSample(command.style);
+  if (command.name === "kit add") return addKit(command.kit, command.path);
+  if (command.name === "kit list") return listKits();
   return command.component === undefined ? describeAll() : describeComponent(command.component);
 }
 

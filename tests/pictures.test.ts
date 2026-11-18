@@ -13,7 +13,7 @@ import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "pictures");
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 const PT_PER_MM = 72 / 25.4;
 /** The Gulf column on A4: 210 mm less the 14 mm left and right page margins (styles/gulf/style.json). */
 const COLUMN = { leftPt: 14 * PT_PER_MM, widthPt: (210 - 14 - 14) * PT_PER_MM };

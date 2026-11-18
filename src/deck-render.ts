@@ -115,6 +115,9 @@ const BENTO = '.slide-tile-grid [data-region="tiles"] > .stat-row:has(> .stat:nt
 // content taller than its share fails the overflow check (D22), named by its
 // component and region, and is never drawn under the next row.
 // The chart region is the chart block in two columns (D81).
+// The table slide (D108): a label stands above the title; the table sits at
+// the top of its region, its rows a step taller than on a page, as on the
+// approved slide; a table taller than its region fails the overflow check (D106).
 const LAYOUT_CSS = `
 :is(.slide-tile-grid, .slide-timeline) [data-region="title"] > .label { float: right; margin: 0 0 0 var(--space-6); }
 :is(.slide-tile-grid, .slide-timeline) [data-region="title"] > .label + p { max-width: ${TITLE_MEASURE * 100}%; }
@@ -129,6 +132,9 @@ ${BENTO} > .stat > .stat-value { margin-top: auto; }
 ${BENTO} > .stat:nth-child(1) { grid-column: span 5; grid-row: span 2; }
 ${BENTO} > .stat:is(:nth-child(2), :nth-child(5)) { grid-column: span 4; }
 ${BENTO} > .stat:is(:nth-child(3), :nth-child(4)) { grid-column: span 3; }
+.slide-data-table [data-region="title"] > p:not(.label) { margin: 0; text-wrap: balance; }
+.slide-data-table [data-region="table"] > .data-table { margin-top: 0; }
+.slide-data-table [data-region="table"] .data-table :is(th, td) { padding-top: var(--space-3); padding-bottom: var(--space-3); }
 .slide-chart [data-region="chart"] { display: grid; grid-template-columns: minmax(0, ${CHART_COLUMNS.left}fr) minmax(0, ${CHART_REGION_WIDTH - CHART_COLUMNS.left - CHART_COLUMNS.gap}fr); grid-template-rows: auto auto 1fr auto; column-gap: ${share(CHART_COLUMNS.gap, CHART_REGION_WIDTH)}; }
 .slide-chart [data-region="chart"] > .label { grid-column: 1; grid-row: 1; }
 .slide-chart [data-region="chart"] > .bar-chart { grid-column: 1 / -1; grid-row: 1 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; grid-template-areas: none; gap: normal; }

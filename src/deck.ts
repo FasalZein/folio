@@ -5,7 +5,7 @@ import type { MarkdownBody } from "./components/definition";
 import { DataFileError, type DataFile } from "./data-file";
 import { rejectNotes } from "./notes";
 import { rejectCovers } from "./components/cover";
-import { rejectTables } from "./components/data-table";
+import { rejectTables, TABLE_REGION, TABLE_SLIDE_LAYOUT } from "./components/data-table";
 import { contents } from "./components/contents";
 import { findRawHtml } from "./raw-html";
 import { NOT_ON_SLIDES } from "./picture";
@@ -235,8 +235,9 @@ function checkRegionBody(node: ContainerDirective, name: RegionName<SlideLayoutN
   structure.push(...rejectNotes(node, markdown, file, "deck"));
   // D19: slides are not derived from a document, so a deck has no sections to list.
   structure.push(...rejectContents(node, file));
-  // D108: no table slide layout yet.
-  structure.push(...rejectTables(node, file));
+  // D108: a pipe table stands only in the table region of the table slide layout, as its direct block.
+  if (layout === TABLE_SLIDE_LAYOUT && name === TABLE_REGION) checkTableRegion(node, slide, read);
+  else structure.push(...rejectTables(node, file));
   // D22, D24: a cover is a page of a flow document; a slide takes none. As in
   // parseSource, that is the one reason: the region's components are not checked (#81).
   const covers = rejectCovers(node, file, "deck");
@@ -363,6 +364,21 @@ function checkChartRegion(node: ContainerDirective, report: (line: number, reaso
     else if (name !== barChart.name && name !== label.name) report(lineOf(child), `region "${node.name}" takes one bar chart and an optional label above it, not a ${name}`);
   }
   if (charts === 0) report(lineOf(node), `region "${node.name}" holds no bar chart: write one ${barChart.name} block in it`);
+}
+
+/**
+ * D108: the table region holds one pipe table, as a block of its own; the
+ * paragraph under it is its source line (D107). A table inside another block
+ * of the region fails as in any other region. Runs before checkComponents
+ * makes the table a component, so it reads the pipe tables themselves.
+ */
+function checkTableRegion(node: ContainerDirective, slide: Draft, read: DeckRead): void {
+  let tables = 0;
+  for (const child of node.children) {
+    if (child.type !== "table") read.structure.push(...rejectTables(child, read.file));
+    else if (++tables > 1) read.reportOnSlide(slide, lineOf(child), `region "${node.name}" holds a second table: a table slide holds one; put the next table on its own table slide`);
+  }
+  if (tables === 0) read.reportOnSlide(slide, lineOf(node), `region "${node.name}" holds no table: write one pipe table in it`);
 }
 
 /** Each contents block below node, on its line: a deck has no contents list. */

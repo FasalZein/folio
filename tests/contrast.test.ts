@@ -25,7 +25,7 @@ import { loadStyle } from "../src/style";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures");
-const BUILD_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 
 let workDir: string;
 
@@ -112,6 +112,20 @@ describe("contrast build check", () => {
       expect(run.exitCode).toBe(1);
       expect(contrastLines(run.stderr)).toEqual([
         `folio: build check "contrast" failed: text in ink (#a0a0a0) on paper (#ffffff) is 2.61:1, under 3:1 for large text (at line ${lineOf("large-low", "# Lantern season")})`,
+      ]);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "the chip endnote marker's number is held to 4.5:1 on its fill",
+    () => {
+      // Style contrast-chip (#111, D125): Harbour with the chip variant;
+      // accent #c2410c on accent-tint #e8a07a is 2.40:1.
+      const run = build("chip-low");
+      expect(run.exitCode).toBe(1);
+      expect(contrastLines(run.stderr)).toEqual([
+        `folio: build check "contrast" failed: text in accent (#c2410c) on accent-tint (#e8a07a) is 2.40:1, under 4.5:1 for small text (at line ${lineOf("chip-low", "trimmed the wick")})`,
       ]);
     },
     BUILD_TIMEOUT_MS,

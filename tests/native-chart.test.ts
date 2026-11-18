@@ -17,7 +17,7 @@ import { checkTextParity } from "../src/build-checks";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures");
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 
 type Parts = Record<string, Uint8Array>;
 type Built = { parts: Parts; stderr: string; pdf: string; pptx: string };

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { COMPONENTS } from "./components/index";
+import { STYLED_PARTS } from "./components/index";
 import { FolioError } from "./errors";
 import { NotAFontError, readFontFile, type FontFileFacts } from "./font-file";
 import type { Kit } from "./kit";
@@ -60,10 +60,11 @@ export function isObject(value: unknown): value is Json {
  * Resolves a style name (a folder in styles/) or a path to a style file or its
  * folder. A relative path resolves against baseDir.
  */
+/** A slash, a backslash or a .json ending makes a style reference a path; otherwise it names a shipped style. */
+export const isStylePath = (ref: string): boolean => /[/\\]|\.json$/.test(ref);
+
 function styleFilePath(ref: string, baseDir: string): string {
-  // A slash, a backslash or a .json ending makes the reference a path.
-  const isPath = /[/\\]|\.json$/.test(ref);
-  const path = isPath ? resolve(baseDir, ref) : join(SHIPPED_STYLES, ref, STYLE_FILE);
+  const path = isStylePath(ref) ? resolve(baseDir, ref) : join(SHIPPED_STYLES, ref, STYLE_FILE);
   const file = existsSync(path) && statSync(path).isDirectory() ? join(path, STYLE_FILE) : path;
   if (!existsSync(file)) throw new StyleError(`style not found: ${ref}`);
   return file;
@@ -134,12 +135,13 @@ function roleValues(where: string, roles: Json): RoleValues {
  */
 function componentVariants(where: string, value: unknown): ComponentVariants {
   if (!isObject(value)) fail(where, "variants", "an object of component names to variant names", value);
-  const unknown = Object.keys(value).filter((name) => !COMPONENTS.has(name));
+  const known = STYLED_PARTS.map((part) => part.name);
+  const unknown = Object.keys(value).filter((name) => !known.includes(name));
   if (unknown.length > 0) {
-    throw new StyleError(`${where}: variants: unknown component${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")} (known: ${[...COMPONENTS.keys()].join(", ")})`);
+    throw new StyleError(`${where}: variants: unknown component${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")} (known: ${known.join(", ")})`);
   }
   const chosen = new Map<string, string>();
-  for (const [name, { variants }] of COMPONENTS) chosen.set(name, chosenVariant(where, name, variants, value[name]));
+  for (const { name, variants } of STYLED_PARTS) chosen.set(name, chosenVariant(where, name, variants, value[name]));
   return chosen;
 }
 

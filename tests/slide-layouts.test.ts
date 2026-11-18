@@ -13,7 +13,7 @@ const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "slide-layouts");
 const gulfStyle = join(import.meta.dir, "..", "styles", "gulf", "style.json");
 
-const BUILD_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 /** A block the PowerPoint file cannot write natively yet is written as plain text with this notice; no other stderr line is allowed. */
 const PLAIN_TEXT_NOTICE = /^folio: .+:\d+: slide \d+: region "[a-z-]+": the PowerPoint file holds this [a-z-]+ as plain text$/;
 
