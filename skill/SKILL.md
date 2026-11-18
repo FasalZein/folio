@@ -1,6 +1,6 @@
 ---
 name: folio
-description: "folio: designed documents and decks from Markdown, as PDF and PowerPoint. Use when making or rebuilding a report, one-pager or deck, writing a deck from a document, needing a component or variant folio lacks, or converting a press document."
+description: "folio: designed documents and decks from Markdown, as PDF and PowerPoint. Use when making or rebuilding a report, one-pager or deck, writing a deck from a document, needing a component or variant folio lacks, converting a press document, or making a brand kit."
 ---
 
 # folio
@@ -11,6 +11,7 @@ folio turns a Markdown **source** into a **document** (A4 pages) or a **deck** (
 
 Read the reference file of your branch before step 2, then come back to the steps.
 
+- The owner names a brand or asks for a **brand kit**: [brand-kit.md](brand-kit.md).
 - A **deck** made from an existing document: [deck-from-document.md](deck-from-document.md).
 - The content needs a component or a **variant** that `folio describe` does not list: [new-component.md](new-component.md).
 - The source is an old press document (front matter with `template:`, HTML `<div class=...>` blocks): [convert-press.md](convert-press.md).
