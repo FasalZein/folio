@@ -11,10 +11,10 @@ import { COMPONENTS } from "../src/components/index";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 
-const BUILD_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 // One `folio describe` subprocess; the per-name test runs one per component, so its
 // budget grows with the component list (bun's 5 s default failed under host load).
-const DESCRIBE_RUN_TIMEOUT_MS = 10_000;
+const DESCRIBE_RUN_TIMEOUT_MS = 60_000; // per component; a hang guard, not a speed check
 
 let workDir: string;
 

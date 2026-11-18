@@ -9,7 +9,7 @@ import type { TypeRoleName } from "./roles";
 // Ticket #16 proves the deck path, not the look: two layouts, placed plainly.
 // Ticket #37 adds the three designed layouts of the approved Gulf slides
 // (styles/gulf/DESIGN.md, D74): a tile grid, a chart with its takeaway (D81)
-// and a timeline. Their boxes are the approved slides' content box: 84 units
+// and a timeline. Ticket #99 adds the table slide layout (D108). Their boxes are the approved slides' content box: 84 units
 // in from the left and right edges, 66 from the top and 60 from the bottom.
 
 /** The slide grid: 1920 by 1080 units, 16:9 (D6). */
@@ -69,6 +69,17 @@ export const SLIDE_LAYOUTS = {
     regions: {
       title: { role: "display", box: { x: 84, y: 66, width: 1752, height: 290 }, required: true },
       timeline: { role: "body", box: { x: 84, y: 380, width: 1752, height: 640 }, required: true },
+    },
+  },
+  // D108: a data table on a deck takes this layout (styles/gulf/DESIGN.md
+  // "Slide layouts for tables and pictures"): a title of up to two lines (a
+  // label may stand above it), then one pipe table at the top of its region.
+  // Not named "table": LibreOffice draws a layout of that name white (spike finding 21).
+  "data-table": {
+    purpose: "a title, then one pipe table under it at the slide type scale, with an optional source line below the table; the only place for a table on a deck",
+    regions: {
+      title: { role: "title", box: { x: 84, y: 66, width: 1752, height: 250 }, required: true },
+      table: { role: "body", box: { x: 84, y: 340, width: 1752, height: 680 }, required: true },
     },
   },
 } as const satisfies { readonly [layout: string]: SlideLayout };

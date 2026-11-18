@@ -2,6 +2,7 @@ import type { Element } from "hast";
 import type { Nodes } from "mdast";
 import type { ReferenceProblem } from "./named-block";
 import { defineComponent } from "./definition";
+import type { RegionName, SlideLayoutName } from "../slide-layouts";
 
 // D103, D105, D107: a Markdown pipe table is the data table. The first row is
 // the header row; src/components/named-block.ts checks the cells, sets the
@@ -12,11 +13,25 @@ import { defineComponent } from "./definition";
 // option B of #89, the same rules in a white card).
 
 const NAME = "data-table";
+/** D108: the table slide layout and its table region (src/slide-layouts.ts). */
+export const TABLE_SLIDE_LAYOUT = "data-table" satisfies SlideLayoutName;
+export const TABLE_REGION = "table" satisfies RegionName<typeof TABLE_SLIDE_LAYOUT>;
 
 /** The class of the table element the component renders. */
 const TABLE_CLASS = "data-table";
 /** The class of a body cell that holds a number (src/components/named-block.ts). */
 export const NUMBER_CELL_CLASS = "number";
+
+/**
+ * D130: a cell text that counts as a number in a data table (D105). The chart
+ * value form (NUMBER in src/components/check.ts: digits, D82 comma groups,
+ * decimals) with an optional sign (+, - or U+2212) and a currency sign before
+ * it, and an optional unit after it: a percent sign, up to three letters set
+ * tight ("3.5m", "12bps", "5GB") or one lowercase word after a space
+ * ("21 min"). Owner, 18 Nov 2026: dates stay text, so "1 April" and "5 GB" do
+ * not count. Chart values (D82, D84) keep NUMBER.
+ */
+export const TABLE_NUMBER = /^[+\-\u2212]?[$€£¥]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?(%|[A-Za-z]{1,3}| [a-z]+)?$/;
 
 // D105, D106, styles/gulf/DESIGN.md "Data table": the rules both variants share.
 // The alignment marker of a column (the align attribute) wins over the left-aligned header row.
@@ -38,14 +53,14 @@ const SHARED_CSS = `
 `;
 
 /**
- * D108: a deck has no table slide layout yet, so a pipe table in a slide
- * region or in a slide's speaker notes fails at its source line with this
- * reason (src/deck.ts).
+ * D108: on a deck a pipe table goes only in the table region of the table
+ * slide layout, so a pipe table in another region or in a slide's speaker
+ * notes fails at its source line with this reason (src/deck.ts).
  */
 export function rejectTables(tree: Nodes, file: string): ReferenceProblem[] {
   const found: ReferenceProblem[] = [];
   const visit = (node: Nodes) => {
-    if (node.type === "table") found.push({ file, line: node.position?.start.line ?? 1, reason: `component "${NAME}": a pipe table on a slide needs the table slide layout, which folio does not have yet; put the table in a report, summary, technical spec, one-pager or case study` });
+    if (node.type === "table") found.push({ file, line: node.position?.start.line ?? 1, reason: `component "${NAME}": a pipe table on a slide goes in the table region of the table slide layout: start its slide with ::slide{layout="${TABLE_SLIDE_LAYOUT}"} and put the table in its :::${TABLE_REGION} block` });
     else if ("children" in node) for (const child of node.children) visit(child);
   };
   visit(tree);
@@ -55,7 +70,7 @@ export function rejectTables(tree: Nodes, file: string): ReferenceProblem[] {
 export const dataTable = defineComponent({
   name: NAME,
   purpose:
-    "A table of data on report, summary, technical spec, one-pager and case study pages; not on a slide yet. The first row is the header row. A cell holds plain text, bold, italic and :data[key]. A column of numbers with no alignment marker aligns right. A heading or a paragraph above it names it, and a plain line below it gives the source.",
+    "A table of data on report, summary, technical spec, one-pager and case study pages, and in the table region of the data-table slide layout. The first row is the header row. A cell holds plain text, bold, italic and :data[key]. A column of numbers with no alignment marker aligns right; a number may carry a sign or a unit (31%, +4.2, $1,200, 21 min). A heading or a paragraph above it names it, and a plain line below it gives the source.",
   form: "pipe-table",
   schema: {},
   example: {

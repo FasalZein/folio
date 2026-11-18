@@ -13,14 +13,14 @@ import { checkNotes, rejectNotes } from "../notes";
 import { findRawHtml, formatRawHtml, type RawHtmlPlace } from "../raw-html";
 import { checkPictures } from "../picture";
 import { findAddressProblems } from "../source-addresses";
-import { checkFields, formatProblem, NUMBER, type LocatedProblem, type SourceLocation } from "./check";
+import { checkFields, formatProblem, type LocatedProblem, type SourceLocation } from "./check";
 import type { ComponentNode, MarkdownBody } from "./definition";
 import { fencedComponent } from "./fenced-block";
 import { componentOfForm, namesOfForm } from "./index";
 import { rejectCovers } from "./cover";
 import { barChart } from "./bar-chart";
 import { callout } from "./callout";
-import { dataTable, NUMBER_CELL_CLASS } from "./data-table";
+import { dataTable, NUMBER_CELL_CLASS, TABLE_NUMBER } from "./data-table";
 import { label } from "./label";
 import { mark } from "./mark";
 
@@ -357,14 +357,14 @@ function columnAlignment(node: Table): AlignType[] {
 /** styles/gulf/DESIGN.md "Data table": a body cell that holds a number gets the number class, so it does not wrap. */
 function markNumberCells(row: TableRow): TableRow {
   const children = row.children.map((cell) =>
-    NUMBER.test(plainText(cell).trim()) ? { ...cell, data: { ...cell.data, hProperties: { ...cell.data?.hProperties, className: [NUMBER_CELL_CLASS] } } } : cell,
+    TABLE_NUMBER.test(plainText(cell).trim()) ? { ...cell, data: { ...cell.data, hProperties: { ...cell.data?.hProperties, className: [NUMBER_CELL_CLASS] } } } : cell,
   );
   return { ...row, children };
 }
 
 /** Right when every body cell of the column is a number, else no alignment. */
 function numberAlignment(body: readonly TableRow[], column: number): AlignType {
-  return body.length > 0 && body.every((row) => NUMBER.test(plainText(row.children[column]).trim())) ? "right" : null;
+  return body.length > 0 && body.every((row) => TABLE_NUMBER.test(plainText(row.children[column]).trim())) ? "right" : null;
 }
 
 /** What an author calls an inline node a cell does not allow, or undefined when a cell allows it. */

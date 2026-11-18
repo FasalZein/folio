@@ -4,7 +4,7 @@
 import { test } from "bun:test";
 import { expectReferenceImages } from "./reference-image";
 
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 
 test(
   "levels 2, 3 and 4 to 6 each draw in their own look and match the stored reference images (T5)",

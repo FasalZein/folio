@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { COMPONENTS } from "./components/index";
+import { STYLED_PARTS } from "./components/index";
 import { FolioError } from "./errors";
 import { NotAFontError, readFontFile, type FontFileFacts } from "./font-file";
 import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleKind, type RoleName, type TypeField } from "./roles";
@@ -133,12 +133,13 @@ function roleValues(where: string, roles: Json): RoleValues {
  */
 function componentVariants(where: string, value: unknown): ComponentVariants {
   if (!isObject(value)) fail(where, "variants", "an object of component names to variant names", value);
-  const unknown = Object.keys(value).filter((name) => !COMPONENTS.has(name));
+  const known = STYLED_PARTS.map((part) => part.name);
+  const unknown = Object.keys(value).filter((name) => !known.includes(name));
   if (unknown.length > 0) {
-    throw new StyleError(`${where}: variants: unknown component${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")} (known: ${[...COMPONENTS.keys()].join(", ")})`);
+    throw new StyleError(`${where}: variants: unknown component${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")} (known: ${known.join(", ")})`);
   }
   const chosen = new Map<string, string>();
-  for (const [name, { variants }] of COMPONENTS) chosen.set(name, chosenVariant(where, name, variants, value[name]));
+  for (const { name, variants } of STYLED_PARTS) chosen.set(name, chosenVariant(where, name, variants, value[name]));
   return chosen;
 }
 

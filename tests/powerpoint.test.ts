@@ -20,8 +20,8 @@ const fixtures = join(import.meta.dir, "fixtures", "deck");
 const harbourStyle = join(import.meta.dir, "fixtures", "styles", "harbour");
 const gulfStyle = join(import.meta.dir, "..", "styles", "gulf", "style.json");
 const reportSource = join(import.meta.dir, "fixtures", "report", "report.md");
-const BUILD_TIMEOUT_MS = 90_000;
-const SOFFICE_TIMEOUT_MS = 120_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
+const SOFFICE_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 const SLIDES = 3;
 
 let workDir: string;
