@@ -3,7 +3,7 @@
 // src/tile-grid-boxes.ts.
 import type { Nodes } from "mdast";
 import type { FilledRegion, Slide } from "./deck";
-import type { ShapeParagraph, SlideParagraph, TextRun, TextShape, ThemeColour, DeckTheme } from "./deck-writer";
+import type { PictureShape, ShapeParagraph, SlideParagraph, TextRun, TextShape, ThemeColour, DeckTheme } from "./deck-writer";
 import { BENTO_TILES, blockBoxes, cardGridBoxes, statRowBoxes } from "./tile-grid-boxes";
 import { LEAD_NUMBER_SCALE, statRow } from "./components/stat-row";
 import { card } from "./components/card";
@@ -12,7 +12,7 @@ import { regionsOf, type GridBox, type Region, type SlideLayoutName } from "./sl
 import { bodySizePt, lengthPt, type Style } from "./style";
 import { isComponent, paragraphRuns, plainLines, plainRuns, regionParagraphs, type StatItem } from "./deck-pptx-text";
 import { titleLabelShapes } from "./deck-pptx-label";
-import { cardOf, GRID_PER_PT, inches, paragraph, ROLE_COLOUR, roleType, wrappedLines, type Fill, type Measure, type Notice, type SlideContent, type TileContext } from "./deck-pptx-type";
+import { regionPicture, cardOf, GRID_PER_PT, inches, paragraph, ROLE_COLOUR, roleType, wrappedLines, type Fill, type Measure, type Notice, type SlideContent, type TileContext } from "./deck-pptx-type";
 
 type StatTile = StatItem & { fill?: Fill | undefined; lead?: boolean | undefined };
 
@@ -177,9 +177,16 @@ export function tileGridSlide(slide: Slide, style: Style, theme: DeckTheme, meas
   const before: TextShape[] = [];
   const after: TextShape[] = [];
   const filledRegions: string[] = [];
+  const pictures: PictureShape[] = [];
   const boxes = new Map<string, Region>(regionsOf("tile-grid"));
   for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
     const box = boxes.get(region.name)!.box;
+    const picture = regionPicture(region, box, style);
+    if (picture !== undefined) {
+      pictures.push(picture);
+      filledRegions.push(region.name);
+      continue;
+    }
     const { labels, shapes } = titleLabelShapes("tile-grid", region, box, ctx);
     before.push(...shapes);
     if (region.name === "tiles" && region.body.some((block) => isComponent(block, statRow.name) || isComponent(block, gridComponent.name))) {
@@ -191,6 +198,6 @@ export function tileGridSlide(slide: Slide, style: Style, theme: DeckTheme, meas
     const paragraphs = regionParagraphs({ ...region, body: region.body.filter((block) => !labels.includes(block)) }, style.variants, notice);
     if (paragraphs.length > 0) text[region.name] = paragraphs;
   }
-  return { text, charts: [], shapes: { before, after, filledRegions } };
+  return { text, charts: [], shapes: { before, after, pictures, filledRegions } };
 }
 

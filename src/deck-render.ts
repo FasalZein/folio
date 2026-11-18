@@ -7,6 +7,7 @@ import { CHART_COLUMNS, regionsOf, STAGE, type GridBox, type Region } from "./sl
 import { ROLE_NAMES, SPACE_ROLE_NAMES, type SpaceRoleName, type TypeRoleName } from "./roles";
 import { bodySizePt, lengthPt, type Style } from "./style";
 import { logoDataUrl, slideCoverLogoBox } from "./logos";
+import { containedBox, pictureOf } from "./picture";
 
 // The HTML renderer of a deck (D13): each slide is one page of the document
 // type's page size, and each filled region is a box placed on the slide grid
@@ -51,6 +52,21 @@ function placed(body: MarkdownBody, box: PlaceBox | undefined): MarkdownBody {
   return body.map((node) => (node.type === "folioComponent" ? { ...node, place } : node));
 }
 
+/**
+ * D111: a picture in a slide region shows whole inside it. Its box is worked
+ * out from the file's size, as the PowerPoint writer does
+ * (src/deck-pptx-diagrams.ts), and set on the picture as shares of the region.
+ */
+function placedPicture(block: MarkdownBody[number], region: GridBox): MarkdownBody[number] {
+  const picture = pictureOf(block);
+  if (picture === undefined || block.type !== "paragraph") return block;
+  const box = containedBox(picture, region);
+  const share = (n: number, of: number) => `${((n / of) * 100).toFixed(4)}%`;
+  const style = `left: ${share(box.x - region.x, region.width)}; top: ${share(box.y - region.y, region.height)}; width: ${share(box.width, region.width)}; height: ${share(box.height, region.height)};`;
+  const img: Element = { type: "element", tagName: "img", properties: { src: picture.src, alt: picture.description, style }, children: [] };
+  return { ...block, data: { ...block.data, hChildren: [img] } };
+}
+
 async function slideElement(slide: Slide, style: Style, slideHeightMm: number, html: ReturnType<typeof treeToHtml>): Promise<Element> {
   const roles = new Map<string, Region>(regionsOf(slide.layout));
   const regions: Element[] = [];
@@ -58,7 +74,7 @@ async function slideElement(slide: Slide, style: Style, slideHeightMm: number, h
     const definition = roles.get(region.name);
     // parseDeck keeps only regions of the slide's layout.
     if (definition === undefined) throw new Error(`layout ${slide.layout} has no region ${region.name}`);
-    const tree = (await html.run({ type: "root", children: placed(region.body, boxOf(slide, definition.box, style, slideHeightMm)) })) as HastRoot;
+    const tree = (await html.run({ type: "root", children: placed(region.body.map((block) => placedPicture(block, definition.box)), boxOf(slide, definition.box, style, slideHeightMm)) })) as HastRoot;
     regions.push({
       type: "element",
       tagName: "div",
@@ -166,6 +182,8 @@ html { font-size: calc(var(--body-size) / var(--slide-type-scale)); }
 .region { position: absolute; overflow: hidden; }
 .slide-logo { position: absolute; display: block; }
 .region > :last-child { margin-bottom: 0; }
+.region > figure { margin: 0; }
+.region > figure > img { position: absolute; }
 ${REGION_ROLES.map((role) => `.region-${role}, .region-${role} h1, .region-${role} h2, .region-${role} h3 { ${typeRole(role)} }`).join("\n")}
 ${LAYOUT_CSS}
 `;
