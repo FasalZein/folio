@@ -44,7 +44,7 @@ function codeParts(markdown: string): { fences: string[]; tags: string[]; spans:
 }
 
 /** Fence tags that name a code language, not a component: the forms a skill file uses to show a source or a shell line. */
-const LANGUAGE_TAGS = new Set(["yaml", "markdown", "md", "sh", "bash", "text"]);
+const LANGUAGE_TAGS = new Set(["yaml", "json", "markdown", "md", "sh", "bash", "text"]);
 
 type Known = { program: Set<string>; commands: Set<string>; flags: Set<string>; components: Set<string>; layouts: Set<string>; regions: Set<string>; types: Set<string>; styles: Set<string>; keys: Set<string> };
 

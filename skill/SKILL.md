@@ -1,6 +1,6 @@
 ---
 name: folio
-description: "folio: designed documents and decks from Markdown, as PDF and PowerPoint. Use when making or rebuilding a report, one-pager or deck, writing a deck from a document, needing a component or variant folio lacks, or converting a press document."
+description: "folio: designed documents and decks from Markdown, as PDF and PowerPoint. Use when making or rebuilding a report, one-pager or deck, writing a deck from a document, needing a component or variant folio lacks, converting a press document, or making a brand kit."
 ---
 
 # folio
@@ -11,6 +11,7 @@ folio turns a Markdown **source** into a **document** (A4 pages) or a **deck** (
 
 Read the reference file of your branch before step 2, then come back to the steps.
 
+- The owner names a brand or asks for a **brand kit**: [brand-kit.md](brand-kit.md).
 - A **deck** made from an existing document: [deck-from-document.md](deck-from-document.md).
 - The content needs a component or a **variant** that `folio describe` does not list: [new-component.md](new-component.md).
 - The source is an old press document (front matter with `template:`, HTML `<div class=...>` blocks): [convert-press.md](convert-press.md).
@@ -46,7 +47,7 @@ confidentiality: Internal
 ---
 ```
 
-Choose each component by its content: `folio describe` lists every component and slide layout with its purpose; `folio describe <component>` prints its fields, its variants and one example that builds. Copy the form from that example. The style picks the variant of each component; the source picks the component and fills its fields. In a document, the front matter title is the document title; open each section with a `##` heading, because the contents list and the running header read that level. Write a deck slide by slide, each slide in a **slide layout** that `folio describe` lists. A **data table** is a plain Markdown pipe table, and a **picture** is a Markdown image; `folio describe` with no name says where each builds. A picture comes from the owner or is made with the imagegen skill: save its PNG or JPEG file beside the source, and write its path relative to the source. Give each picture a description of what it shows; it is the alternative text, and the build fails on an empty one. To take numbers from a data file, name it with the front matter key `data`; `folio describe` of a fenced component shows how a field takes a value by key.
+Choose each component by its content: `folio describe` lists every component and slide layout with its purpose; `folio describe <component>` prints its fields, its variants and one example that builds. Copy the form from that example. The style picks the variant of each component; the source picks the component and fills its fields. In a document, the front matter title is the document title; open each section with a `##` heading, because the contents list and the running header read that level. Write a deck slide by slide, each slide in a **slide layout** that `folio describe` lists. A **data table** is a plain Markdown pipe table, and a **picture** is a Markdown image; `folio describe` with no name says where each builds. On a deck, a table goes in the `:::table` region of a `data-table` slide. On a deck, a picture stands alone in a slide region. A picture comes from the owner or is made with the imagegen skill: save its PNG or JPEG file beside the source, and write its path relative to the source. Give each picture a description of what it shows; it is the alternative text, and the build fails on an empty one. To take numbers from a data file, name it with the front matter key `data`; `folio describe` of a fenced component shows how a field takes a value by key.
 
 Defaults when the brief is silent, each recorded in the step 7 report:
 
