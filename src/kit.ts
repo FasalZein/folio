@@ -1,8 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { parseDocument } from "yaml";
 import { embeddingForbidden } from "./font-file";
 import { FrontMatterError } from "./front-matter";
+import { yamlValues } from "./yaml-values";
 import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleName, type TypeRoleName } from "./roles";
 import { checkKeys, checkRoleFonts, COLOUR, FAMILY, fail, fontFiles, isObject, isStylePath, loadStyle, str, StyleError, typeWeight, type FontFile, type Json, type RoleValues, type Style, type TypeValue } from "./style";
 
@@ -13,10 +15,14 @@ import { checkKeys, checkRoleFonts, COLOUR, FAMILY, fail, fontFiles, isObject, i
 // every other value stays the style's. The source names the kit folder with
 // the front matter key "kit"; every kit fault fails at that front matter line.
 // D29, D117: the kit register maps a kit name to its folder, so front matter
-// may name a kit instead of giving its path. Later tickets extend this module:
-// the voice file (#108) and the logo drawing (#109).
+// may name a kit instead of giving its path. D118: the optional voice.md lists
+// banned items (src/voice.ts checks the source). Later tickets extend this
+// module: the logo drawing (#109).
 
 const KIT_FILE = "kit.json";
+const VOICE_FILE = "voice.md";
+const VOICE_KEYS = ["banned"] as const;
+const FENCE = "---";
 const KIT_KEYS = ["name", "style", "colours", "type", "fonts", "logos"] as const;
 const REQUIRED_KIT_KEYS = ["name", "logos"] as const;
 /** D116: a kit sets these fields of a type role; the other type fields stay with the style. */
@@ -48,7 +54,12 @@ export type Kit = {
   type: Partial<Record<TypeRoleName, KitTypeValue>>;
   fonts: FontFile[];
   logos: Record<(typeof LOGO_KEYS)[number], Logo>;
+  /** D118: the kit's voice.md, or undefined when the kit has none (then nothing is banned). */
+  voice: Voice | undefined;
 };
+
+/** D118: a voice file's path and the banned items of its front matter. Its Markdown body is copy rules for the agent. */
+export type Voice = { path: string; banned: readonly string[] };
 
 /** Where the front matter names the kit: the source as written and the line of its "kit" key. */
 export type KitPlace = { file: string; line: number };
@@ -181,7 +192,37 @@ function readKit(folder: string): Kit {
     type: data.type === undefined ? {} : kitType(where, data.type),
     fonts: data.fonts === undefined ? [] : kitFonts(where, folder, data.fonts),
     logos: kitLogos(where, folder, data.logos),
+    voice: readVoice(join(folder, VOICE_FILE)),
   };
+}
+
+/**
+ * D118: voice.md may start with front matter, YAML between two "---" lines,
+ * whose key "banned" lists the banned items, each a non-empty string. The
+ * rest is copy rules for the agent; folio does not read it.
+ */
+function readVoice(path: string): Voice | undefined {
+  if (!existsSync(path)) return undefined;
+  const where = `voice file ${path}`;
+  const lines = readFileSync(path, "utf8").split("\n");
+  if (lines[0]?.trimEnd() !== FENCE) return { path, banned: [] };
+  const close = lines.findIndex((line, i) => i > 0 && line.trimEnd() === FENCE);
+  if (close < 0) throw new StyleError(`${where}: no closing "${FENCE}" line after its front matter`);
+  const yaml = lines.slice(1, close).join("\n");
+  const doc = parseDocument(yaml);
+  const [error] = doc.errors;
+  if (error !== undefined) throw new StyleError(`${where}: front matter is not valid YAML: ${(error.message.split("\n")[0] ?? "").replace(/ at line \d+, column \d+:$/, "")}`);
+  const read = yamlValues(doc, yaml);
+  if ("reason" in read) throw new StyleError(`${where}: front matter is not valid YAML: ${read.reason}`);
+  const data = read.value ?? {};
+  if (!isObject(data)) fail(where, "the front matter", "keys", data);
+  checkOptionalKeys(where, data, VOICE_KEYS, []);
+  return { path, banned: data.banned === undefined ? [] : bannedList(where, data.banned) };
+}
+
+function bannedList(where: string, value: unknown): string[] {
+  if (!Array.isArray(value)) fail(where, "banned", "a list of banned items, one \"- item\" per line", value);
+  return value.map((item: unknown, i) => str(where, `banned item ${i + 1}`, item, NOT_EMPTY, "a non-empty string"));
 }
 
 /** Fails on a key outside allowed or a missing required key. */
