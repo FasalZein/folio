@@ -4,17 +4,16 @@ Markdown to designed documents and decks: a command-line pipeline and an agent s
 
 - Use the words in `GLOSSARY.md` as written. "Style", "brand kit", "variant", "tone" and "edition" each mean one thing here.
 - Brand kits are private and live outside this repository (D29, D36). Do not commit a company's colours, fonts, logos or voice files here.
-- Run builds and tests through `heavy -- <command>`.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `heavy -- bun run verify` | Typecheck and the whole test set. Run before handoff. Needs nix: `tests/pptx-validation.test.ts` runs the Open XML validator (`tools/pptx-validator`) with a .NET SDK from a pinned nixpkgs revision; on a fresh machine the first run downloads the SDK and the NuGet packages. |
-| `FOLIO_UPDATE_REFERENCE=1 heavy -- bun test <one test file>` | Writes or updates the stored reference images of that one test file. Never run it on the whole test set: it would rewrite every stored image. |
-| `heavy -- bun scripts/crap.ts <file>...` | CRAP score of each function in the named files against the cleaner gate of 6; exit 1 when one is over. A `crap: warning: lizard lost its place` line names a file whose scores can be wrong or missing (#75): rewrite the named spot so lizard reads the file whole. Slow: it runs the whole test set under Node coverage. Needs `uvx` and network access on its first run (pinned c8 and lizard). |
-| `heavy --slots 2 -- bun run mutate <src file> [<test files>] [--force]` | StrykerJS mutation score of one source file (default test file `tests/<name>.test.ts`); results in `reports/`, which git ignores. Take a hardener gate score with `--force`: a saved result can be stale after an edit elsewhere in the mutated file or a change to `package.json`, `bun.lock`, `tsconfig.json`, `stryker.config.mjs` or `scripts/`. |
-| `heavy -- bun src/cli.ts sample <style name or path>` | Builds the sample sheet of a style (D33, D71) from `samples/sheet.md` and `samples/deck.md` into `./<style>-sample/` in the working folder: a copy of each source with the style in its front matter, an output folder beside each (D59), and `contact.png` of every page. Every build check runs. |
+| `bun run verify` | Typecheck and the whole test set. Run before handoff. Needs nix: `tests/pptx-validation.test.ts` runs the Open XML validator (`tools/pptx-validator`) with a .NET SDK from a pinned nixpkgs revision; on a fresh machine the first run downloads the SDK and the NuGet packages. |
+| `FOLIO_UPDATE_REFERENCE=1 bun test <one test file>` | Writes or updates the stored reference images of that one test file. Never run it on the whole test set: it would rewrite every stored image. |
+| `bun scripts/crap.ts <file>...` | CRAP score of each function in the named files against the cleaner gate of 6; exit 1 when one is over. A `crap: warning: lizard lost its place` line names a file whose scores can be wrong or missing (#75): rewrite the named spot so lizard reads the file whole. Slow: it runs the whole test set under Node coverage. Needs `uvx` and network access on its first run (pinned c8 and lizard). |
+| `bun run mutate <src file> [<test files>] [--force]` | StrykerJS mutation score of one source file (default test file `tests/<name>.test.ts`); results in `reports/`, which git ignores. Take a hardener gate score with `--force`: a saved result can be stale after an edit elsewhere in the mutated file or a change to `package.json`, `bun.lock`, `tsconfig.json`, `stryker.config.mjs` or `scripts/`. |
+| `bun src/cli.ts sample <style name or path>` | Builds the sample sheet of a style (D33, D71) from `samples/sheet.md` and `samples/deck.md` into `./<style>-sample/` in the working folder: a copy of each source with the style in its front matter, an output folder beside each (D59), and `contact.png` of every page. Every build check runs. |
 | `bun src/cli.ts doctor` | The install check (D97): one line per check (the `folio` command on PATH, Chrome for the pinned Playwright, each shipped style's font files); exit 1 with a `folio:` fix line for each missing item. `cd <repo> && bun link` puts `folio` in `~/.bun/bin`. Tests run it with a made PATH (`tests/doctor.test.ts`), so the owner's PATH does not change their result. |
 | `bunx playwright install --only-shell chromium` | One-time install of the Chrome build that the exact `playwright` version in `package.json` pins. Tests fail to launch Chrome without it. |
 
@@ -22,7 +21,7 @@ Markdown to designed documents and decks: a command-line pipeline and an agent s
 - When you start a CRAP run and will keep editing: it tests the source in the folder while it runs, so run it from a `git archive` copy. Its full test log is `reports/crap/test-run.log`.
 - When a script must clean up on SIGTERM: use `Bun.spawn`, not `Bun.spawnSync`, which blocks signal handlers (see `run()` in `scripts/crap.ts`).
 - When you read YAML: go through `src/yaml-values.ts`. The yaml package throws a ReferenceError from `toJS()` on an alias fault, with an empty errors list.
-- When a test runs with a temp HOME: set `PLAYWRIGHT_BROWSERS_PATH=~/Library/Caches/ms-playwright`. heavy keeps its slot state under HOME, so run heavy with the real HOME and set the temp HOME inside the command (see `tests/doctor.test.ts`).
+- When a test runs with a temp HOME: set `PLAYWRIGHT_BROWSERS_PATH=~/Library/Caches/ms-playwright` (see `tests/doctor.test.ts`).
 - When you copy spacing into or out of a style: the `space-*` steps in `styles/gulf/style.json` are in rem of the 9.5 pt body (1rem is about 12.67 px), so px values with the same numbers draw larger.
 - When you change the `playwright` version: keep it exact (no `^`), then rerun the install command.
 - `typescript` is the native Go `tsc`, pinned at `7.1.0-beta`: the owner asked for the 7.1 line (13 Nov 2026). When you bump it, stay on 7.1.
