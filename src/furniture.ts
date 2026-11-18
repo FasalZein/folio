@@ -12,8 +12,8 @@
 /** The front matter values that page furniture shows. */
 export type FurnitureContent = { title: string; confidentiality: string };
 
-/** A page margin box at the head or the foot of the page. */
-const MARGIN_BOXES = ["top-left", "bottom-left", "bottom-center", "bottom-right"] as const;
+/** A page margin box at the head or the foot of the page. A kit's logo takes the top right (src/logos.ts, #109). */
+const MARGIN_BOXES = ["top-left", "top-right", "bottom-left", "bottom-center", "bottom-right"] as const;
 type MarginBox = (typeof MARGIN_BOXES)[number];
 
 /** Margin box rules that empty every box the furniture uses: for a page with no furniture, such as the cover (#31). */
