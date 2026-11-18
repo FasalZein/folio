@@ -52,7 +52,7 @@ function tiles(xml: string): Tile[] {
 describe("a big number tile", () => {
   test("allows for the label lines the text fit prediction gives, with a no-break space in the label", async () => {
     const style = loadStyle("gulf");
-    const pptx = await renderDeckPptx(parseDeck(deckSource, "tiles.md", undefined), style, "tiles.md");
+    const pptx = await renderDeckPptx(parseDeck(deckSource, "tiles.md", ".", undefined), style, "tiles.md");
     const [short, nbsp] = tiles(strFromU8(unzipSync(pptx.bytes)["ppt/slides/slide1.xml"]!));
     expect(nbsp!.label.text).toBe(NBSP_LABEL);
     // The label role's upright font file: what the prediction and the tile measure with.

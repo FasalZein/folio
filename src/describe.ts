@@ -28,7 +28,7 @@ const FORM_TEXT: Record<ComponentForm, string> = {
 const DOCTOR_LINE = "install check: run folio doctor before the first build; it checks the folio command, Chrome and each style's font files, and prints the fix for what is missing";
 
 /** D109: the picture form, which is Markdown and no component. */
-const PICTURE_LINE = `picture: ${PICTURE_FORM} on its own line in the body of a document of these types: ${PICTURE_PAGE_TYPES}; the path is relative to the source file and names a PNG or JPEG file; the description is required and is the alternative text; the optional "Caption" prints under the picture; the picture takes the column width. Not on slides yet`;
+const PICTURE_LINE = `picture: ${PICTURE_FORM} on its own line in the body of a document of these types: ${PICTURE_PAGE_TYPES}; the path is relative to the source file and names a PNG or JPEG file; the description is required and is the alternative text; the optional "Caption" prints under the picture; the picture takes the column width. On a deck a picture stands alone in a slide region, with no caption, and shows whole inside the region`;
 
 /** One line per component: "name (form): purpose"; then, after a blank line, one line per slide layout with its regions; then the picture line and the install check line. */
 export function describeAll(): string {
