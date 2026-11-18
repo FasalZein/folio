@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { STYLED_PARTS } from "./components/index";
 import { FolioError } from "./errors";
 import { NotAFontError, readFontFile, type FontFileFacts } from "./font-file";
+import type { Kit } from "./kit";
 import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleKind, type RoleName, type TypeField } from "./roles";
 
 // D26: a style is data only. A style file is JSON with exactly these keys.
@@ -19,8 +20,8 @@ export type FontFile = { family: string; path: string; weight: string; style: "n
 /** D26: component name to the variant the style chooses, for every component. */
 export type ComponentVariants = ReadonlyMap<string, string>;
 
-/** D115: the brand kit a build applies over the style: its name and the roles it set, so a check can name the kit. */
-export type AppliedKit = { name: string; roles: ReadonlySet<RoleName> };
+/** D115: the brand kit a build applies over the style: its name and the roles it set, so a check can name the kit, and its logos (#109). */
+export type AppliedKit = { name: string; roles: ReadonlySet<RoleName>; logos: Kit["logos"] };
 
 export type Style = { name: string; fonts: FontFile[]; variants: ComponentVariants; roles: RoleValues; kit?: AppliedKit };
 
@@ -59,10 +60,11 @@ export function isObject(value: unknown): value is Json {
  * Resolves a style name (a folder in styles/) or a path to a style file or its
  * folder. A relative path resolves against baseDir.
  */
+/** A slash, a backslash or a .json ending makes a style reference a path; otherwise it names a shipped style. */
+export const isStylePath = (ref: string): boolean => /[/\\]|\.json$/.test(ref);
+
 function styleFilePath(ref: string, baseDir: string): string {
-  // A slash, a backslash or a .json ending makes the reference a path.
-  const isPath = /[/\\]|\.json$/.test(ref);
-  const path = isPath ? resolve(baseDir, ref) : join(SHIPPED_STYLES, ref, STYLE_FILE);
+  const path = isStylePath(ref) ? resolve(baseDir, ref) : join(SHIPPED_STYLES, ref, STYLE_FILE);
   const file = existsSync(path) && statSync(path).isDirectory() ? join(path, STYLE_FILE) : path;
   if (!existsSync(file)) throw new StyleError(`style not found: ${ref}`);
   return file;
