@@ -2,7 +2,8 @@
 // geometry, the theme and its colour slot of each colour role, a type role's
 // settings on a slide, the tracked line width and line wrap, and the shapes
 // every slide kind uses (a filled card, a paragraph).
-import type { Box, Card, DeckTheme, ShapeParagraph, TextRun, ThemeColour, ThemeFont, BarChartSpec, SlideParagraph, SlideShapes } from "./deck-writer";
+import type { Nodes } from "mdast";
+import type { PictureShape, Box, Card, DeckTheme, ShapeParagraph, TextRun, ThemeColour, ThemeFont, BarChartSpec, SlideParagraph, SlideShapes } from "./deck-writer";
 import { FIXED_COLOUR_ROLES } from "./deck-writer";
 import type { ColourRole } from "./diagram";
 import { FolioError } from "./errors";
@@ -11,6 +12,7 @@ import { STAGE, type GridBox, type Region } from "./slide-layouts";
 import type { RoleName, TypeRoleName } from "./roles";
 import { bodySizePt, lengthPt, type Style } from "./style";
 import { FILLS } from "./components/card";
+import { containedBox, pictureOf } from "./picture";
 
 /** A style value the PowerPoint file cannot hold. */
 export class PowerPointError extends FolioError {}
@@ -146,4 +148,16 @@ export function cardOf(fill: Fill, padding: number, ctx: TileContext): Card {
 
 
 export const toInches = (grid: number) => grid / GRID_PER_INCH;
+
+/**
+ * D110, D111: the native picture of a region that holds one picture alone
+ * (parseDeck allows no other block beside it), placed whole inside the
+ * region as the HTML places it (src/deck-render.ts); or none.
+ */
+export function regionPicture(region: { name: string; body: readonly Nodes[] }, box: GridBox, style: Style): PictureShape | undefined {
+  const picture = region.body.length === 1 ? pictureOf(region.body[0]!) : undefined;
+  if (picture === undefined) return undefined;
+  const radius = lengthPt(style.roles["radius-card"], bodySizePt(style)) / POINTS_PER_INCH;
+  return { name: `${region.name}-picture`, box: inches(containedBox(picture, box)), src: picture.src, description: picture.description, radius };
+}
 export const NO_INSETS = { left: 0, top: 0, right: 0, bottom: 0 } as const;

@@ -4,7 +4,7 @@
 // and the tile grid.
 import type { Nodes } from "mdast";
 import type { FilledRegion, Slide } from "./deck";
-import type { DeckTheme, DiagramGroup, LineShape, ShapeParagraph, SlideParagraph, TextShape, ThemeColour } from "./deck-writer";
+import type { PictureShape, DeckTheme, DiagramGroup, LineShape, ShapeParagraph, SlideParagraph, TextShape, ThemeColour } from "./deck-writer";
 import type { GridDiagram } from "./diagram";
 import { drawnPoints, FLOW_LOOK, flowTexts, lineMiddle, type FlowDiagram, type FlowPoint } from "./flow-diagram";
 import { flowStage, gridDiagramBoxes } from "./diagram-boxes";
@@ -15,7 +15,7 @@ import type { TypeRoleName } from "./roles";
 import { bodySizePt, lengthPt, type Style } from "./style";
 import { plainRuns, regionParagraphs } from "./deck-pptx-text";
 import { titleLabelShapes } from "./deck-pptx-label";
-import { cardOf, GRID_PER_PT, inches, lineWidthPt, NO_INSETS, paragraph, POINTS_PER_INCH, ROLE_COLOUR, roleType, toInches, type Measure, type Notice, type SlideContent, type TileContext } from "./deck-pptx-type";
+import { regionPicture, cardOf, GRID_PER_PT, inches, lineWidthPt, NO_INSETS, paragraph, POINTS_PER_INCH, ROLE_COLOUR, roleType, toInches, type Measure, type Notice, type SlideContent, type TileContext } from "./deck-pptx-type";
 
 
 
@@ -174,9 +174,16 @@ export function regionSlide(slide: Slide, style: Style, theme: DeckTheme, measur
   const before: TextShape[] = [];
   const groups: DiagramGroup[] = [];
   const filledRegions: string[] = [];
+  const pictures: PictureShape[] = [];
   const boxes = new Map<string, Region>(regionsOf(slide.layout) as [string, Region][]);
   for (const region of slide.regions as FilledRegion<SlideLayoutName>[]) {
     const box = boxes.get(region.name)!.box;
+    const picture = regionPicture(region, box, style);
+    if (picture !== undefined) {
+      pictures.push(picture);
+      filledRegions.push(region.name);
+      continue;
+    }
     const { labels, shapes } = titleLabelShapes(slide.layout, region, box, ctx);
     before.push(...shapes);
     const native = region.body.filter((block) => {
@@ -189,6 +196,6 @@ export function regionSlide(slide: Slide, style: Style, theme: DeckTheme, measur
     // A region that holds text as well keeps its placeholder, drawn before the group.
     else if (native.length > 0) filledRegions.push(region.name);
   }
-  return { text, charts: [], shapes: { before, after: [], groups: slideUniqueNames(groups), filledRegions } };
+  return { text, charts: [], shapes: { before, after: [], groups: slideUniqueNames(groups), pictures, filledRegions } };
 }
 
