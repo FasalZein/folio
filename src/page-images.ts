@@ -60,8 +60,13 @@ export async function writePageImages(pdfPath: string, dir: string, name: string
         const canvas = document.createElement("canvas");
         canvas.width = Math.round(viewport.width);
         canvas.height = Math.round(viewport.height);
+        // #126: the print intent draws the whole page in one run. The default
+        // display intent pauses after each 15 ms slice until the next
+        // animation frame, and Chrome draws the canvas a little differently
+        // when a frame falls inside the run: the same PDF gave other pixels
+        // from run to run on a loaded host.
         // pdf.js types its canvas as a DOM canvas element; this one is.
-        await pdfPage.render({ canvas: canvas as unknown as Parameters<typeof pdfPage.render>[0]["canvas"], viewport }).promise;
+        await pdfPage.render({ canvas: canvas as unknown as Parameters<typeof pdfPage.render>[0]["canvas"], viewport, intent: "print" }).promise;
         pngs.push(canvas.toDataURL("image/png").split(",")[1] ?? "");
       }
       return pngs;
