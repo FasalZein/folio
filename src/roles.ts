@@ -17,6 +17,8 @@ export const ROLES = {
   "panel-ink": "colour",
   "panel-muted": "colour",
   accent: "colour",
+  // D125: the fill of the endnote marker chip (10% accent over paper, in OKLAB).
+  "accent-tint": "colour",
   "status-positive": "colour",
   "status-caution": "colour",
   "status-negative": "colour",

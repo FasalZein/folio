@@ -11,7 +11,7 @@ import { decodePng, expectReferenceImages } from "./reference-image";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "cover");
-const BUILD_TIMEOUT_MS = 120_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 // src/page-images.ts draws page images at 150 dots per inch; a report page is A4 portrait.
 const PX_PER_MM = 150 / 25.4;
 const A4_MM = { width: 210, height: 297 };

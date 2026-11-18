@@ -5,7 +5,7 @@ import { yamlValues } from "./yaml-values";
 
 // D18: a source starts with front matter: YAML between two "---" lines.
 const REQUIRED_KEYS = ["type", "style", "title", "date", "status", "confidentiality"] as const;
-// Accepted and not used yet: kits are second stage. build.ts loads the data file.
+// build.ts loads the data file and the kit (src/kit.ts).
 const OPTIONAL_KEYS = ["kit", "data", "version"] as const;
 const KEYS: readonly string[] = [...REQUIRED_KEYS, ...OPTIONAL_KEYS];
 const FENCE = "---";

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { COMPONENTS } from "./components/index";
+import { STYLED_PARTS } from "./components/index";
 import { FolioError } from "./errors";
 import { NotAFontError, readFontFile, type FontFileFacts } from "./font-file";
 import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleKind, type RoleName, type TypeField } from "./roles";
@@ -19,13 +19,16 @@ export type FontFile = { family: string; path: string; weight: string; style: "n
 /** D26: component name to the variant the style chooses, for every component. */
 export type ComponentVariants = ReadonlyMap<string, string>;
 
-export type Style = { name: string; fonts: FontFile[]; variants: ComponentVariants; roles: RoleValues };
+/** D115: the brand kit a build applies over the style: its name and the roles it set, so a check can name the kit. */
+export type AppliedKit = { name: string; roles: ReadonlySet<RoleName> };
+
+export type Style = { name: string; fonts: FontFile[]; variants: ComponentVariants; roles: RoleValues; kit?: AppliedKit };
 
 export class StyleError extends FolioError {}
 
 // Value shapes. They also keep CSS out of a style file: a value can only be a
 // colour, a length, a number or a plain font family name.
-const COLOUR = /^#[0-9a-fA-F]{6}$/;
+export const COLOUR = /^#[0-9a-fA-F]{6}$/;
 const ABSOLUTE_UNITS = ["px", "pt", "mm", "cm", "in"];
 // D73: on a slide a type size is multiplied by the slide type scale; an em size
 // is relative to its parent, which is already scaled, so it would scale twice (#51).
@@ -33,11 +36,11 @@ const TYPE_SIZE_UNITS = [...ABSOLUTE_UNITS, "rem"];
 const LENGTH = lengthShape([...TYPE_SIZE_UNITS, "em"]);
 const ABSOLUTE_LENGTH = lengthShape(ABSOLUTE_UNITS);
 const TYPE_SIZE = lengthShape(TYPE_SIZE_UNITS);
-const FAMILY = /^[A-Za-z0-9 ]+$/;
+export const FAMILY = /^[A-Za-z0-9 ]+$/;
 const FONT_WEIGHT = /^\d{1,4}( \d{1,4})?$/;
 const MAX_FONT_WEIGHT = 1000;
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 
 function lengthShape(units: readonly string[]): RegExp {
   return new RegExp(`^(0|-?(\\d+(\\.\\d+)?|\\.\\d+)(${units.join("|")}))$`);
@@ -48,7 +51,7 @@ function lengthIn(units: readonly string[]): string {
   return `a length in ${units.slice(0, -1).join(", ")} or ${units.at(-1)}`;
 }
 
-function isObject(value: unknown): value is Json {
+export function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -65,7 +68,7 @@ function styleFilePath(ref: string, baseDir: string): string {
   return file;
 }
 
-function checkKeys(where: string, value: Json, expected: readonly string[], what: string): void {
+export function checkKeys(where: string, value: Json, expected: readonly string[], what: string): void {
   const missing = expected.filter((key) => !(key in value));
   if (missing.length > 0) {
     throw new StyleError(`${where}: missing ${what}${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}`);
@@ -76,11 +79,11 @@ function checkKeys(where: string, value: Json, expected: readonly string[], what
   }
 }
 
-function fail(where: string, key: string, expected: string, value: unknown): never {
+export function fail(where: string, key: string, expected: string, value: unknown): never {
   throw new StyleError(`${where}: ${key} must be ${expected}, got ${JSON.stringify(value)}`);
 }
 
-function str(where: string, key: string, value: unknown, shape: RegExp, expected: string): string {
+export function str(where: string, key: string, value: unknown, shape: RegExp, expected: string): string {
   if (typeof value !== "string" || !shape.test(value)) fail(where, key, expected, value);
   return value;
 }
@@ -97,11 +100,14 @@ function typeValue(where: string, role: string, value: unknown): TypeValue {
   return {
     family: str(where, field("family"), value.family, FAMILY, "a font family name"),
     size: str(where, field("size"), value.size, TYPE_SIZE, lengthIn(TYPE_SIZE_UNITS)),
-    weight: num(where, field("weight"), value.weight, (n) => Number.isInteger(n) && n >= 1 && n <= MAX_FONT_WEIGHT, "a font weight from 1 to 1000"),
+    weight: typeWeight(where, field("weight"), value.weight),
     "line-height": num(where, field("line-height"), value["line-height"], (n) => n > 0, "a positive number"),
     tracking: str(where, field("tracking"), value.tracking, LENGTH, "a length"),
   };
 }
+
+/** The weight of a type role: a whole number from 1 to 1000. */
+export const typeWeight = (where: string, key: string, value: unknown): number => num(where, key, value, (n) => Number.isInteger(n) && n >= 1 && n <= MAX_FONT_WEIGHT, "a font weight from 1 to 1000");
 
 /** The check and parse of one role value, per role kind. */
 const ROLE_VALUE_CHECKS: Record<RoleKind, (where: string, role: string, value: unknown) => unknown> = {
@@ -127,12 +133,13 @@ function roleValues(where: string, roles: Json): RoleValues {
  */
 function componentVariants(where: string, value: unknown): ComponentVariants {
   if (!isObject(value)) fail(where, "variants", "an object of component names to variant names", value);
-  const unknown = Object.keys(value).filter((name) => !COMPONENTS.has(name));
+  const known = STYLED_PARTS.map((part) => part.name);
+  const unknown = Object.keys(value).filter((name) => !known.includes(name));
   if (unknown.length > 0) {
-    throw new StyleError(`${where}: variants: unknown component${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")} (known: ${[...COMPONENTS.keys()].join(", ")})`);
+    throw new StyleError(`${where}: variants: unknown component${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")} (known: ${known.join(", ")})`);
   }
   const chosen = new Map<string, string>();
-  for (const [name, { variants }] of COMPONENTS) chosen.set(name, chosenVariant(where, name, variants, value[name]));
+  for (const { name, variants } of STYLED_PARTS) chosen.set(name, chosenVariant(where, name, variants, value[name]));
   return chosen;
 }
 
@@ -147,7 +154,7 @@ function chosenVariant(where: string, name: string, variants: readonly string[],
   throw new StyleError(`${where}: variants: component "${name}": unknown variant ${JSON.stringify(variant)} (${allowed})`);
 }
 
-function fontFiles(where: string, styleDir: string, fonts: unknown): FontFile[] {
+export function fontFiles(where: string, styleDir: string, fonts: unknown): FontFile[] {
   if (!Array.isArray(fonts) || fonts.length === 0) fail(where, "fonts", "a list of font files", fonts);
   return fonts.map((font, n) => {
     const at = `fonts[${n}]`;
@@ -199,14 +206,18 @@ export function loadStyle(ref: string, baseDir = process.cwd()): Style {
   const variants = componentVariants(where, data.variants);
   const roles = roleValues(where, data.roles);
   const fonts = fontFiles(where, dirname(file), data.fonts);
-  // D31: the build fails when a font is missing.
+  checkRoleFonts(where, roles, fonts);
+  return { name: data.name, fonts, variants, roles };
+}
+
+/** D31: the build fails when a type role's family has no font file. */
+export function checkRoleFonts(where: string, roles: RoleValues, fonts: readonly FontFile[]): void {
   for (const role of ROLE_NAMES) {
     const value = roles[role];
     if (typeof value === "object" && !fonts.some((font) => font.family === value.family)) {
       throw new StyleError(`${where}: no font file for family "${value.family}" in role ${role}`);
     }
   }
-  return { name: data.name, fonts, variants, roles };
 }
 
 /** D97: the name of every shipped style, one per folder in styles/. */

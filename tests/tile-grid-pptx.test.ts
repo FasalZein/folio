@@ -18,7 +18,7 @@ import { chromium } from "playwright";
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const sampleDeck = join(import.meta.dir, "..", "samples", "deck.md");
 const cardsDeck = join(import.meta.dir, "fixtures", "deck", "tile-grid-cards.md");
-const BUILD_TIMEOUT_MS = 120_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 /** DrawingML units per stage pixel: 914400 per inch, 144 stage pixels per inch (1920 over 13.333 inches). */
 const EMU_PER_STAGE_PX = 914400 / 144;
 

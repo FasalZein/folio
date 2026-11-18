@@ -166,6 +166,17 @@ export type ComponentDefinition<S extends Schema, V extends string = string> = F
   plainText?: (fields: NoInfer<FieldValues<S>>) => string[];
 };
 
+/**
+ * D26: a part of the page whose variant a style chooses: every component, and
+ * the endnote marker (src/endnote-marker.ts), which a source writes as [^1].
+ * Its CSS holds one entry per variant.
+ */
+export type VariantStyling = {
+  readonly name: string;
+  readonly variants: readonly [string, ...string[]];
+  readonly renderers: { readonly html: { readonly css: { readonly [variant: string]: string | readonly string[] } } };
+};
+
 /** A problem that a component's own check finds in checked fields. */
 export type FieldProblem = {
   readonly path: readonly (string | number)[];

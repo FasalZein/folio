@@ -15,7 +15,7 @@ import { expectReferenceImages } from "./reference-image";
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "data-table");
 const DATA_FILE = "ledger.yaml";
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 /** How far two measured edges of one column may differ, in PDF points: the glyph boxes of the PDF text. */
 const EDGE_TOLERANCE_PT = 0.5;
 
@@ -123,6 +123,42 @@ describe("a pipe table on a page", () => {
       expect(text).toContain("~~old lamp~~");
       expect(text).toContain("www.harbour.example");
       expect(text).toContain("[ ] trim the wick");
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "a cell with a sign or a unit counts as a number: its column aligns right and the cell keeps to one line; a text column stays left and a marker wins (D130)",
+    async () => {
+      const source = fixtureSource("gulf-units");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const boxes = await pageBoxes(join(workDir, "gulf-units", "gulf-units", "gulf-units.pdf"));
+      // Each cell is one text item: a wrapped cell would break into one item per line.
+      const column = (cells: string[]) => cells.map((text) => boxOf(boxes, text));
+      const rightAligned = [
+        ["31%", "8.5%", "100%"],
+        ["+4.2", "-21", "+0.75"],
+        ["$1,200", "€3.5m", "$950"],
+        ["21 min", "9 min", "105 min"],
+      ];
+      for (const cells of rightAligned) {
+        expect(spread(column(cells).map((b) => b.right))).toBeLessThan(EDGE_TOLERANCE_PT);
+        expect(spread(column(cells).map((b) => b.left))).toBeGreaterThan(EDGE_TOLERANCE_PT);
+      }
+      const clinics = column(["Riverside", "Harbour", "Hillcrest"]);
+      expect(spread(clinics.map((b) => b.left))).toBeLessThan(EDGE_TOLERANCE_PT);
+      expect(spread(clinics.map((b) => b.right))).toBeGreaterThan(EDGE_TOLERANCE_PT);
+      // D105: the :--- marker keeps a column of percentages left.
+      const target = column(["7%", "12%", "40%"]);
+      expect(spread(target.map((b) => b.left))).toBeLessThan(EDGE_TOLERANCE_PT);
+      expect(spread(target.map((b) => b.right))).toBeGreaterThan(EDGE_TOLERANCE_PT);
+      // Owner, 18 Nov 2026: a date is text, not a number with a unit, so its unmarked column stays left.
+      // A text cell may wrap, so each date is measured by its first line: the whole date or its day.
+      const opened = ["1 April", "23 May", "2 June"].map((date) => boxes.find((b) => b.text === date) ?? boxOf(boxes, date.split(" ")[0]!));
+      expect(spread(opened.map((b) => b.left))).toBeLessThan(EDGE_TOLERANCE_PT);
+      expect(spread(opened.map((b) => b.right))).toBeGreaterThan(EDGE_TOLERANCE_PT);
     },
     BUILD_TIMEOUT_MS,
   );

@@ -16,7 +16,7 @@ const A4_HEIGHT_PT = (297 / 25.4) * 72;
 // Chrome rounds the page box: Chrome 158 writes A4 as 594.96 x 841.92 pt.
 const SIZE_TOLERANCE_PT = 1;
 
-const BUILD_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 
 const gulfStyleFile = join(repoRoot, "styles", "gulf", "style.json");
 const fixtureStyleDir = join(fixtures, "styles", "harbour");

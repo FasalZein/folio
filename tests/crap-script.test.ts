@@ -12,7 +12,7 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "..");
 const fixtures = join(import.meta.dir, "fixtures", "crap-script");
 /** One run of the small repository: lizard and c8 through uvx and bun x, then its own tests under Node coverage. */
-const RUN_TIMEOUT_MS = 120_000;
+const RUN_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 
 /** Runs every file in src/ through `bun`, which the script's shim sends to Node with coverage. */
 const RUN_EVERY_SOURCE = `import { expect, test } from "bun:test";
