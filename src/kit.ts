@@ -61,8 +61,16 @@ const TYPE_ROLE_NAMES = ROLE_NAMES.filter((role): role is TypeRoleName => ROLES[
  * FrontMatterError at the kit line.
  */
 export function loadKit(ref: string, baseDir: string, at: KitPlace): Kit {
-  return atKitLine(at, () => readKit(KIT_PATH.test(ref) ? resolve(baseDir, ref) : registeredFolder(ref)));
+  return atKitLine(at, () => findKit(ref, baseDir));
 }
+
+/** The kit that ref names (a register name, or a path relative to baseDir); a fault throws a StyleError. */
+export function findKit(ref: string, baseDir: string): Kit {
+  return readKit(KIT_PATH.test(ref) ? resolve(baseDir, ref) : registeredFolder(ref));
+}
+
+/** True when a front matter kit value is a path, not a register name. */
+export const isKitPath = (ref: string) => KIT_PATH.test(ref);
 
 /**
  * D117: checks the kit folder at path (relative to the working folder) and
