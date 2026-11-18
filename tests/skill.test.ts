@@ -12,10 +12,10 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "..");
 const cli = join(root, "src", "cli.ts");
 const skillDir = join(root, "skill");
-const BUILD_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 // The setup runs four command subprocesses, one of them a Chrome launch (doctor);
 // bun's 5 s hook default failed under host load.
-const SETUP_TIMEOUT_MS = 60_000;
+const SETUP_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 
 function folio(...args: string[]) {
   const run = Bun.spawnSync(["bun", cli, ...args], { stdout: "pipe", stderr: "pipe" });

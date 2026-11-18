@@ -11,7 +11,7 @@ import { decodePng, type Image } from "./reference-image";
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures");
 const harbour = join(fixtures, "styles", "harbour");
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 // src/page-images.ts draws page images at 150 dots per inch.
 const PX_PER_MM = 150 / 25.4;
 

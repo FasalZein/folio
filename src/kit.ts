@@ -1,11 +1,12 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, extname, join, resolve } from "node:path";
 import { parseDocument } from "yaml";
 import { embeddingForbidden } from "./font-file";
 import { FrontMatterError } from "./front-matter";
 import { yamlValues } from "./yaml-values";
 import { ROLE_NAMES, ROLES, TYPE_FIELDS, type RoleName, type TypeRoleName } from "./roles";
-import { checkKeys, checkRoleFonts, COLOUR, FAMILY, fail, fontFiles, isObject, str, StyleError, typeWeight, type FontFile, type Json, type RoleValues, type Style, type TypeValue } from "./style";
+import { checkKeys, checkRoleFonts, COLOUR, FAMILY, fail, fontFiles, isObject, loadStyle, str, StyleError, typeWeight, type FontFile, type Json, type RoleValues, type Style, type TypeValue } from "./style";
 
 // D25, D28, D115, D116: a brand kit is one company's brand, in a folder outside
 // this repository (D29). Its kit.json names the kit and holds colour role
@@ -13,8 +14,10 @@ import { checkKeys, checkRoleFonts, COLOUR, FAMILY, fail, fontFiles, isObject, s
 // logo file and a default style. A kit overrides only those roles of the style;
 // every other value stays the style's. The source names the kit folder with
 // the front matter key "kit"; every kit fault fails at that front matter line.
-// Later tickets extend this module: the kit register (#107), the voice file
-// (#108) and the logo drawing (#109).
+// D29, D117: the kit register maps a kit name to its folder, so front matter
+// may name a kit instead of giving its path. D118: the optional voice.md lists
+// banned items (src/voice.ts checks the source). Later tickets extend this
+// module: the logo drawing (#109).
 
 const KIT_FILE = "kit.json";
 const VOICE_FILE = "voice.md";
@@ -28,6 +31,12 @@ const LOGO_KEYS = ["light", "dark"] as const;
 const NOT_EMPTY = /\S/;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const LOGO_FORMATS = { ".png": "png", ".svg": "svg" } as const;
+/** D117: the kit register, a JSON object of kit name to absolute kit folder, in the user's home folder. */
+const REGISTER_PATH = [".config", "folio", "kits.json"] as const;
+/** A register name; it has no slash, so it never reads as a path. */
+const KIT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/** A slash or a backslash makes a front matter kit a path; other text is a register name (as a style name, src/style.ts). */
+const KIT_PATH = /[/\\]/;
 
 type ColourRoleName = { [Name in RoleName]: (typeof ROLES)[Name] extends "colour" ? Name : never }[RoleName];
 type KitTypeValue = Partial<Pick<TypeValue, (typeof KIT_TYPE_FIELDS)[number]>>;
@@ -36,7 +45,9 @@ export type Logo = { path: string; format: LogoFormat };
 
 export type Kit = {
   name: string;
-  /** D25: the style the kit names as its default; the kit register (#107) uses it. */
+  /** The absolute kit folder; a default style path is relative to it. */
+  folder: string;
+  /** D25: the style the kit names as its default, used when neither --style nor front matter names one (D117). */
   style: string | undefined;
   colours: Partial<Record<ColourRoleName, string>>;
   type: Partial<Record<TypeRoleName, KitTypeValue>>;
@@ -56,11 +67,64 @@ const COLOUR_ROLE_NAMES = ROLE_NAMES.filter((role): role is ColourRoleName => RO
 const TYPE_ROLE_NAMES = ROLE_NAMES.filter((role): role is TypeRoleName => ROLES[role] === "type");
 
 /**
- * Loads and checks the kit folder at ref, relative to baseDir (the source's
- * folder). Every fault throws a FrontMatterError at the kit line.
+ * Loads and checks the kit that ref names: a register name, or a path to a
+ * kit folder relative to baseDir (the source's folder). Every fault throws a
+ * FrontMatterError at the kit line.
  */
 export function loadKit(ref: string, baseDir: string, at: KitPlace): Kit {
-  return atKitLine(at, () => readKit(resolve(baseDir, ref)));
+  return atKitLine(at, () => readKit(KIT_PATH.test(ref) ? resolve(baseDir, ref) : registeredFolder(ref)));
+}
+
+/**
+ * D117: checks the kit folder at path (relative to the working folder) and
+ * writes it under name in the register; a name already there takes the new
+ * path. An invalid kit throws, and the register stays as it was.
+ */
+export function addKit(name: string, path: string): string {
+  if (!KIT_NAME.test(name)) throw new StyleError(`kit name "${name}" must be letters, digits, ".", "_" or "-", starting with a letter or digit`);
+  const folder = resolve(path);
+  readKit(folder);
+  const file = registerFile();
+  const register = { ...readRegister(), [name]: folder };
+  mkdirSync(dirname(file), { recursive: true });
+  // Written in full to a side file, then renamed over the register, so a failed write never leaves half a register.
+  const next = `${file}.${process.pid}.tmp`;
+  writeFileSync(next, JSON.stringify(register, null, 2) + "\n");
+  renameSync(next, file);
+  return `kit ${name}: ${folder}`;
+}
+
+/** D117: one line per registered kit, by name: its name and its folder. */
+export function listKits(): string {
+  const entries = Object.entries(readRegister()).sort(([a], [b]) => a.localeCompare(b));
+  if (entries.length === 0) return "no kits in the register; add one with: folio kit add <name> <kit folder>";
+  const width = Math.max(...entries.map(([name]) => name.length));
+  return entries.map(([name, folder]) => `${name.padEnd(width)}  ${folder}`).join("\n");
+}
+
+function registerFile(): string {
+  return join(homedir(), ...REGISTER_PATH);
+}
+
+/** The register's names and folders; no register file is an empty register. */
+function readRegister(): Record<string, string> {
+  const file = registerFile();
+  if (!existsSync(file)) return {};
+  let data: unknown;
+  try {
+    data = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new StyleError(`kit register ${file}: not valid JSON: ${(error as Error).message}`);
+  }
+  if (!isObject(data) || !Object.values(data).every((folder) => typeof folder === "string")) fail(`kit register ${file}`, "the file", "a JSON object of kit names to kit folders", data);
+  return data as Record<string, string>;
+}
+
+function registeredFolder(name: string): string {
+  const register = readRegister();
+  const folder = Object.hasOwn(register, name) ? register[name] : undefined;
+  if (folder === undefined) throw new StyleError(`kit "${name}" is not in the kit register; add it with: folio kit add ${name} <kit folder> (or give a path, such as ./${name})`);
+  return folder;
 }
 
 /**
@@ -71,12 +135,21 @@ export function loadKit(ref: string, baseDir: string, at: KitPlace): Kit {
 export function applyKit(style: Style, kit: Kit, at: KitPlace): Style {
   const roles: Record<string, unknown> = { ...style.roles, ...kit.colours };
   for (const role of TYPE_ROLE_NAMES) roles[role] = { ...style.roles[role], ...kit.type[role] };
-  const fonts = [...kit.fonts, ...style.fonts];
+  // A family the kit supplies drops the style's files of that family, so Chrome draws the kit's file, which the checks measure.
+  const kitFamilies = new Set(kit.fonts.map((font) => font.family));
+  const fonts = [...kit.fonts, ...style.fonts.filter((font) => !kitFamilies.has(font.family))];
   // Every colour role is a checked colour and every type role a whole TypeValue: the style's, with checked kit fields.
   const kitRoles = roles as RoleValues;
   atKitLine(at, () => checkRoleFonts(`kit "${kit.name}"`, kitRoles, fonts));
   const set = [...Object.keys(kit.colours), ...Object.keys(kit.type)] as RoleName[];
   return { ...style, roles: kitRoles, fonts, kit: { name: kit.name, roles: new Set(set) } };
+}
+
+/** D25: the kit's default style, a style name or a path relative to the kit folder; a kit with none fails at the kit line. */
+export function kitDefaultStyle(kit: Kit, at: KitPlace): Style {
+  const ref = kit.style;
+  if (ref === undefined) throw new FrontMatterError(at.file, [{ line: at.line, key: "kit", reason: `kit "${kit.name}" names no default style; add a style key to the front matter` }]);
+  return atKitLine(at, () => loadStyle(ref, kit.folder));
 }
 
 /** Runs a kit step; a fault it finds becomes a front matter problem at the kit line. */
@@ -104,6 +177,7 @@ function readKit(folder: string): Kit {
   checkOptionalKeys(where, data, KIT_KEYS, REQUIRED_KIT_KEYS);
   return {
     name: str(where, "name", data.name, NOT_EMPTY, "a non-empty string"),
+    folder,
     style: data.style === undefined ? undefined : str(where, "style", data.style, NOT_EMPTY, "a style name or path"),
     colours: data.colours === undefined ? {} : kitColours(where, data.colours),
     type: data.type === undefined ? {} : kitType(where, data.type),

@@ -12,7 +12,7 @@ import { join } from "node:path";
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "addresses");
 
-const BUILD_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 const ALLOWED_LINKS = "a link goes to an http, https or mailto address, or to a # anchor in the document";
 
 let workDir: string;

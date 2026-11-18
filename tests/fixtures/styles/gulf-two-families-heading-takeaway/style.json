@@ -26,7 +26,8 @@
     "mark": "grey-part",
     "bar-chart": "heading-takeaway",
     "ranked-bar-list": "heading-takeaway",
-    "data-table": "open-rules"
+    "data-table": "open-rules",
+    "endnote-marker": "number"
   },
   "roles": {
     "paper": "#f3f4f5",
@@ -39,6 +40,7 @@
     "panel-ink": "#ffffff",
     "panel-muted": "#a7ccd1",
     "accent": "#0d5c6b",
+    "accent-tint": "#dde4e6",
     "status-positive": "#1d7044",
     "status-caution": "#93600a",
     "status-negative": "#b02a20",

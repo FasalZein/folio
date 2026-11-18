@@ -5,7 +5,8 @@ import { contents } from "./contents";
 import { decisionTree } from "./decision-tree";
 import { cover } from "./cover";
 import { dataTable } from "./data-table";
-import type { ComponentDefinition, ComponentForm, Schema } from "./definition";
+import type { ComponentDefinition, ComponentForm, Schema, VariantStyling } from "./definition";
+import { endnoteMarker } from "../endnote-marker";
 import { grid } from "./grid";
 import { label } from "./label";
 import { mark } from "./mark";
@@ -18,6 +19,9 @@ import { timeline } from "./timeline";
 export const COMPONENTS: ReadonlyMap<string, ComponentDefinition<Schema>> = new Map(
   [callout, statRow, contents, cover, card, grid, label, mark, timeline, nestedArcs, decisionTree, barChart, rankedBarList, dataTable].map((definition) => [definition.name, definition as ComponentDefinition<Schema>]),
 );
+
+/** Every part whose variant a style chooses (D26): the components, then the endnote marker (D125). */
+export const STYLED_PARTS: readonly VariantStyling[] = [...COMPONENTS.values(), endnoteMarker];
 
 /** The component of one source form with this name, if folio knows one. */
 export function componentOfForm(form: ComponentForm, name: string): ComponentDefinition<Schema> | undefined {

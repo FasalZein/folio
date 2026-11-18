@@ -10,7 +10,7 @@ import { getDocumentProxy } from "unpdf";
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixture = join(import.meta.dir, "fixtures", "contents", "survey.md");
 
-const BUILD_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 // Acceptance criterion 1 asks for a fixture of at least this many pages.
 const MIN_PAGES = 8;
 // The page-margin-top role of the gulf style, the style the fixture names.
