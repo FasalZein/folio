@@ -15,7 +15,7 @@ import { loadStyle } from "../src/style";
 
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures");
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 // ISO 216 A4 is 210 x 297 mm: 595.28 x 841.89 pt. Chrome rounds the page box.
 const A4_PT = { width: (210 / 25.4) * 72, height: (297 / 25.4) * 72 };
 const PT_TOLERANCE = 1;

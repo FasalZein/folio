@@ -11,15 +11,16 @@ import type { DocumentType } from "../document-types";
 import { FolioError } from "../errors";
 import { checkNotes, rejectNotes } from "../notes";
 import { findRawHtml, formatRawHtml, type RawHtmlPlace } from "../raw-html";
+import { checkPictures } from "../picture";
 import { findAddressProblems } from "../source-addresses";
-import { checkFields, formatProblem, NUMBER, type LocatedProblem, type SourceLocation } from "./check";
+import { checkFields, formatProblem, type LocatedProblem, type SourceLocation } from "./check";
 import type { ComponentNode, MarkdownBody } from "./definition";
 import { fencedComponent } from "./fenced-block";
 import { componentOfForm, namesOfForm } from "./index";
 import { rejectCovers } from "./cover";
 import { barChart } from "./bar-chart";
 import { callout } from "./callout";
-import { dataTable, NUMBER_CELL_CLASS } from "./data-table";
+import { dataTable, NUMBER_CELL_CLASS, TABLE_NUMBER } from "./data-table";
 import { label } from "./label";
 import { mark } from "./mark";
 
@@ -44,8 +45,9 @@ function remarkTables(this: Processor) {
 }
 
 /**
- * Parses a document source, rejects raw HTML (D15), images and link
- * addresses that are not allowed (src/source-addresses.ts), and checks every named
+ * Parses a document source, rejects raw HTML (D15) and link addresses that
+ * are not allowed (src/source-addresses.ts), checks every picture and turns it
+ * into a figure (src/picture.ts; sourceDir is the source file's folder, D109), and checks every named
  * block and fenced component block against its component's schema (D17).
  * Replaces each data reference in running text with its value from the data
  * file (D20). Checks the notes (D63): a flow document cites each note, and a
@@ -53,11 +55,11 @@ function remarkTables(this: Processor) {
  * block replaced by a checked component, or throws one SourceCheckError with
  * every problem.
  */
-export function parseSource(markdown: string, file: string, data: DataFile | undefined, type: DocumentType): Root {
+export function parseSource(markdown: string, file: string, sourceDir: string, data: DataFile | undefined, type: DocumentType): Root {
   const tree = parseMarkdown(markdown);
   // Before the replacement below: a checked component no longer exposes its body as children.
   const rawHtml = findRawHtml(tree, file);
-  const addresses = findAddressProblems(tree, file);
+  const addresses = [...findAddressProblems(tree, file, { checkedBy: "pictures" }), ...checkPictures(tree, file, sourceDir)];
   const notes = type.pageModel === "flow" ? checkNotes(tree, markdown, file) : rejectNotes(tree, markdown, file, type.name);
   // D22, D24: a cover is a full page of a flow document; on fixed pages it is the one reason given.
   if (type.pageModel !== "flow") {
@@ -355,14 +357,14 @@ function columnAlignment(node: Table): AlignType[] {
 /** styles/gulf/DESIGN.md "Data table": a body cell that holds a number gets the number class, so it does not wrap. */
 function markNumberCells(row: TableRow): TableRow {
   const children = row.children.map((cell) =>
-    NUMBER.test(plainText(cell).trim()) ? { ...cell, data: { ...cell.data, hProperties: { ...cell.data?.hProperties, className: [NUMBER_CELL_CLASS] } } } : cell,
+    TABLE_NUMBER.test(plainText(cell).trim()) ? { ...cell, data: { ...cell.data, hProperties: { ...cell.data?.hProperties, className: [NUMBER_CELL_CLASS] } } } : cell,
   );
   return { ...row, children };
 }
 
 /** Right when every body cell of the column is a number, else no alignment. */
 function numberAlignment(body: readonly TableRow[], column: number): AlignType {
-  return body.length > 0 && body.every((row) => NUMBER.test(plainText(row.children[column]).trim())) ? "right" : null;
+  return body.length > 0 && body.every((row) => TABLE_NUMBER.test(plainText(row.children[column]).trim())) ? "right" : null;
 }
 
 /** What an author calls an inline node a cell does not allow, or undefined when a cell allows it. */

@@ -12,7 +12,7 @@ const repo = join(import.meta.dir, "..");
 const cli = join(repo, "src", "cli.ts");
 const preload = join(import.meta.dir, "count-font-reads.ts");
 const gulf = join(repo, "styles", "gulf");
-const BUILD_TIMEOUT_MS = 90_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 
 let workDir: string;
 

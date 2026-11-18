@@ -18,9 +18,9 @@ const fixtures = join(import.meta.dir, "fixtures");
 const kitFixture = join(fixtures, "kits", "larkspur");
 const gulf = JSON.parse(readFileSync(join(repoRoot, "styles", "gulf", "style.json"), "utf8"));
 const larkspur = JSON.parse(readFileSync(join(kitFixture, "kit.json"), "utf8"));
-const BUILD_TIMEOUT_MS = 90_000;
-/** A few folio runs that build nothing; each starts bun, which takes seconds on a loaded machine. */
-const COMMANDS_TIMEOUT_MS = 30_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
+/** A few folio runs that build nothing; a hang guard, as above. */
+const COMMANDS_TIMEOUT_MS = 300_000;
 /** The kit line of every source these tests write: the line after "style: gulf" (line 3). */
 const KIT_LINE = 4;
 

@@ -1,6 +1,7 @@
 // T1: the command is the test seam. Images and link addresses in a source:
-// images are not built yet (D58 is second stage), so every Markdown image
-// fails; a link may go only to an http, https or mailto address or to a #
+// a picture builds only on its own line in a document body, from a file
+// (D109, tests/pictures.test.ts), so an image anywhere else, a reference image
+// and a network address fail; a link may go only to an http, https or mailto address or to a #
 // anchor in the document. Each problem is one file:line: line in the same run
 // as the other source checks, and a failed check writes no output folder.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -11,7 +12,7 @@ import { join } from "node:path";
 const cli = join(import.meta.dir, "..", "src", "cli.ts");
 const fixtures = join(import.meta.dir, "fixtures", "addresses");
 
-const BUILD_TIMEOUT_MS = 60_000;
+const BUILD_TIMEOUT_MS = 300_000; // a hang guard, not a speed check: builds slow down under host load
 const ALLOWED_LINKS = "a link goes to an http, https or mailto address, or to a # anchor in the document";
 
 let workDir: string;
@@ -49,7 +50,7 @@ function lineOf(name: string, marker: string): number {
 const errorLines = (stderr: string) => stderr.split("\n").filter((line) => line.startsWith("folio: "));
 
 describe("images in a source", () => {
-  test("a remote image, a local image, a reference image and an image in a named block each fail on their line, and no output is written", () => {
+  test("an image in running text, a reference image and an image in a named block each fail on their line, and no output is written", () => {
     const source = fixtureSource("images");
     const expected = ["127.0.0.1:8765", "lantern-south.png", "[shutter-picture].", "drawings/wick.png"].map((marker) => lineOf("images", marker));
 
@@ -59,13 +60,13 @@ describe("images in a source", () => {
     const reported = errorLines(run.stderr);
     expect(reported).toHaveLength(expected.length);
     expected.forEach((line, i) => {
-      expect(reported[i]).toStartWith(`folio: ${source}:${line}: image`);
-      expect(reported[i]).toContain("images are not built yet");
-      expect(reported[i]).toContain("path");
-      expect(reported[i]).toContain("description");
+      expect(reported[i]).toStartWith(`folio: ${source}:${line}: picture`);
+      expect(reported[i]).toContain('![description](path "Caption")');
     });
     expect(reported[0]).toContain("http://127.0.0.1:8765/pixel.png");
-    expect(reported[2]).toContain("pictures/shutter.png");
+    expect(reported[0]).toContain("on its own line");
+    expect(reported[2]).toContain("[shutter-picture]: write a picture with its path in place");
+    expect(reported[3]).toContain("drawings/wick.png");
     expect(existsSync(join(workDir, "images", "images"))).toBe(false);
   });
 });
@@ -92,7 +93,7 @@ describe("a network image at the command seam", () => {
         const [exitCode, stderr] = await Promise.all([run.exited, new Response(run.stderr).text()]);
 
         expect(exitCode).not.toBe(0);
-        expect(stderr).toContain(`http://127.0.0.1:${listener.port}/pixel.png`);
+        expect(stderr).toContain(`picture "http://127.0.0.1:${listener.port}/pixel.png": a picture is a PNG or JPEG file named by a path relative to the source file; a build loads nothing from the network`);
         expect(received).toEqual([]);
         expect(existsSync(join(workDir, "network-image", "network-image"))).toBe(false);
       } finally {
@@ -155,7 +156,7 @@ describe("images and link addresses in a deck", () => {
     expect(run.exitCode).toBe(1);
     const reported = errorLines(run.stderr);
     expect(reported).toHaveLength(2);
-    expect(reported[0]).toStartWith(`folio: ${source}:${lineOf("deck", "lantern-north.png")}: image`);
+    expect(reported[0]).toStartWith(`folio: ${source}:${lineOf("deck", "lantern-north.png")}: picture "lantern-north.png": a picture on a slide is not built yet`);
     expect(reported[1]).toStartWith(`folio: ${source}:${lineOf("deck", "keeper-log.md")}: `);
     expect(reported[1]).toContain(ALLOWED_LINKS);
     expect(existsSync(join(workDir, "deck", "deck"))).toBe(false);

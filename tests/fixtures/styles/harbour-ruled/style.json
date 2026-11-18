@@ -19,6 +19,7 @@
     "panel-ink": "#fff8e7",
     "panel-muted": "#e8b8c8",
     "accent": "#c2410c",
+    "accent-tint": "#fbe6d2",
     "status-positive": "#2f7d32",
     "status-caution": "#b26a00",
     "status-negative": "#a3123a",
@@ -95,6 +96,7 @@
     "mark": "grey-part",
     "bar-chart": "title-takeaway",
     "ranked-bar-list": "title-takeaway",
-    "data-table": "open-rules"
+    "data-table": "open-rules",
+    "endnote-marker": "number"
   }
 }

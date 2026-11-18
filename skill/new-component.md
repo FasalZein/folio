@@ -41,7 +41,7 @@ Done when the source holds every fact of step 1.
 
 A folio ticket: a title, then these sections in this order. Two files feed it: the catalogue lists D45 (first release) and D46 (held for later) in `<this skill's folder>/../docs/specs/folio.md`, and the role names in the style file, `<this skill's folder>/../styles/<style>/style.json`.
 
-- **Title**: the request kind and the content. When the need matches a catalogue item of D45 or D46, use that item's name, such as "New component: data table".
+- **Title**: the request kind and the content. When the need matches a catalogue item of D45 or D46, use that item's name, such as "New component: comparison table with ticks".
 - **What to build**: two or three sentences: the content, the reader's task, and why each near component does not carry it (step 1).
 - **Content**: the real example of step 1 as a list of its parts; for each part, text or a number (with its unit, as the material writes it), and whether every example has it. Give the most items one example holds in the material, and the longest text of each part.
 - **Renderers**: one line for each output. Pages and slides (the HTML renderer): the document types the content sits in, and the slide layout: a listed one, or a new one named as in D45. PowerPoint: an editable native object (a table, a chart, shapes) or a plain text copy, as the brief asks.

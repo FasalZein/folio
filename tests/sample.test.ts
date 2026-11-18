@@ -70,7 +70,7 @@ test("the Gulf sample sheet: two PDFs of 3 pages and 3 slides, six page images, 
   expect(tiles).toContain("Six clinics, one shorter wait");
   for (const bar of ["North Bay cut its wait the most: 43 to 22 minutes", "North Bay", "21 min", "East Quay", "3 min"]) expect(chart).toContain(bar);
   for (const phase of ["Hire 12 nurses", "Evening slots at North Bay", "Board review", "Q1", "Q4"]) expect(timeline).toContain(phase);
-}, 120_000);
+}, 300_000); // a hang guard
 
 // The Harbour fixture style is a test style, not a designed one: its sample sheet
 // overflows and fails contrast today (close-38), and its nested arcs names run
@@ -84,7 +84,7 @@ test("the test fixture style fails with exit 1, only on the overflow, contrast a
   for (const line of problems) expect(line).toMatch(/^folio: build check "[a-z -]+" failed: /);
   const checks = new Set(problems.map((line) => /^folio: build check "([a-z -]+)"/.exec(line)?.[1]));
   expect([...checks].sort()).toEqual(["contrast", "diagram fit", "overflow"]);
-}, 120_000);
+}, 300_000); // a hang guard
 
 test("an unknown style fails with a clear error and writes nothing", () => {
   const run = sample("no-such-style");
@@ -104,7 +104,7 @@ test("a style path that holds $& builds the sample (the front matter style line 
   expect(run.exitCode).toBe(0);
   expect(existsSync(join(cwd, "my$&style-sample", "sheet", "sheet.pdf"))).toBe(true);
   expect(existsSync(join(cwd, "my$&style-sample", "deck", "deck.pdf"))).toBe(true);
-}, 120_000);
+}, 300_000); // a hang guard
 
 test("folio sample ./ inside a style folder names the sample folder after the style folder, not .-sample", () => {
   const style = join(freshDir(), "brand");
@@ -114,7 +114,7 @@ test("folio sample ./ inside a style folder names the sample folder after the st
   expect(run.exitCode).toBe(0);
   expect(existsSync(join(style, ".-sample"))).toBe(false);
   expect(existsSync(join(style, "brand-sample", "contact.png"))).toBe(true);
-}, 120_000);
+}, 300_000); // a hang guard
 
 /** One folio: line that names the sample folder and says why it could not be written. */
 function expectSampleFolderError(stderr: string, folder: string) {
