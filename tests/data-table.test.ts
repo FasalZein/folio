@@ -126,6 +126,37 @@ describe("a pipe table on a page", () => {
   );
 
   test(
+    "a cell with a sign or a unit counts as a number: its column aligns right and the cell keeps to one line; a text column stays left and a marker wins (D130)",
+    async () => {
+      const source = fixtureSource("gulf-units");
+      const run = folio("build", source);
+      expect(run.stderr).toBe("");
+      expect(run.exitCode).toBe(0);
+      const boxes = await pageBoxes(join(workDir, "gulf-units", "gulf-units", "gulf-units.pdf"));
+      // Each cell is one text item: a wrapped cell would break into one item per line.
+      const column = (cells: string[]) => cells.map((text) => boxOf(boxes, text));
+      const rightAligned = [
+        ["31%", "8.5%", "100%"],
+        ["+4.2", "-21", "+0.75"],
+        ["$1,200", "€3.5m", "$950"],
+        ["21 min", "9 min", "105 min"],
+      ];
+      for (const cells of rightAligned) {
+        expect(spread(column(cells).map((b) => b.right))).toBeLessThan(EDGE_TOLERANCE_PT);
+        expect(spread(column(cells).map((b) => b.left))).toBeGreaterThan(EDGE_TOLERANCE_PT);
+      }
+      const clinics = column(["Riverside", "Harbour", "Hillcrest"]);
+      expect(spread(clinics.map((b) => b.left))).toBeLessThan(EDGE_TOLERANCE_PT);
+      expect(spread(clinics.map((b) => b.right))).toBeGreaterThan(EDGE_TOLERANCE_PT);
+      // D105: the :--- marker keeps a column of percentages left.
+      const target = column(["7%", "12%", "40%"]);
+      expect(spread(target.map((b) => b.left))).toBeLessThan(EDGE_TOLERANCE_PT);
+      expect(spread(target.map((b) => b.right))).toBeGreaterThan(EDGE_TOLERANCE_PT);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
     "a report breaks a 60-row table between rows, never inside one; each page's part starts with the header row; contents numbers stay right (D106, D9)",
     async () => {
       const source = fixtureSource("long-report");

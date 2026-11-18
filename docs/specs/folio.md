@@ -341,6 +341,10 @@ Process
 - **D129. Flow diagram on a page.** A flow diagram on a page is limited by the page content height as well as the column width. Its node text shrinks down to the smallest type role. A diagram that still does not fit fails the build at its `flow` line. It is never split over pages.
   In a card, the diagram fits the room that the card's padding and its other blocks (a label, a heading, text) leave on one page, with the same smallest type role and the same failure.
 
+### Added for #127 (18 Nov 2026)
+
+- **D130. Numbers with a sign or a unit in a data table.** Owner decision, 18 Nov 2026 (#127; the owner named it D129, which #119 already holds). A data table cell that holds a number with a sign or a unit counts as a number for D105: `31%`, `+4.2`, `-21`, `$1,200`, `€3.5m`, `21 min`. The number is digits with optional comma groups and decimals (D82). A plus or minus sign and a currency sign (`$`, `€`, `£`, `¥`) may come before it. A percent sign, up to three letters set tight, or one word after a space may come after it. A column of such cells aligns right unless a marker says otherwise, and its cells do not wrap, like plain numbers. Chart values (D82, D84) do not change.
+
 ## Testing Decisions
 
 A good folio test builds a real source and asserts on what comes out. It does not assert on internal structure, class names or intermediate HTML.

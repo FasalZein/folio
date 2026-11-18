@@ -18,6 +18,16 @@ const TABLE_CLASS = "data-table";
 /** The class of a body cell that holds a number (src/components/named-block.ts). */
 export const NUMBER_CELL_CLASS = "number";
 
+/**
+ * D130: a cell text that counts as a number in a data table (D105). The chart
+ * value form (NUMBER in src/components/check.ts: digits, D82 comma groups,
+ * decimals) with an optional sign (+, - or U+2212) and a currency sign before
+ * it, and an optional unit after it: a percent sign, up to three letters set
+ * tight ("3.5m", "12bps") or one word after a space ("21 min"). Chart values
+ * (D82, D84) keep NUMBER.
+ */
+export const TABLE_NUMBER = /^[+\-\u2212]?[$€£¥]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?(%|[A-Za-z]{1,3}| [A-Za-z]+)?$/;
+
 // D105, D106, styles/gulf/DESIGN.md "Data table": the rules both variants share.
 // The alignment marker of a column (the align attribute) wins over the left-aligned header row.
 // A flow page breaks the table between rows; the header row repeats (a thead is a table header group).
@@ -55,7 +65,7 @@ export function rejectTables(tree: Nodes, file: string): ReferenceProblem[] {
 export const dataTable = defineComponent({
   name: NAME,
   purpose:
-    "A table of data on report, summary, technical spec, one-pager and case study pages; not on a slide yet. The first row is the header row. A cell holds plain text, bold, italic and :data[key]. A column of numbers with no alignment marker aligns right. A heading or a paragraph above it names it, and a plain line below it gives the source.",
+    "A table of data on report, summary, technical spec, one-pager and case study pages; not on a slide yet. The first row is the header row. A cell holds plain text, bold, italic and :data[key]. A column of numbers with no alignment marker aligns right; a number may carry a sign or a unit (31%, +4.2, $1,200, 21 min). A heading or a paragraph above it names it, and a plain line below it gives the source.",
   form: "pipe-table",
   schema: {},
   example: {
