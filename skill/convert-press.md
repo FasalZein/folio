@@ -14,7 +14,7 @@ Done when every line that the command prints belongs to one form on the list.
 
 Write the folio source as a new file, and keep the press file as it was. Map each form on the list by the tables below. Carry every fact, number and name of the press text into the new source; drop only the press look: colour, box shape, page breaks. When two press blocks hold the same facts, such as a diagram over a table of the same items, write the facts once, in the form that holds more of them.
 
-Done when each form on the list is mapped or is on a dropped list for the step 7 report, each `##` heading of the press file has its place in the new source, and no line of the new source starts with `|`.
+Done when each form on the list is mapped or is on a dropped list for the step 7 report, each `##` heading of the press file has its place in the new source, and the new source holds no HTML.
 
 ## Front matter
 
@@ -48,7 +48,9 @@ A press document has a cover page unless its build turned the cover off. Give th
 | `.avoid-break`, `.break-before`, `.break-after` | the content without its wrapper; folio breaks the pages of a flow document |
 | `.no-print` | nothing: the block goes with its content |
 | a class that the press file's own `<style>` block defines | the row of the press form it looks like; a box with a label is a `callout` of type note |
-| an HTML `<table>` | a Markdown table: see Press forms with no counterpart |
+| a Markdown table | `data-table`: the same pipe table, its first row the header row; a caption or title line becomes a heading or a sentence above it, and a source line a plain line below it |
+| an HTML `<table>` | `data-table`: a pipe table with one row per `<tr>`, the `<th>` row first; a cell holds plain text, `**bold**` and `*italic*` |
+| an image (`<img>` or `![...](...)`) | a picture: copy the file beside the new source and write `![description](path)`; the description says what the picture shows, from the press image's alternative text when it has one |
 | `<a id=...></a>` | nothing: the `contents` block lists the sections |
 | `<style>` blocks and `style=` attributes | nothing: the style sets the look |
 | a line of links to the sections | nothing: the `contents` block lists them |
@@ -56,11 +58,10 @@ A press document has a cover page unless its build turned the cover off. Give th
 
 ## Press forms with no counterpart
 
-These press forms have no folio component yet: a Markdown table, `.arch-diagram` (a layer stack), `.org-chart`, `.risk-matrix`, `.scenario-table`, `.signature-block`, and a fence for code or for a D2 diagram that is no chain or tree. Write the same facts in plain Markdown, as below, so this build passes. Finish step B first. Then write one request for each form on this list that the press file holds, not for each instance, by [new-component.md](new-component.md) steps 1 to 3; name each file `<source name>-<form>-request.md`.
+These press forms have no folio component yet: `.arch-diagram` (a layer stack), `.org-chart`, `.risk-matrix`, `.scenario-table`, `.signature-block`, and a fence for code or for a D2 diagram that is no chain or tree. Write the same facts in plain Markdown, as below, so this build passes. Finish step B first. Then write one request for each form on this list that the press file holds, not for each instance, by [new-component.md](new-component.md) steps 1 to 3; name each file `<source name>-<form>-request.md`.
 
-- **Table**: one list item per row: the first cell in bold, then each other cell as its column name, a colon and the value, with a semicolon between cells. Leave out a cell that is empty or holds only a dash. A column of plain numbers, one per row, may become a `bar-chart` or `ranked-bar-list` with a **takeaway**.
 - **Layer stack**: an ordered list in the press order, each layer's title in bold, then its description.
 - **Org chart, risk matrix, scenario table, signature block**: a list with one item per box, row or signer.
 - **Fence for code or a D2 diagram**: the facts in a sentence or a list.
 
-The build prints a table, and a fenced block whose tag is no component, as plain lines of text and exits 0.
+The build prints a fenced block whose tag is no component as plain lines of text and exits 0.
