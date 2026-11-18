@@ -1,0 +1,5 @@
+# Invented values for the voice fixtures (D118). Each value holds an em dash.
+oil:
+  week: "312 litres — a record"
+season:
+  nights: "214 — every night"

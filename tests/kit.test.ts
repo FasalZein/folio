@@ -175,6 +175,9 @@ describe("a kit from a path (D28, D115, D116)", () => {
     ["a size set on a type role", (folder) => kitCopy(folder, (k) => (k.type.heading.size = "2rem")), (folder) => `kit file ${kitFile(folder)}: type.heading.size: a kit sets only the family and the weight of a type role; size, line height and tracking stay with the style (D116)`],
     ["a missing font file", (folder) => kitCopy(folder, (k) => (k.fonts[0].file = "fonts/Missing.ttf")), (folder) => `kit file ${kitFile(folder)}: font file not found: fonts/Missing.ttf`],
     ["a missing logo file", (folder) => kitCopy(folder, (k) => (k.logos.dark = "logo-night.png")), (folder) => `kit file ${kitFile(folder)}: logos.dark: logo file not found: logo-night.png`],
+    ["a banned list that is not a list", (folder) => voiceCopy(folder, 'banned: "\u2014"'), (folder) => `voice file ${voiceFile(folder)}: banned must be a list of banned items, one "- item" per line, got "\u2014"`],
+    ["an empty banned item", (folder) => voiceCopy(folder, 'banned:\n  - "\u2014"\n  - ""'), (folder) => `voice file ${voiceFile(folder)}: banned item 2 must be a non-empty string, got ""`],
+    ["an unknown voice key", (folder) => voiceCopy(folder, 'banned: []\nban: ["\u2014"]'), (folder) => `voice file ${voiceFile(folder)}: unknown key: ban (allowed: banned)`],
     // #106 review: kit.json paths stay inside the kit folder, so a kit cannot draw a file from elsewhere into an output.
     ...outsideFaults(kitFile),
     [
@@ -187,6 +190,13 @@ describe("a kit from a path (D28, D115, D116)", () => {
       (folder) => `kit file ${kitFile(folder)}: font file ${join(workDir, folder, "kit", larkspur.fonts[0].file)} may not be embedded: its embedding flag (OS/2 fsType 0x0002) says restricted licence embedding (D31)`,
     ],
   ];
+  const voiceFile = (folder: string) => join(workDir, folder, "kit", "voice.md");
+  /** A kit copy whose voice.md front matter is yaml; returns the kit path relative to the folder. */
+  const voiceCopy = (folder: string, yaml: string) => {
+    const kit = kitCopy(folder);
+    writeFileSync(voiceFile(folder), `---\n${yaml}\n---\n\nCopy rules.\n`);
+    return kit;
+  };
   for (const [name, makeKit, reason] of faults) {
     test(`a kit with ${name} fails at the front matter kit line with its reason`, () => {
       const folder = `fault-${name.replaceAll(" ", "-")}`;
@@ -196,8 +206,69 @@ describe("a kit from a path (D28, D115, D116)", () => {
       expect(run.stderr).toStartWith(`folio: ${source}:${KIT_LINE}: front matter, key "kit": ${reason(folder)}`);
       expect(run.stderr.trimEnd().split("\n")).toHaveLength(1);
       expect(readdirSync(join(workDir, folder))).not.toContain("source");
-    });
+    }, BUILD_TIMEOUT_MS);
   }
+});
+
+// D118: Larkspur's voice.md bans the em dash. Each line of a voice fixture
+// that holds one is named by a snippet of it; a data value fails at the line
+// of its reference. Lines are counted in the source as the test writes it.
+describe("a kit's voice file bans items (D118)", () => {
+  const EM_DASH = "\u2014";
+  const bannedBy = (folder: string) => `banned by kit "Larkspur" (${join(workDir, folder, "kits", "larkspur", "voice.md")})`;
+  /** A copy of a voice fixture and its files in its own folder with the kits, with or without the kit line; returns the source path. */
+  const voiceSource = (fixture: string, folder: string, kit: boolean): string => {
+    const dir = join(workDir, folder);
+    cpSync(join(fixtures, "voice"), dir, { recursive: true });
+    cpSync(join(fixtures, "kits"), join(dir, "kits"), { recursive: true });
+    const source = join(dir, `${fixture}.md`);
+    const text = readFileSync(source, "utf8");
+    writeFileSync(source, kit ? text.replace("style: gulf\n", "style: gulf\nkit: kits/larkspur\n") : text);
+    return source;
+  };
+  /** The line of the one source line that holds snippet. */
+  const lineOf = (source: string, snippet: string) => {
+    const lines = readFileSync(source, "utf8").split("\n");
+    const found = lines.flatMap((line, i) => (line.includes(snippet) ? [i + 1] : []));
+    expect(found).toHaveLength(1);
+    return found[0]!;
+  };
+
+  for (const [fixture, places, references] of [
+    // A heading, a paragraph, a callout, a chart takeaway, a table cell and a caption; the data value by its reference.
+    ["report", ["## The north lantern", "lit the lamp", "south shutter", "takeaway:", "| North Pier", "![The north harbour wall"], [[":data[oil.week]", "oil.week"]]],
+    // A speaker note, and a data value in a speaker note.
+    ["deck", ["Thank the keepers"], [[":data[season.nights]", "season.nights"]]],
+  ] as const) {
+    test(
+      `a ${fixture} fails at each line that holds the em dash, and builds without the kit`,
+      () => {
+        const folder = `voice-${fixture}`;
+        const source = voiceSource(fixture, folder, true);
+        const run = folio("build", source);
+        expect(run.exitCode).toBe(1);
+        const expected = [
+          ...places.map((snippet) => ({ line: lineOf(source, snippet), text: `"${EM_DASH}" is ${bannedBy(folder)}` })),
+          ...references.map(([snippet, key]) => ({ line: lineOf(source, snippet), text: `data key "${key}" holds "${EM_DASH}", ${bannedBy(folder)}` })),
+        ].sort((a, b) => a.line - b.line);
+        expect(run.stderr.trimEnd().split("\n")).toEqual(expected.map((p) => `folio: ${source}:${p.line}: voice: ${p.text}`));
+        expect(readdirSync(join(workDir, folder))).not.toContain(fixture);
+
+        buildOk(voiceSource(fixture, `${folder}-no-kit`, false));
+      },
+      BUILD_TIMEOUT_MS,
+    );
+  }
+
+  test(
+    "a kit with no voice.md has no check",
+    () => {
+      const source = voiceSource("report", "voice-no-file", true);
+      rmSync(join(workDir, "voice-no-file", "kits", "larkspur", "voice.md"));
+      buildOk(source);
+    },
+    BUILD_TIMEOUT_MS,
+  );
 });
 
 describe("a kit family that the style also ships (#106 review)", () => {
@@ -513,6 +584,44 @@ describe("kit logos on pages (#109, D119)", () => {
       expectReferenceImages("kit-logos/one-pager", "kit-logos-one-pager-gulf", { beside: ["kits"] });
     },
     BUILD_TIMEOUT_MS * 2,
+  );
+
+  // #110, DESIGN.md "Logo places": the slide cover's dark logo is 96 stage px high, its right
+  // edge at x 1760 and its top at y 110 on the 1920 by 1080 stage (D13), 144 stage px per inch.
+  const STAGE_WIDTH = 1920;
+  const STAGE_PER_INCH = 1920 / (40 / 3);
+  const EMU_PER_INCH = 914_400;
+  const slideLogo = { width: (96 * DARK_LOGO.width) / DARK_LOGO.height, height: 96, right: 1760, top: 110 };
+
+  test(
+    "a deck: the dark logo at the top right of the cover slide only, in the PDF and as a native picture in the PowerPoint file",
+    async () => {
+      const out = buildOk(sourceWithKit("deck/three-slides.md", "logos-deck", logoKit("logos-deck")));
+      const pages = pagesOf(out);
+      expect(pages).toHaveLength(3);
+      const stagePx = decodePng(pages[0]!).width / DEVICE_PX_PER_CSS_PX / STAGE_WIDTH;
+      expectBox(boxOf(pages[0]!, DARK_LOGO.rgb), { left: (slideLogo.right - slideLogo.width) * stagePx, right: slideLogo.right * stagePx, top: slideLogo.top * stagePx, bottom: (slideLogo.top + slideLogo.height) * stagePx });
+      for (const page of pages.slice(1)) expect(boxOf(page, DARK_LOGO.rgb)).toBeUndefined();
+      // D58: the logo carries the kit name as its alternative text.
+      expect(await figureAltsByPage(join(out, "source.pdf"))).toEqual([[larkspur.name], [], []]);
+      const parts = unzipSync(new Uint8Array(readFileSync(join(out, "source.pptx"))));
+      const pictures = (n: number) => [...strFromU8(parts[`ppt/slides/slide${n}.xml`]!).matchAll(/<p:pic>.*?<\/p:pic>/gs)].map(([xml]) => xml);
+      const [picture, ...others] = pictures(1);
+      expect(others).toEqual([]);
+      expect([pictures(2), pictures(3)]).toEqual([[], []]);
+      expect(picture).toMatch(new RegExp(`<p:cNvPr [^>]*descr="${larkspur.name}"`));
+      const emu = (stage: number) => Math.round((stage / STAGE_PER_INCH) * EMU_PER_INCH);
+      const [, x, y, cx, cy] = picture!.match(/<a:off x="(\d+)" y="(\d+)"\/>\s*<a:ext cx="(\d+)" cy="(\d+)"\/>/)!.map(Number);
+      // One EMU of rounding per edge.
+      for (const [actual, expected] of [[x, emu(slideLogo.right - slideLogo.width)], [y, emu(slideLogo.top)], [cx, emu(slideLogo.width)], [cy, emu(slideLogo.height)]] as const) expect(Math.abs(actual! - expected)).toBeLessThanOrEqual(1);
+    },
+    BUILD_TIMEOUT_MS,
+  );
+
+  test(
+    "the Larkspur logo on a deck cover matches its reference image (T5)",
+    () => expectReferenceImages("kit-logos/deck", "kit-logos-deck-gulf", { beside: ["kits"] }),
+    BUILD_TIMEOUT_MS,
   );
 });
 
