@@ -4,6 +4,7 @@ import type { Element } from "hast";
 import type { Image, Nodes, Paragraph, Root } from "mdast";
 import type { SourceLocation } from "./components/check";
 import { builtTypeNames } from "./document-types";
+import type { GridBox } from "./slide-layouts";
 
 // D109, D111: a picture is a Markdown image on its own line in a document
 // body: ![description](path "Caption"). The path is relative to the source
@@ -11,8 +12,9 @@ import { builtTypeNames } from "./document-types";
 // time (src/offline-page.ts), so the check reads the file and the page holds
 // it as a data: URL. The description is the alt text, which Chrome writes into
 // the tagged PDF as the figure's alternative text; the title prints as the
-// caption under the picture. A deck and a document title keep rejecting
-// images (src/source-addresses.ts) until slides take pictures.
+// caption under the picture. A document title rejects images
+// (src/source-addresses.ts). D110, D111: on a deck a picture stands alone in a
+// slide region and shows whole inside it (checkSlidePictures, containedBox).
 
 /** The source form of a picture, as help text and in reasons. */
 export const PICTURE_FORM = '![description](path "Caption")';
@@ -28,11 +30,11 @@ const FORMATS = [
 
 type PictureMime = (typeof FORMATS)[number]["mime"];
 
-/** The built document types whose pages take pictures: every one but the deck, which takes them in a later ticket. Written for help text: "report, one-pager". */
+/** The built document types with pages, which take a picture in the column: every one but the deck. Written for help text: "report, one-pager". */
 export const PICTURE_PAGE_TYPES = builtTypeNames().filter((name) => name !== "deck").join(", ");
 
-/** A deck rejects every image until slides take pictures (D111, a later ticket). */
-export const NOT_ON_SLIDES = { rejected: `a picture on a slide is not built yet; pictures build on the pages of these document types: ${PICTURE_PAGE_TYPES}. Remove it from the slide for now.` } as const;
+/** Speaker notes are plain text (D11), so they hold no picture. */
+export const NOT_IN_NOTES = { rejected: "speaker notes are plain text and hold no picture: put the picture in a slide region" } as const;
 /** A document title is a heading, which holds no picture. */
 export const NOT_IN_TITLE = { rejected: `a picture stands alone on its own line in the document body, not in the title: write it as ${PICTURE_FORM}` } as const;
 
@@ -41,6 +43,9 @@ const REFERENCE_REASON = `write a picture with its path in place, as ${PICTURE_F
 const ADDRESS_REASON = "a picture is a PNG or JPEG file named by a path relative to the source file; a build loads nothing from the network or from other addresses";
 const DESCRIPTION_REASON = `the description is empty: write a short description of the picture between the brackets (${PICTURE_FORM}); it is the alternative text in the PDF`;
 const FORMAT_REASON = "the file is not a PNG or JPEG file: a picture is a PNG or JPEG file";
+const SIZE_REASON = "the file header gives no picture size: save the picture again as a PNG or JPEG file";
+const SLIDE_ALONE_REASON = "a picture on a slide stands alone in its region: move the other blocks of the region to another region or slide";
+const SLIDE_CAPTION_REASON = 'a picture in a slide region takes no caption yet: remove the "Caption" text, or write it in another region';
 
 /** A URL scheme such as http: or data:. A file path has none. */
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
@@ -50,8 +55,37 @@ function mimeOf(bytes: Uint8Array): PictureMime | undefined {
   return FORMATS.find(({ signature }) => signature.every((byte, i) => bytes[i] === byte))?.mime;
 }
 
-/** A checked picture: its file as a data: URL, its description and its caption. */
-type Picture = { src: string; description: string; caption: string | undefined };
+/** A checked picture: its file as a data: URL, its size in pixels, its description and its caption. */
+export type Picture = { src: string; width: number; height: number; description: string; caption: string | undefined };
+
+declare module "mdast" {
+  interface ParagraphData {
+    /** The checked picture a paragraph holds alone (checkPictures): a deck renderer places it from this. */
+    picture?: Picture;
+  }
+}
+
+/** The PNG IHDR chunk: width and height as 4-byte numbers from byte 16. */
+const PNG_SIZE_AT = 16;
+/** The JPEG start-of-frame markers that carry the frame size (C0 to CF, less DHT C4, JPG C8 and DAC CC). */
+const JPEG_FRAME = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
+
+/**
+ * The size of a PNG or JPEG file in pixels, read from its header, or
+ * undefined when the header holds none. A JPEG's EXIF orientation is not read:
+ * a rotated camera file is placed by its stored size (revisit when an owner
+ * picture shows it).
+ */
+function pixelSize(bytes: Buffer, mime: PictureMime): { width: number; height: number } | undefined {
+  if (mime === "image/png") return bytes.length < PNG_SIZE_AT + 8 ? undefined : { width: bytes.readUInt32BE(PNG_SIZE_AT), height: bytes.readUInt32BE(PNG_SIZE_AT + 4) };
+  let at = 2;
+  while (at + 9 <= bytes.length && bytes[at] === 0xff) {
+    const marker = bytes[at + 1]!;
+    if (JPEG_FRAME.has(marker)) return { width: bytes.readUInt16BE(at + 7), height: bytes.readUInt16BE(at + 5) };
+    at += 2 + bytes.readUInt16BE(at + 2);
+  }
+  return undefined;
+}
 
 /** The picture an image node names, or the reason it cannot build. sourceDir is the folder of the source file. */
 function readPicture(image: Image, sourceDir: string): Picture | string {
@@ -69,8 +103,10 @@ function readPicture(image: Image, sourceDir: string): Picture | string {
   }
   const mime = mimeOf(bytes);
   if (mime === undefined) return FORMAT_REASON;
+  const size = pixelSize(bytes, mime);
+  if (size === undefined || size.width === 0 || size.height === 0) return SIZE_REASON;
   const caption = image.title?.trim();
-  return { src: `data:${mime};base64,${bytes.toString("base64")}`, description, caption: caption === "" ? undefined : caption };
+  return { src: `data:${mime};base64,${bytes.toString("base64")}`, ...size, description, caption: caption === "" ? undefined : caption };
 }
 
 /**
@@ -118,7 +154,7 @@ export function checkPictures(tree: Root, file: string, sourceDir: string): Pict
       report(image, `${named(image)}: ${picture}`);
     } else {
       // mdast-util-to-hast writes a node with hName and hChildren as that element.
-      node.data = { ...node.data, hName: "figure", hProperties: {}, hChildren: figureChildren(picture) };
+      node.data = { ...node.data, hName: "figure", hProperties: {}, hChildren: figureChildren(picture), picture };
     }
     // The image is read; the walk below reports only the images left in other places.
     node.children = [];
@@ -130,4 +166,34 @@ export function checkPictures(tree: Root, file: string, sourceDir: string): Pict
   };
   visit(tree);
   return problems;
+}
+
+/** The checked picture a block holds, or undefined. */
+export const pictureOf = (block: Nodes): Picture | undefined => (block.type === "paragraph" ? block.data?.picture : undefined);
+
+/**
+ * D110: the pictures of one slide region (its blocks), checked and turned into
+ * figures as on a page. A picture stands alone in its region, so the region
+ * shows it whole (D111) and its placeholder is dropped in PowerPoint (#63).
+ * A slide picture has no caption yet: the image layouts (#103) give a
+ * caption region.
+ */
+export function checkSlidePictures(blocks: Root["children"], file: string, sourceDir: string): PictureProblem[] {
+  const problems = checkPictures({ type: "root", children: blocks }, file, sourceDir);
+  if (problems.length > 0) return problems;
+  const at = (node: Nodes, reason: string) => ({ file, line: node.position?.start.line ?? 1, reason });
+  const pictures = blocks.filter((block) => pictureOf(block) !== undefined);
+  return pictures.flatMap((block) => {
+    const named = `picture "${pictureOf(block)!.description}"`;
+    if (blocks.length > 1) return [at(block, `${named}: ${SLIDE_ALONE_REASON}`)];
+    return pictureOf(block)!.caption === undefined ? [] : [at(block, `${named}: ${SLIDE_CAPTION_REASON}`)];
+  });
+}
+
+/** D111: the box of a whole picture inside a region box: as large as fits, with its proportions, centred. */
+export function containedBox(picture: Pick<Picture, "width" | "height">, region: GridBox): GridBox {
+  const scale = Math.min(region.width / picture.width, region.height / picture.height);
+  const width = picture.width * scale;
+  const height = picture.height * scale;
+  return { x: region.x + (region.width - width) / 2, y: region.y + (region.height - height) / 2, width, height };
 }

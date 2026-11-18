@@ -176,13 +176,20 @@ export type LineShape = { readonly name: string; readonly points: readonly Point
 export type DiagramGroup = { readonly name: string; readonly box: Box; readonly lines: readonly LineShape[]; readonly shapes: readonly TextShape[] };
 
 /**
+ * D110, D111: a native picture: the file as a data: URL, its box (the whole
+ * picture, never cropped), the round corner of its frame in inches, and its
+ * description as the alternative text.
+ */
+export type PictureShape = { readonly name: string; readonly box: Box; readonly src: string; readonly description: string; readonly radius: number };
+
+/**
  * The native shapes of a slide: before, drawn ahead of the placeholder text
  * (so they come first in reading order); after, drawn after it; groups, the
- * diagrams, drawn last. filledRegions names the regions these shapes fill
+ * diagrams, drawn last; pictures, drawn after the placeholder text. filledRegions names the regions these shapes fill
  * in place of their placeholder text: the slide holds no placeholder for
  * them, so no empty placeholder lies over the shapes (#63).
  */
-export type SlideShapes = { readonly before: readonly TextShape[]; readonly after: readonly TextShape[]; readonly groups?: readonly DiagramGroup[] | undefined; readonly filledRegions?: readonly string[] | undefined };
+export type SlideShapes = { readonly before: readonly TextShape[]; readonly after: readonly TextShape[]; readonly groups?: readonly DiagramGroup[] | undefined; readonly pictures?: readonly PictureShape[] | undefined; readonly filledRegions?: readonly string[] | undefined };
 
 /** D42: a font file embedded in the package, in one face slot of its family. */
 export type EmbeddedFont = { readonly family: string; readonly slot: "regular" | "italic"; readonly path: string; readonly data: Uint8Array };
